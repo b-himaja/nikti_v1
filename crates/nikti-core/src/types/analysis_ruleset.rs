@@ -1,6 +1,7 @@
-//! Analysis Ruleset Object Model v1.0 (as summarized in the governing
-//! task prompt; see the final compliance report for the source-document
-//! caveat). Same Knowledge Object discipline as
+//! Analysis Ruleset Object Model v1.0. Per
+//! `docs/specs/ANALYSIS_DESIGN_SPEC.md` — see `SPEC_DIVERGENCES.md`'s
+//! Analysis section for everywhere this subsystem's behavior was checked
+//! against the real, now-committed text. Same Knowledge Object discipline as
 //! `validation_ruleset.rs` (editable/versionable, INV-006/012;
 //! authored/edited only in Table Repository context, INV-009) — but
 //! Analysis's own vocabulary throughout: **Analysis Procedure**, never

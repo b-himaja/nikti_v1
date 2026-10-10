@@ -1,12 +1,16 @@
-//! Validation Ruleset Object Model v1.0 (as summarized in the governing
-//! task prompt; see the final compliance report for the caveat that the
-//! source document itself was unavailable). Knowledge, not evidence
+//! Validation Ruleset Object Model v1.0. Per
+//! `docs/specs/VALIDATION_DESIGN_SPEC.md` — see `SPEC_DIVERGENCES.md`'s
+//! Validation section for everywhere this subsystem's behavior was
+//! checked against the real, now-committed text. Knowledge, not evidence
 //! (INV-006/012): editable and versionable — but editing an Active
-//! version never happens in place (A.1/A.2); it always produces a new
-//! version. INV-009: authored/edited only in Table Repository context —
-//! enforced by the command layer that calls these methods, not by this
-//! module itself (same discipline as the legacy Recipe/Ruleset split
-//! already documented elsewhere in this codebase).
+//! version never happens in place (§1.4, line 83); it always produces a
+//! new version. INV-009: authored/edited only in Table Repository
+//! context — enforced by the command layer that calls these methods, not
+//! by this module itself. NOTE (SPEC_DIVERGENCES.md#V-2): the spec's own
+//! §2.3 "Entry Points" lists Project Workspace and a Dataset context menu
+//! as entry points into the Ruleset Manager, in tension with INV-009's
+//! exclusivity claim — flagged as a conflict needing a human decision,
+//! not resolved here.
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

@@ -1,13 +1,25 @@
-//! The 20 V1 Essential + V1 Signature sections (Inspection Report Design
-//! Spec A.1). Every computed value here is exact/full-data unless the
-//! caller passed a sampled `DataFrame` (see `mod.rs`'s sampling decision).
-//! Terminology corrections (A.2) are load-bearing in the type/field names
-//! themselves, not just prose: `columns_with_100pct_uniqueness` (never
-//! "candidate key"), `pairwise_numeric_coefficients` (never "correlation
-//! matrix"), `QuartileIqrSummary` (never "box plot"), `completeness_map`
-//! (never a generic "heatmap"), `RowConditionIndex`/`CharacterConditionTable`
-//! (never "issue index"/"issue table"), `detected_condition_count` (never
-//! "issue count").
+//! The 20 sections of INSPECTION_REPORT_DESIGN_SPEC.md §2 ("Report Content
+//! Model — Frozen 20 Sections", §2.21's list). Every computed value here
+//! is exact/full-data unless the caller passed a sampled `DataFrame` (see
+//! `mod.rs`'s sampling decision). SPEC DIVERGENCE (SPEC_DIVERGENCES.md#I-4):
+//! §2's intro (line 45) says V1 ships both Essential and Signature items
+//! "in every section... not deferred" — spot-checked against Completeness
+//! (§2.4) and Number Profile (§2.8) directly, and both implement only a
+//! minority of their own required V1 Essential field list; not claimed to
+//! be exhaustive across all 20 sections, see the tracked gap for exactly
+//! what was checked.
+//!
+//! Terminology corrections per §7 (the Terminology Standard table) are
+//! load-bearing in the type/field names themselves, not just prose:
+//! `columns_with_100pct_uniqueness` (never "candidate key" — §2.6),
+//! `pairwise_numeric_coefficients` (never "correlation matrix" — §7),
+//! `QuartileIqrSummary` (never "box plot" — §7), `completeness_map` (never
+//! a generic "heatmap" — Amendment 1, §6.11),
+//! `RowConditionIndex`/`CharacterConditionTable` (never "issue
+//! index"/"issue table" — §7), `detected_condition_count` (never "issue
+//! count" — §7). One §7 rename this list omits and the code never applied
+//! — "Column Relationships" → "Column Pair Measurements" — is tracked as
+//! SPEC_DIVERGENCES.md#I-2, not silently added here.
 
 use std::collections::BTreeMap;
 
@@ -147,9 +159,10 @@ pub struct ColumnCompleteness {
 #[derive(Debug, Clone, Serialize)]
 pub struct Completeness {
     pub overall_missing_ratio: f64,
-    /// Per-column missingness, i.e. the "Completeness Map" (A.2: never a
+    /// Per-column missingness, i.e. the "Completeness Map" — per
+    /// INSPECTION_REPORT_DESIGN_SPEC.md Amendment 1 (§6.11): never a
     /// generic correlation-style heatmap — this is the one and only
-    /// heatmap-shaped concept Inspection computes).
+    /// heatmap-shaped concept Inspection computes.
     pub completeness_map: Vec<ColumnCompleteness>,
     pub high_missingness_columns: Vec<String>,
 }
@@ -212,7 +225,8 @@ pub struct ColumnCardinality {
 #[derive(Debug, Clone, Serialize)]
 pub struct ValuesAndCardinality {
     pub per_column: Vec<ColumnCardinality>,
-    /// A.2: never "candidate key" — columns whose values are all distinct.
+    /// Per INSPECTION_REPORT_DESIGN_SPEC.md §2.6 (line 104): never
+    /// "candidate key" — columns whose values are all distinct.
     pub columns_with_100pct_uniqueness: Vec<String>,
     pub high_cardinality_columns: Vec<String>,
 }

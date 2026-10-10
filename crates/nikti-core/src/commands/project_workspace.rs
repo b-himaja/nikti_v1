@@ -467,6 +467,14 @@ pub async fn load_recipe_into_project(knowledge_repo: &impl KnowledgeRepository,
 /// operation list — a Recipe is "just a named, saved, replayable
 /// sequence" of the same operations (`Recipe`'s own doc comment), so
 /// applying one logs exactly like running those operations ad hoc.
+///
+/// SPEC DIVERGENCE (SPEC_DIVERGENCES.md#R-2): RECIPE_SYSTEM_DESIGN_SPEC.md
+/// §6.7/§10.2/§10.4/Final Freeze rules 9-10 require only an active,
+/// released Recipe Version to be executable — this function runs
+/// unconditionally against whatever `recipe_context` it's given, with no
+/// version-state check and no hash comparison, because `Recipe` itself
+/// has no version-state field to check. Not fixed inline; see the
+/// tracked gap.
 pub async fn apply_recipe_to_dataset(
     dataset_repo: &impl DatasetRepository,
     project_repo: &impl ProjectRepository,
@@ -485,7 +493,20 @@ pub async fn apply_recipe_to_dataset(
 /// `project_id` — there is no parameter through which a Table Event Log
 /// id, a Report id, or a Table id could ever reach this function, so
 /// "promote from a non-Project-Operation-Log source" is not a call this
-/// signature can express, let alone execute.
+/// signature can express, let alone execute. Per
+/// RECIPE_SYSTEM_DESIGN_SPEC.md's Promotion chapter (Chapter 3, line 467),
+/// this narrow source-type restriction matches §3.3's "Table Event Logs
+/// are never promotable into Recipes."
+///
+/// SPEC DIVERGENCE (SPEC_DIVERGENCES.md#R-1): this function's selection
+/// mechanism is the discarded design pattern the spec explicitly flags
+/// (line 5/435: "superseded and discarded") — `step_range: Range<usize>`
+/// is a caller-supplied, manually-chosen slice of the log, with no
+/// `output_dataset_id` and no lineage derivation, whereas Chapter 3 line
+/// 483 ("Amendment 1 / hard rule") requires promotion to always derive
+/// the transformation sequence from "the Project Operation Log lineage of
+/// that output Dataset." Not fixed inline — this is a selection-mechanism
+/// redesign, not a comment-wording issue; see the tracked gap.
 pub async fn promote_operation_log_to_recipe(
     project_repo: &impl ProjectRepository,
     knowledge_repo: &impl KnowledgeRepository,
@@ -513,8 +534,19 @@ pub async fn promote_operation_log_to_recipe(
 /// Dataset` and a real `project_id` — largely wiring, since the engine
 /// already handles this target type (verified: `dataset_target_requires_
 /// project_id_and_routes_to_project_operation_log` already passes).
-/// Appends the Project Operation Log's own "run_validation" entry (Part
-/// C) — the Validation Engine itself never writes to any log (INV-010).
+/// Appends the Project Operation Log's own "run_validation" entry — the
+/// Validation Engine itself never writes to any log (INV-010).
+///
+/// SPEC DIVERGENCE (SPEC_DIVERGENCES.md#V-6): the entry this appends
+/// (`ProjectOperationLogEntry::new`) carries only `id, project_id,
+/// dataset_id, recorded_at, operation` — none of `ruleset_id`,
+/// `ruleset_version_id`, `execution_id`, `result_status`,
+/// `validation_report_id`, or `actor` that VALIDATION_DESIGN_SPEC.md
+/// §4.20/§5.14/§9.4/§9.9 (and CLAUDE.md's own INV-001) require on this
+/// exact event. This claim is technically true ("the log entry is
+/// appended") but materially understates what's missing from it. Not
+/// fixed inline — the log entry's own shape would need to change; see
+/// the tracked gap.
 #[allow(clippy::too_many_arguments)]
 pub async fn run_validation_on_dataset(
     dataset_repo: &impl DatasetRepository,

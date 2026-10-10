@@ -1,6 +1,10 @@
-//! Table Object Model v1.0 (per the Table Repository Workspace task's own
-//! summary — the source document does not exist in this repo). Part C:
-//! the canonical stored Table Object is nested (`creation_source`,
+//! Table Object Model v1.0. Per `docs/specs/TABLE_REPOSITORY_DESIGN_SPEC.md`
+//! Chapter 2 — this type was originally built against an informal
+//! chat-derived summary before that document existed in this repo; see
+//! `SPEC_DIVERGENCES.md`'s Table Repository section (T-2/T-3 in
+//! particular — the `CreationSource`/`SourceProvenance` field nesting and
+//! several required top-level fields diverge from the real spec).
+//! The canonical stored Table Object is nested (`creation_source`,
 //! `source_provenance`, `table_data_ref`, `schema_ref`, `version_info`,
 //! `descriptive_metadata`, `admin_state`). Flattened/indexed fields for
 //! Navigator list rows are always *derived* from this nested shape, never
@@ -44,6 +48,15 @@ pub enum SourceType {
     Other,
 }
 
+/// SPEC DIVERGENCE (SPEC_DIVERGENCES.md#T-2): per
+/// TABLE_REPOSITORY_DESIGN_SPEC.md §2.4/§2.9 (lines 337-351), `source_type`
+/// belongs under `source_provenance`, not `creation_source` — the field
+/// is on the wrong struct relative to the real spec (the value pairing
+/// itself, e.g. `creation_source_type=import` ↔ `source_type=csv`, is
+/// correct; only the nesting is swapped). Also missing entirely:
+/// `import_record_id`/`export_record_id` (spec puts these here). Not
+/// fixed inline — real call sites across Rust and the TS mirror all
+/// depend on the current (divergent) shape; see the tracked gap.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreationSource {
     pub creation_source_type: CreationSourceType,
@@ -52,6 +65,12 @@ pub struct CreationSource {
 
 /// Where the content came from — a file path/URI for imports, or the
 /// originating Project/Dataset for a `project_dataset_export`.
+///
+/// SPEC DIVERGENCE (SPEC_DIVERGENCES.md#T-2): per spec §2.4/§2.10,
+/// `source_project_id`/`source_dataset_id` belong under `creation_source`,
+/// not here — same field-nesting swap as `CreationSource` above. Also
+/// missing entirely: `source_system`/`source_fingerprint`/
+/// `source_modified_at` (spec puts these here).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SourceProvenance {
     pub source_label: String,

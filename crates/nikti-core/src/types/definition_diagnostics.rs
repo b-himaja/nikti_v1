@@ -7,19 +7,25 @@
 //! `AnalysisProcedure` in `analysis_ruleset.rs`) and calls
 //! `diagnose_items` here, which is written exactly once.
 //!
-//! No "Manager spec" document defining a diagnostic-type vocabulary or
-//! severity model exists anywhere in this repository — confirmed by an
-//! exhaustive repo-wide search before writing this module. The
-//! diagnostic type names below are taken verbatim from the task prompt
-//! that commissioned this module, since that is the only source for
-//! them. The severity assigned to each check — and the full reasoning
-//! behind it, including several checks' exact semantics against this
-//! codebase's actual (not spec-described) object model — is recorded in
-//! full in `docs/adr/0008-definition-diagnostic-severities.md`, which is
-//! the source of truth for "why this severity"; the short comments at
-//! each check site below point to it rather than restating it, so there
-//! is exactly one place to update if a severity or its reasoning ever
-//! changes.
+//! `docs/specs/VALIDATION_DESIGN_SPEC.md` §2.15 (line 299) now defines the
+//! diagnostic-type vocabulary this module checks against: missing
+//! mandatory fields, duplicate rule IDs, missing parameters, invalid
+//! parameter types, invalid regex/expressions, unresolved
+//! bindings/references, unavailable rule functions, invalid severity,
+//! undefined null policy, circular dependencies — a real match,
+//! confirmed by the spec-reconciliation task. (This header previously
+//! said no such document existed anywhere in this repository, written
+//! when that was true; ADR 0008 itself anticipated this exact follow-up
+//! and asked for the check — see its own closing section.) §2.15 states
+//! only the binary "Errors block Save New Version," not a per-check
+//! severity breakdown — the severity assigned to each check, and the
+//! full reasoning behind it including several checks' exact semantics
+//! against this codebase's actual object model, is still recorded in
+//! `docs/adr/0008-definition-diagnostic-severities.md`, which remains the
+//! source of truth for "why this severity." See `SPEC_DIVERGENCES.md`'s
+//! Validation section (V-4/V-5) for the one real functional gap this
+//! reconciliation found: no check here validates unresolved
+//! bindings/references, despite §2.15 requiring one.
 
 use std::collections::{HashMap, HashSet};
 

@@ -1,7 +1,10 @@
-//! Validation Rule Function Catalogue v1.0 (as summarized in the
-//! governing task prompt — the full source document was unavailable in
-//! this repository at implementation time; see the final compliance
-//! report). Frozen at 30 functions for V1 — this is not a starting point
+//! Validation Rule Function Catalogue v1.0. Per
+//! `docs/specs/VALIDATION_DESIGN_SPEC.md` §3.2 — the 30-function/11-category
+//! catalogue itself matches exactly (confirmed by the spec-reconciliation
+//! task), but several individual function parameter shapes are narrower
+//! than §3.2's own per-function lists; see `SPEC_DIVERGENCES.md`'s
+//! Validation section (V-3) for the full list. Frozen at 30 functions for
+//! V1 — this is not a starting point
 //! to extend or trim.
 //!
 //! Each known function gets its own enum variant carrying exactly its

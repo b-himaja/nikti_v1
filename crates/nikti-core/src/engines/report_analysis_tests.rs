@@ -134,12 +134,17 @@ mod tests {
 
     #[test]
     fn analysis_report_kind_is_distinct_for_same_type_only_comparison() {
-        // F.4/INV-016: comparison logic itself remains `todo!()` in this
-        // codebase for every report kind (unimplemented since the
-        // Inspection task, not a regression introduced here) — but the
-        // structural precondition for enforcing "same-type only" is that
-        // each report kind is independently distinguishable, which this
-        // confirms for Analysis specifically.
+        // INV-016 (REPORT_REPOSITORY_DESIGN_SPEC.md §3.12/§6.15/Freeze
+        // Rules 35-36): same-type-only comparison. This comment previously
+        // said comparison logic "remains todo!() for every report kind" —
+        // false as of the Comparison Report task; `generate_comparison_report`
+        // is real (engines/report.rs) and does reject mismatched kinds
+        // before diffing. Corrected by the spec-reconciliation task, which
+        // found this exact stale claim (SPEC_DIVERGENCES.md#RR-3). What
+        // this test actually confirms is the structural precondition INV-016
+        // enforcement depends on: each report kind is independently
+        // distinguishable at the type level, verified here for Analysis
+        // specifically.
         let v = version("hash-a", vec![]);
         let generated = generate(&v, Uuid::new_v4());
         assert_eq!(generated.report.report_type(), crate::types::ReportKind::Analysis);

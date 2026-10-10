@@ -1,7 +1,12 @@
-//! Analysis Procedure Catalogue v1.0 (as summarized in the governing
-//! task prompt — the full source document was unavailable in this
-//! repository at implementation time; see the final compliance report).
-//! Frozen at 19 procedures for V1. Part A (binding terminology):
+//! Analysis Procedure Catalogue v1.0. Per
+//! `docs/specs/ANALYSIS_DESIGN_SPEC.md` §2.6 — this engine was originally
+//! built against an informal chat-derived summary before that document
+//! existed in this repository; the content checked out faithfully
+//! everywhere spot-checked by the spec-reconciliation task (AP-001
+//! mandatory/un-disableable, `AnalysisResult` transience, AP-019's
+//! language rule), but see `SPEC_DIVERGENCES.md`'s Analysis section
+//! (A-3/A-4/A-5) for several output-table and method-coverage gaps the
+//! same pass found undisclosed. Frozen at 19 procedures for V1.
 //! **Analysis Procedure**, never "Analysis Rule" — `procedure_id`/
 //! `procedure_type`/`AnalysisProcedure`, mirrored here as
 //! `AnalysisProcedureParams` (the per-procedure-type typed parameter

@@ -1,9 +1,9 @@
-//! Validation Engine (Validation Engine Runtime Contract v1.0, as
-//! summarized in the governing task prompt — the full source document
-//! was unavailable in this repository at implementation time; see the
-//! final compliance report). INV-012: executes Validation Rulesets
-//! only — never infers business intent beyond what the bound Ruleset
-//! explicitly states. INV-010: never calls another engine.
+//! Validation Engine. Per `docs/specs/VALIDATION_DESIGN_SPEC.md` §8
+//! ("Validation Engine Runtime Contract") — see `SPEC_DIVERGENCES.md`'s
+//! Validation section for everywhere this engine's behavior was checked
+//! against the real, now-committed text. INV-012: executes Validation
+//! Rulesets only — never infers business intent beyond what the bound
+//! Ruleset explicitly states. INV-010: never calls another engine.
 
 pub mod catalogue;
 pub mod functions;

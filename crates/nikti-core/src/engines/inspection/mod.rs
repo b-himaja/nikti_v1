@@ -1,7 +1,15 @@
-//! Inspection Engine (Inspection Report Design Spec v1.0, as summarized in
-//! the governing task prompt — the full source spec was unavailable in
-//! this repository at implementation time; see the final compliance
-//! report for that caveat).
+//! Inspection Engine. Per `docs/specs/INSPECTION_REPORT_DESIGN_SPEC.md` —
+//! the frozen, authoritative spec, now committed to this repository. This
+//! engine was originally built against an informal chat-derived summary of
+//! that spec, before the real document existed in this repo; the
+//! "Amendment N"/"A.N" citation keys that appear below were invented
+//! against that summary and do not correspond to the real document's own
+//! section numbers (the real spec has exactly two numbered amendments:
+//! Amendment 1 at §6.11, Amendment 7 at §6.13). Citations below have been
+//! corrected to the real section numbers by the spec-reconciliation task;
+//! see `SPEC_DIVERGENCES.md`'s Inspection section (I-1 through I-5) for
+//! everywhere this engine's actual behavior was checked against the real
+//! text and found to diverge.
 //!
 //! INV-011: fixed and non-configurable — `inspect()` takes no
 //! `definition`/ruleset parameter, and none may ever be added, even an
@@ -39,10 +47,11 @@ pub enum InspectionError {
     Polars(#[from] PolarsError),
 }
 
-/// Amendment 4: sampling disclosure. `None` means every section in this
-/// `InspectionResults` was computed on full data. `Some` means the row-
-/// materializing sections listed in `affected_sections` were computed on
-/// a deterministic sample, never silently presented as `Full Data`.
+/// Per INSPECTION_REPORT_DESIGN_SPEC.md §3.3 ("Computation Scope and
+/// Sampling Disclosure"): sampling disclosure. `None` means every section
+/// in this `InspectionResults` was computed on full data. `Some` means the
+/// row-materializing sections listed in `affected_sections` were computed
+/// on a deterministic sample, never silently presented as `Full Data`.
 #[derive(Debug, Clone, Serialize)]
 pub struct SamplingDisclosure {
     pub sample_size: usize,
@@ -74,6 +83,8 @@ pub struct InspectionResults {
     pub whitespace_and_hidden_characters: sections::WhitespaceAndHiddenCharacters,
     pub row_profile: sections::RowProfile,
     pub column_cards: Vec<sections::ColumnCard>,
+    // SPEC DIVERGENCE (SPEC_DIVERGENCES.md#I-2): spec's frozen name is
+    // "Column Pair Measurements" (INSPECTION_REPORT_DESIGN_SPEC.md §2.16).
     pub column_relationships: sections::ColumnRelationships,
     pub distribution_views: sections::DistributionViews,
     pub data_checks: sections::DataChecks,
@@ -105,10 +116,11 @@ impl InspectionEngine for NativeInspectionEngine {
 
 /// Internal, independently testable entry point — takes the Threshold
 /// Registry and inspection timestamp explicitly so both are verifiable
-/// without going through `NativeInspectionEngine`'s fixed defaults (A.5's
-/// "changing a registry value should change the grouping without a code
-/// change" test needs to swap the registry in; a fixed `inspected_at`
-/// keeps section tests deterministic).
+/// without going through `NativeInspectionEngine`'s fixed defaults
+/// (INSPECTION_REPORT_DESIGN_SPEC.md §3.2 "Threshold Registry"'s
+/// determinism/versioning requirement needs a test that swaps the
+/// registry in to prove a changed value changes grouping with no code
+/// change; a fixed `inspected_at` keeps section tests deterministic).
 pub fn inspect_standard(
     content: TableContent,
     import_summary: ImportSummary,
@@ -168,6 +180,11 @@ pub fn inspect_standard(
                 "Text Profile".to_string(),
                 "Format Patterns".to_string(),
                 "Whitespace & Hidden Characters".to_string(),
+                // SPEC DIVERGENCE (SPEC_DIVERGENCES.md#I-2): per
+                // INSPECTION_REPORT_DESIGN_SPEC.md §2.16/§7, this section
+                // was renamed "Column Pair Measurements" and the rename is
+                // binding "throughout... its underlying schema" — not
+                // applied here. Not fixed inline; see the tracked gap.
                 "Column Relationships".to_string(),
                 "Distribution Views".to_string(),
             ],

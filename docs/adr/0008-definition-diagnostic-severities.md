@@ -93,3 +93,17 @@ at execution time, independent of data or further configuration.
   may turn out to have made a different call than an actual spec would
   have; that would be a reason to revise it, not evidence that this
   decision was made carelessly.
+
+## Update (spec-reconciliation task)
+
+`docs/specs/VALIDATION_DESIGN_SPEC.md` is now committed, and the requested
+audit happened. §2.15 (line 299) does define a diagnostic-type vocabulary —
+close to, but not identical to, the 13 names this ADR assigned severities
+to — but it assigns no per-check severity of its own, only the binary
+"Errors block Save New Version." This ADR's severity calls are therefore
+**not contradicted** by the real spec; they remain this project's only
+source for "why this severity," exactly as before. One real gap the same
+audit found, independent of this ADR's own severity question: no
+diagnostic check anywhere validates "unresolved bindings/references" for
+Validation, despite §2.15 naming it — see `SPEC_DIVERGENCES.md`'s
+Validation section, entry V-5.

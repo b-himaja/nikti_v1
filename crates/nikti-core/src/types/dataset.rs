@@ -194,6 +194,18 @@ impl Dataset {
     /// forbidden under all circumstances (INV-002). The Project Operation
     /// Log append for this change is the command layer's responsibility,
     /// not this method's — see INV-013.
+    ///
+    /// SPEC DIVERGENCE (SPEC_DIVERGENCES.md#P-1): mutating the same
+    /// Dataset/id in place is exactly what
+    /// PROJECT_WORKSPACE_DESIGN_SPEC.md §1.7 ("Dataset mutability
+    /// precision") and §1.14 Hard Rules 6-7 (lines 166-167) forbid for
+    /// data content — "Transformation and Recipe execution create new
+    /// derived output Datasets," and only `create_new_dataset` is the
+    /// allowed V1 commit mode per §6.7 (line 1021). Every real caller
+    /// (`project_workspace::run_transformation_steps`) uses this method,
+    /// never a new-Dataset-construction path. Not fixed inline — this is
+    /// a command-layer commit-mode change, not a comment-wording issue;
+    /// see the tracked gap.
     #[allow(clippy::too_many_arguments)]
     pub fn apply_change(
         &mut self,

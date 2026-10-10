@@ -231,6 +231,17 @@ pub async fn open_table_reports(report_repo: &impl ReportRepository, table_id: T
 /// "make report content readable at all." `serde_json::Value` here is
 /// the same honest, generic representation `detail_storage_tests.rs`
 /// already uses to assert on real report content.
+///
+/// SPEC DIVERGENCE (SPEC_DIVERGENCES.md#RR-1): this function does not
+/// check `report_state` before returning content.
+/// REPORT_REPOSITORY_DESIGN_SPEC.md §4.14's Action Eligibility Matrix and
+/// Freeze Rule 22 (line 1464) both require "registered Reports cannot be
+/// opened" — `report_repo.get(report_id)` returns a report in any state,
+/// and a report that stayed `Registered` (an index-write failure,
+/// `CoreOutcome::StaysRegistered`) still has fully fetchable content,
+/// since `run_registration_core` writes to the content store before that
+/// check. Not fixed inline — would need a real rejection test for a
+/// `Registered` report, which doesn't exist today; see the tracked gap.
 pub async fn open_report(report_repo: &impl ReportRepository, report_id: ReportId) -> Result<ReportWithContent, CommandError> {
     let report = report_repo.get(report_id).await?.ok_or(CommandError::NotFound)?;
     let content = fetch_report_content(report_repo, &report).await?;
@@ -557,15 +568,23 @@ pub async fn apply_recipe(
     project_workspace::apply_recipe_to_dataset(dataset_repo, project_repo, report_repo, content_store, dataset_id, context, created_at, created_by).await
 }
 
-/// GENUINE GAP (not a wiring gap) — see this task's Output. INV-007:
-/// `source_operation_log_entry` must be a Project Operation Log entry.
-/// `project_workspace::promote_operation_log_to_recipe` is real and
-/// tested, and enforces exactly this invariant — but under an
-/// INCOMPATIBLE signature: it takes `project_id` + a step range, not a
-/// bare `LogEntryId`. Bridging the two would mean adding a new "which
-/// project owns this log entry" reverse-lookup capability that exists
-/// nowhere in this codebase (`ProjectRepository` has no such method) —
-/// that is new logic, not delegation, so it is not done here.
+/// GENUINE GAP (not a wiring gap). INV-007: `source_operation_log_entry`
+/// must be a Project Operation Log entry. `project_workspace::
+/// promote_operation_log_to_recipe` is real and tested, and enforces
+/// exactly this invariant — but under an INCOMPATIBLE signature: it
+/// takes `project_id` + a step range, not a bare `LogEntryId`. Bridging
+/// the two would mean adding a new "which project owns this log entry"
+/// reverse-lookup capability that exists nowhere in this codebase
+/// (`ProjectRepository` has no such method) — that is new logic, not
+/// delegation, so it is not done here. Per
+/// RECIPE_SYSTEM_DESIGN_SPEC.md §10.16 (line 1798), the spec's own
+/// cross-reference note independently describes this exact
+/// signature-incompatible gap as "a known implementation gap, not a
+/// deviation from this design." Note, though, that calling
+/// `promote_operation_log_to_recipe` "enforces exactly this invariant"
+/// is true only for the narrow Table/Report/Table-Event-Log exclusion —
+/// its selection mechanism itself has a separate, deeper divergence from
+/// the spec's Promotion design; see SPEC_DIVERGENCES.md#R-1.
 pub async fn promote_recipe(_source_operation_log_entry: LogEntryId) -> Result<Recipe, CommandError> {
     todo!()
 }

@@ -1,8 +1,9 @@
-//! Analysis Engine (Analysis Engine Runtime Contract v1.0, as summarized
-//! in the governing task prompt — the full source document was
-//! unavailable in this repository at implementation time; see the final
-//! compliance report). INV-012: executes Analysis Rulesets only. INV-010:
-//! never calls another engine, including Validation. Part A (binding):
+//! Analysis Engine. Per `docs/specs/ANALYSIS_DESIGN_SPEC.md` §8
+//! ("Analysis Engine Runtime Contract") — see `SPEC_DIVERGENCES.md`'s
+//! Analysis section for everywhere this engine's behavior was checked
+//! against the real, now-committed text. INV-012: executes Analysis
+//! Rulesets only. INV-010: never calls another engine, including
+//! Validation.
 //! **Analysis Procedure**, never "Analysis Rule."
 //!
 //! Amendment 2 (binding correction): `AnalysisResult` is **not** immutable
