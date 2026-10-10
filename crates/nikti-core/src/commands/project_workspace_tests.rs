@@ -187,9 +187,19 @@ mod tests {
         ];
         let updated = project_workspace::run_transformation(&h.dataset_repo, &h.project_repo, &h.report_repo, &h.content_store, dataset.id(), operations, 4_000, "tester".to_string()).await.unwrap();
 
+        // PROJECT_WORKSPACE_DESIGN_SPEC.md §1.7/§1.14 rules 6-7
+        // (SPEC_DIVERGENCES.md#P-1, conformed by this task): a genuinely
+        // new output Dataset, never the same id, and the input Dataset's
+        // own data is left completely untouched.
+        assert_ne!(updated.id(), dataset.id(), "a transformation creates a new output Dataset, never the same id");
         assert_ne!(updated.content_fingerprint(), dataset.content_fingerprint());
         assert_eq!(updated.schema().columns.len(), 2, "amount dropped, row_num added, id kept");
-        assert_eq!(updated.snapshots().len(), 2, "one rollback point per operation, per apply_change's own contract");
+        assert_eq!(updated.source_dataset_id(), Some(dataset.id()), "lineage preserved via the same mechanism duplicate_dataset already uses");
+        assert_eq!(updated.snapshots().len(), 0, "no apply_change was ever called — the new Dataset starts with a clean history, not accumulated rollback points");
+
+        let input_still = h.dataset_repo.get(dataset.id()).await.unwrap().unwrap();
+        assert_eq!(input_still.content_fingerprint(), dataset.content_fingerprint(), "the input Dataset's data is untouched by the transformation");
+        assert_eq!(input_still.schema().columns.len(), dataset.schema().columns.len(), "same reason");
 
         let project = h.project_repo.get(dataset.project_id()).await.unwrap().unwrap();
         // load (1) + two transformation steps (2) = 3, one entry per
@@ -197,6 +207,7 @@ mod tests {
         assert_eq!(project.operation_log().entries().len(), 3);
         let transform_entries: Vec<_> = project.operation_log().entries().iter().filter(|e| e.transformation_operation().is_some()).collect();
         assert_eq!(transform_entries.len(), 2);
+        assert!(transform_entries.iter().all(|e| e.dataset_id() == updated.id()), "each step's log entry is tagged with the real output Dataset it helped produce");
     }
 
     #[tokio::test]

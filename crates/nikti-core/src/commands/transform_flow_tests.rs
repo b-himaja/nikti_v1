@@ -1,9 +1,16 @@
-//! Demonstrates, against the real engine/type layer (not `todo!()`), the
-//! exact sequence a real `commands::transform_dataset` implementation must
-//! follow once repository wiring lands: engine call -> `Dataset::apply_change`
-//! -> `ProjectOperationLogEntry::append`. No step is optional, including
-//! for "trivial" operations — this test exists so that obligation is
-//! checked now, not deferred to whenever the repository layer arrives.
+//! Historical note: this file originally demonstrated, against the real
+//! engine/type layer before repository wiring existed, a sequence that
+//! included `Dataset::apply_change` — mutating a Dataset in place. That
+//! sequence is no longer what the real implementation does.
+//! `commands::project_workspace::run_transformation_steps` now creates a
+//! new output Dataset per PROJECT_WORKSPACE_DESIGN_SPEC.md §1.7/§1.14
+//! (SPEC_DIVERGENCES.md#P-1) — `Dataset::apply_change` has zero real
+//! callers left anywhere in this codebase (metadata edits, which the
+//! spec does still allow, go through the separate, unaffected `rename()`
+//! method, never `apply_change`). The first test below is rewritten to
+//! demonstrate the engine/type-layer sequence that actually matches
+//! current behavior: engine call -> construct a new `Dataset` -> append
+//! the log entry, never a mutation of the one already loaded.
 
 #[cfg(test)]
 mod tests {
@@ -23,12 +30,13 @@ mod tests {
     }
 
     #[test]
-    fn a_transformation_step_mutates_the_dataset_snapshots_and_appends_to_the_log() {
-        let dataset_id = Uuid::new_v4();
+    fn a_transformation_step_produces_a_new_dataset_and_appends_to_the_log() {
+        let input_id = Uuid::new_v4();
+        let output_id = Uuid::new_v4();
         let project_id: ProjectId = Uuid::new_v4();
 
-        let mut dataset = Dataset::new(
-            dataset_id,
+        let input = Dataset::new(
+            input_id,
             project_id,
             "orders".to_string(),
             None,
@@ -40,50 +48,41 @@ mod tests {
             0,
         );
         let mut log = ProjectOperationLog::new();
-        assert_eq!(dataset.snapshots().len(), 0);
         assert_eq!(log.entries().len(), 0);
 
-        // 1. Engine call.
-        let content = DatasetContent { dataset_id, frame: sample_frame() };
+        // 1. Engine call — reads the input's content, never mutates it.
+        let content = DatasetContent { dataset_id: output_id, frame: sample_frame() };
         let operation = TransformationOperation::DropColumns { columns: vec!["note".to_string()] };
         let engine = NativeTransformationEngine;
         let results = engine.transform(content, operation.clone()).expect("drop_columns should succeed");
 
-        // 2. Dataset::apply_change — snapshots prior state, updates current.
-        dataset.apply_change(
-            "content/fp-after-drop.parquet".to_string(),
-            "fp-after-drop".to_string(),
-            results.schema(),
-            results.row_count(),
-            "drop_columns".to_string(),
-            None,
-            1,
-        );
+        // 2. A genuinely new Dataset is constructed from the engine's
+        // result — PROJECT_WORKSPACE_DESIGN_SPEC.md §1.7/§1.14
+        // (SPEC_DIVERGENCES.md#P-1) — never a mutation of `input`.
+        // `source_dataset_id` preserves lineage back to it.
+        let output = Dataset::new(output_id, project_id, "orders".to_string(), None, Some(input_id), results.schema(), results.row_count(), "content/fp-after-drop.parquet".to_string(), "fp-after-drop".to_string(), 1);
 
         // 3. Project Operation Log append — happens regardless of how
         // "trivial" the op is (Rule 6 / INV-020), and is the command
-        // layer's job, never the engine's (INV-013).
+        // layer's job, never the engine's (INV-013). Tagged with the
+        // real output Dataset's id.
         log.append(ProjectOperationLogEntry::new_transformation(
             Uuid::new_v4(),
             project_id,
-            dataset_id,
+            output_id,
             1,
             "drop_columns".to_string(),
             operation.clone(),
         ));
 
-        assert_eq!(dataset.row_count(), 3);
-        assert_eq!(dataset.content_fingerprint(), "fp-after-drop");
-        assert_eq!(dataset.snapshots().len(), 1, "prior state preserved as a rollback point");
-        assert_eq!(dataset.snapshots()[0].content_fingerprint(), "fp-initial");
+        assert_eq!(output.row_count(), 3);
+        assert_eq!(output.content_fingerprint(), "fp-after-drop");
+        assert_eq!(output.source_dataset_id(), Some(input_id), "real lineage, preserved on the new Dataset itself");
+        assert_eq!(input.content_fingerprint(), "fp-initial", "the input Dataset is never touched");
         assert_eq!(log.entries().len(), 1);
         assert_eq!(log.entries()[0].operation(), "drop_columns");
+        assert_eq!(log.entries()[0].dataset_id(), output_id);
         assert_eq!(log.entries()[0].transformation_operation(), Some(&operation), "real, replayable steps for Recipe promotion — not just a label");
-
-        // 4. Rollback never touches the log (INV-005) — only Dataset state.
-        dataset.rollback_to(0, 2).unwrap();
-        assert_eq!(dataset.content_fingerprint(), "fp-initial");
-        assert_eq!(log.entries().len(), 1, "rollback does not delete or truncate any log entry");
     }
 
     #[test]

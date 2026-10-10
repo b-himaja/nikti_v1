@@ -103,6 +103,10 @@ mod tests {
         assert_eq!(content.recipe_id, None, "a manual run_transformation call must never carry a recipe_id");
         assert_eq!(content.recipe_version, None);
         assert_eq!(content.input_dataset_id, dataset.id());
+        // SPEC_DIVERGENCES.md#P-1, conformed by this task: input and
+        // output now genuinely differ — this would have failed before
+        // the fix, when both fields were always the same mutated id.
+        assert_ne!(content.output_dataset_id, content.input_dataset_id, "a real new output Dataset, never the same one mutated in place");
         assert_eq!(content.row_count_before, 2);
         assert_eq!(content.column_count_before, 2);
         assert_eq!(content.column_count_after, 1, "amount column really was dropped");
@@ -179,10 +183,14 @@ mod tests {
         // error, never rolled back, by a downstream report-registration
         // problem.
         let updated = result.unwrap();
+        assert_ne!(updated.id(), dataset.id(), "a real new output Dataset (SPEC_DIVERGENCES.md#P-1), not the mutated original");
         assert_eq!(updated.schema().columns.len(), 1, "the transformation's own effect happened for real");
 
-        let updated_dataset = dataset_repo.get(dataset.id()).await.unwrap().unwrap();
-        assert_eq!(updated_dataset.schema().columns.len(), 1, "and was durably saved");
+        let output_dataset = dataset_repo.get(updated.id()).await.unwrap().unwrap();
+        assert_eq!(output_dataset.schema().columns.len(), 1, "and was durably saved");
+
+        let input_dataset_still = dataset_repo.get(dataset.id()).await.unwrap().unwrap();
+        assert_eq!(input_dataset_still.schema().columns.len(), 2, "the input Dataset is untouched, even when the later Audit Report registration degrades");
 
         let project_after = project_repo.get(project.id()).await.unwrap().unwrap();
         assert!(project_after.operation_log().entries().iter().any(|e| e.operation().starts_with("DropColumns")), "the transformation's own log entry is untouched by the later Audit Report failure");

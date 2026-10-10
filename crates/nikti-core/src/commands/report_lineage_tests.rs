@@ -87,7 +87,13 @@ mod tests {
 
     /// Real chain: import → load as Dataset → transform → export as
     /// Table. `generate_lineage_report` queried from the EXPORTED Table
-    /// must walk all the way back through the real chain.
+    /// must walk all the way back through the real chain. Updated for
+    /// SPEC_DIVERGENCES.md#P-1 (conformed by this task): the
+    /// transformation now produces a genuinely new output Dataset, so
+    /// the export (and the chain back through it) must be queried
+    /// starting from THAT Dataset, not the pre-transformation one — the
+    /// pre-transformation Dataset is now reached as a separate,
+    /// backward-linked node instead.
     #[tokio::test]
     async fn real_end_to_end_chain_produces_the_true_nodes_and_edges() {
         let h = Harness::new();
@@ -98,11 +104,12 @@ mod tests {
         let project = project_workspace::create_project(&h.project_repo, "P".to_string(), 1_000).await.unwrap();
         let dataset = project_workspace::load_table_as_dataset(&h.table_repo, &h.dataset_repo, &h.project_repo, project.id(), table1.id(), "orders".to_string(), 1_500).await.unwrap();
 
-        project_workspace::run_transformation(&h.dataset_repo, &h.project_repo, &h.report_repo, &h.content_store, dataset.id(), vec![TransformationOperation::DropColumns { columns: vec!["amount".to_string()] }], 2_000, "tester".to_string())
+        let transformed = project_workspace::run_transformation(&h.dataset_repo, &h.project_repo, &h.report_repo, &h.content_store, dataset.id(), vec![TransformationOperation::DropColumns { columns: vec!["amount".to_string()] }], 2_000, "tester".to_string())
             .await
             .unwrap();
+        assert_ne!(transformed.id(), dataset.id(), "a real new output Dataset, not the mutated original");
 
-        let table2 = project_workspace::export_dataset_as_table(&h.dataset_repo, &h.project_repo, &h.table_repo, &h.report_repo, &h.content_store, dataset.id(), "orders_export".to_string(), 3_000, "tester".to_string())
+        let table2 = project_workspace::export_dataset_as_table(&h.dataset_repo, &h.project_repo, &h.table_repo, &h.report_repo, &h.content_store, transformed.id(), "orders_export".to_string(), 3_000, "tester".to_string())
             .await
             .unwrap();
 
@@ -112,15 +119,27 @@ mod tests {
         let content = extract_content(&h, outcome).await;
 
         assert!(content.nodes.contains(&LineageNode::ImportedTable(table2.id())));
-        assert!(content.nodes.contains(&LineageNode::Dataset(dataset.id())));
+        assert!(content.nodes.contains(&LineageNode::Dataset(transformed.id())), "the real output Dataset the export actually came from");
+        assert!(content.nodes.contains(&LineageNode::Dataset(dataset.id())), "the real input Dataset, reached backward via source_dataset_id — proof lineage survives across the new-Dataset boundary");
         assert!(content.nodes.contains(&LineageNode::ImportedTable(table1.id())));
 
-        assert!(content.edges.contains(&LineageEdge::ExportAsTable { dataset_id: dataset.id(), table_id: table2.id() }), "real export_dataset_as_table back-reference");
-        assert!(content.edges.contains(&LineageEdge::LoadIntoProject { table_id: table1.id(), dataset_id: dataset.id() }));
+        assert!(content.edges.contains(&LineageEdge::ExportAsTable { dataset_id: transformed.id(), table_id: table2.id() }), "real export_dataset_as_table back-reference, from the real output Dataset");
+        assert!(content.edges.contains(&LineageEdge::LoadIntoProject { table_id: table1.id(), dataset_id: dataset.id() }), "unaffected by the later transformation — still the original Dataset");
         assert!(
-            content.edges.iter().any(|e| matches!(e, LineageEdge::TransformationRun { dataset_id, operation, .. } if *dataset_id == dataset.id() && operation.starts_with("DropColumns"))),
-            "the real transformation step, not a fabricated one: {:?}",
+            content.edges.iter().any(|e| matches!(e, LineageEdge::TransformationRun { dataset_id, operation, .. } if *dataset_id == transformed.id() && operation.starts_with("DropColumns"))),
+            "the real transformation step, tagged with the real output Dataset: {:?}",
             content.edges
+        );
+        // Known, flagged consequence of SPEC_DIVERGENCES.md#P-1 (see
+        // LineageEdge's own doc comment): the input→output link also
+        // surfaces as DatasetDuplicated, even though this was a
+        // transformation, not a duplicate. The underlying fact is real
+        // (transformed really was derived from dataset); only the edge
+        // name is a misnomer here — documented, not silently left to
+        // surprise a future reader.
+        assert!(
+            content.edges.iter().any(|e| matches!(e, LineageEdge::DatasetDuplicated { from_dataset_id, to_dataset_id } if *from_dataset_id == dataset.id() && *to_dataset_id == transformed.id())),
+            "known consequence: a transformation-produced Dataset also surfaces as DatasetDuplicated"
         );
 
         // Every import auto-generates an Inspection report — real
@@ -279,10 +298,21 @@ mod tests {
         assert_eq!(lineage.report_state(), crate::types::report_registration::ReportState::Unavailable, "content validation failure must surface as degraded, never as success");
     }
 
-    /// A real, different graph (a genuine transformation happened
-    /// between calls) must NOT be treated as idempotent with the first.
+    /// Updated for SPEC_DIVERGENCES.md#P-1 (conformed by this task): a
+    /// transformation no longer mutates the queried Dataset in place, so
+    /// "a real change produces a different report" is now demonstrated
+    /// by querying the genuinely new output Dataset, not by re-querying
+    /// the same id and hoping its content changed underneath. This test
+    /// also directly proves the other half of the fix: the INPUT
+    /// Dataset's own lineage graph is genuinely unchanged by a
+    /// transformation that produced a new output Dataset instead of
+    /// mutating it — re-querying it must still be idempotent with the
+    /// very first call. This would have FAILED before the fix (the
+    /// transformation used to mutate `dataset` itself, so its own graph
+    /// WOULD have changed, and `transformed.id() == dataset.id()` would
+    /// have held instead of differing).
     #[tokio::test]
-    async fn generating_lineage_after_a_real_change_produces_a_different_report() {
+    async fn generating_lineage_after_a_real_transformation_leaves_the_input_datasets_own_graph_unchanged() {
         let h = Harness::new();
         let scratch = TempDir::new();
         let uri = write_csv(scratch.path(), "orders.csv", "id,amount\n1,10.5\n2,20.0\n");
@@ -295,25 +325,35 @@ mod tests {
             .unwrap();
         let RegistrationOutcome::Registered { report_id: first_id } = first else { panic!("expected Registered") };
 
-        // A real transformation changes the graph (a new TransformationRun edge).
-        project_workspace::run_transformation(&h.dataset_repo, &h.project_repo, &h.report_repo, &h.content_store, dataset.id(), vec![TransformationOperation::DropColumns { columns: vec!["amount".to_string()] }], 3_000, "tester".to_string())
+        let transformed = project_workspace::run_transformation(&h.dataset_repo, &h.project_repo, &h.report_repo, &h.content_store, dataset.id(), vec![TransformationOperation::DropColumns { columns: vec!["amount".to_string()] }], 3_000, "tester".to_string())
             .await
             .unwrap();
+        assert_ne!(transformed.id(), dataset.id(), "a transformation now produces a genuinely new output Dataset, never the same id");
 
-        let second = commands::generate_lineage_report(&h.table_repo, &h.dataset_repo, &h.project_repo, &h.report_repo, LineageQueryObject::Dataset(dataset.id()), 4_000, "tester".to_string())
+        // The genuinely new, different Dataset gets its own, different report.
+        let second = commands::generate_lineage_report(&h.table_repo, &h.dataset_repo, &h.project_repo, &h.report_repo, LineageQueryObject::Dataset(transformed.id()), 4_000, "tester".to_string())
             .await
             .unwrap();
-        let RegistrationOutcome::Registered { report_id: second_id } = second else { panic!("expected a fresh Registered outcome for genuinely different content") };
+        let RegistrationOutcome::Registered { report_id: second_id } = second else { panic!("expected a fresh Registered outcome for the genuinely new Dataset") };
         assert_ne!(first_id, second_id);
+
+        // The ORIGINAL Dataset's own lineage graph never changed — the
+        // direct proof that the transformation left it untouched.
+        let first_again = commands::generate_lineage_report(&h.table_repo, &h.dataset_repo, &h.project_repo, &h.report_repo, LineageQueryObject::Dataset(dataset.id()), 5_000, "tester".to_string())
+            .await
+            .unwrap();
+        assert_eq!(first_again, RegistrationOutcome::Idempotent { report_id: first_id }, "the input Dataset's own graph is genuinely unchanged by a transformation that produced a new output Dataset instead of mutating it");
     }
 
     /// `LineageEdge::RecipeApplied` is kept in the type (matching the
-    /// requested edge vocabulary) but is structurally unreachable from
-    /// the real traversal: `apply_recipe_to_dataset` forwards straight
-    /// into `run_transformation`, and no `recipe_id` is ever recorded on
-    /// the resulting log entry — so applying a Recipe produces the exact
-    /// same trace as a manually-run transformation, never a
-    /// `RecipeApplied` edge.
+    /// requested edge vocabulary) but is still never constructed by the
+    /// real traversal — see `LineageEdge`'s own doc comment for why
+    /// (SPEC_DIVERGENCES.md#P-1 made the blocking premise false, but
+    /// actually constructing this edge is a separate design decision
+    /// this task does not make). Updated for the real new-output-Dataset
+    /// behavior (SPEC_DIVERGENCES.md#P-1): `apply_recipe_to_dataset` now
+    /// returns a genuinely new Dataset, so lineage must be queried from
+    /// THAT id, not the pre-recipe one, to see what the recipe produced.
     #[tokio::test]
     async fn applying_a_recipe_never_produces_a_recipe_applied_edge_only_transformation_run() {
         let h = Harness::new();
@@ -324,15 +364,27 @@ mod tests {
         let dataset = project_workspace::load_table_as_dataset(&h.table_repo, &h.dataset_repo, &h.project_repo, project.id(), table1.id(), "orders".to_string(), 1_500).await.unwrap();
 
         let context = project_workspace::RecipeContext { recipe_id: Uuid::new_v4(), version: 1, steps: vec![TransformationOperation::DropColumns { columns: vec!["amount".to_string()] }] };
-        project_workspace::apply_recipe_to_dataset(&h.dataset_repo, &h.project_repo, &h.report_repo, &h.content_store, dataset.id(), context, 2_000, "tester".to_string()).await.unwrap();
+        let recipe_output = project_workspace::apply_recipe_to_dataset(&h.dataset_repo, &h.project_repo, &h.report_repo, &h.content_store, dataset.id(), context, 2_000, "tester".to_string()).await.unwrap();
+        assert_ne!(recipe_output.id(), dataset.id(), "a real new output Dataset, not the mutated original");
 
-        let outcome = commands::generate_lineage_report(&h.table_repo, &h.dataset_repo, &h.project_repo, &h.report_repo, LineageQueryObject::Dataset(dataset.id()), 3_000, "tester".to_string())
+        let outcome = commands::generate_lineage_report(&h.table_repo, &h.dataset_repo, &h.project_repo, &h.report_repo, LineageQueryObject::Dataset(recipe_output.id()), 3_000, "tester".to_string())
             .await
             .unwrap();
         let content = extract_content(&h, outcome).await;
 
-        assert!(!content.edges.iter().any(|e| matches!(e, LineageEdge::RecipeApplied { .. })), "no data exists to honestly construct this edge — must never be fabricated");
-        assert!(content.edges.iter().any(|e| matches!(e, LineageEdge::TransformationRun { dataset_id, .. } if *dataset_id == dataset.id())), "the real, honest classification of what happened");
+        assert!(!content.edges.iter().any(|e| matches!(e, LineageEdge::RecipeApplied { .. })), "no code path constructs this edge — must never be fabricated, even though real recipe_id + a real second DatasetId both now exist");
+        assert!(content.edges.iter().any(|e| matches!(e, LineageEdge::TransformationRun { dataset_id, .. } if *dataset_id == recipe_output.id())), "the real, honest classification of what happened, tagged with the real output Dataset");
+        // Known, flagged consequence (see LineageEdge's own doc comment
+        // and SPEC_DIVERGENCES.md#P-1): the same source_dataset_id link
+        // ALSO surfaces as DatasetDuplicated, even though this was a
+        // recipe application, not a duplicate. Not a fabrication — the
+        // underlying fact (recipe_output really was derived from
+        // dataset) is real — just a misleading edge name, documented
+        // rather than silently left to surprise a future reader.
+        assert!(
+            content.edges.iter().any(|e| matches!(e, LineageEdge::DatasetDuplicated { from_dataset_id, to_dataset_id } if *from_dataset_id == dataset.id() && *to_dataset_id == recipe_output.id())),
+            "known consequence of SPEC_DIVERGENCES.md#P-1: a recipe-produced Dataset also surfaces as DatasetDuplicated, since the traversal can't yet distinguish why source_dataset_id was set"
+        );
     }
 
     /// INV-015: `LineageReport::new` is constructed in exactly the two

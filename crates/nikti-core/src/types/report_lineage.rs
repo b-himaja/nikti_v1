@@ -17,55 +17,60 @@ pub enum LineageNode {
 }
 
 /// Every edge here corresponds to exactly one real, checkable fact
-/// already sitting in this project's data model — see the Lineage
-/// Report task's own Output for the field each variant is built from.
-/// Two notes on why this isn't literally the 5-type list a prior
-/// product-spec description named:
+/// already sitting in this project's data model.
 ///
-/// - `DatasetDuplicated` is an addition beyond that list.
-///   `Dataset.source_dataset_id` is real and traceable, but its ONLY
-///   real producer anywhere in the command layer is `duplicate_dataset`
-///   — `run_transformation`/`apply_recipe_to_dataset` mutate a Dataset
-///   in place (`Dataset::apply_change`) and never create a new
-///   `DatasetId`. Labeling a duplicate-chain link as `TransformationRun`
-///   or `RecipeApplied` would misrepresent what actually happened, which
-///   this task's own central rule forbids more than omitting a type
-///   name does.
-/// - `RecipeApplied` is kept (per the requested vocabulary) but is
-///   still structurally unreachable from the real traversal in this
-///   codebase — for a different reason than it originally was. As of
-///   the Audit Report task's Part A, `apply_recipe_to_dataset` *does*
-///   record a real `recipe_id`/`recipe_version` on the resulting
-///   `ProjectOperationLogEntry` (`new_recipe_transformation`) — that
-///   data now genuinely exists, and the earlier claim that it didn't is
-///   stale. The actual remaining obstacle is `RecipeApplied`'s own
-///   shape: it requires two *distinct* `DatasetId`s
-///   (`from_dataset_id`/`to_dataset_id`), and neither
-///   `run_transformation` nor `apply_recipe_to_dataset` has ever created
-///   a second `DatasetId` — both mutate the target Dataset in place
-///   (`Dataset::apply_change`), the same reason `TransformationRun` is a
-///   self-referencing edge below. A recipe-driven run has a real
-///   `recipe_id` to attach to *something*, but nothing in this data
-///   model to attach a two-node edge to; that's a smaller, different gap
-///   than "no data exists," and status audit 3 flagged it explicitly as
-///   worth re-checking before this comment is touched again. See
-///   `no_transformation_edge_is_ever_labeled_recipe_applied` in the
-///   test suite (still accurate — the edge is still never produced —
-///   only the reasoning above has changed).
+/// **Update (Phase 1 conform-to-spec task, SPEC_DIVERGENCES.md#P-1):**
+/// `run_transformation`/`apply_recipe_to_dataset` now create a real new
+/// output Dataset with `source_dataset_id` pointing back at the input
+/// (PROJECT_WORKSPACE_DESIGN_SPEC.md §1.7/§1.14) — they no longer mutate
+/// a Dataset in place. Two things that follow from this, flagged
+/// explicitly rather than silently left stale:
+///
+/// - `DatasetDuplicated` is no longer produced only by `duplicate_dataset`.
+///   The traversal that detects it (keyed purely off
+///   `Dataset.source_dataset_id` being set, with no way to ask "was this
+///   actually a duplicate, or a transformation?") will now ALSO label a
+///   transformation- or recipe-produced Dataset as `DatasetDuplicated` —
+///   alongside the separately-detected, still-correct `TransformationRun`
+///   edge describing what actually ran. Nothing is fabricated (both
+///   edges are real facts), but `DatasetDuplicated`'s name is a misnomer
+///   for a transformation-produced Dataset. Not fixed here — fixing it
+///   for real would mean redesigning this enum's shape (e.g. giving
+///   `TransformationRun` its own `from`/`to` fields instead of relying
+///   on a separate `DatasetDuplicated` scan), which is out of scope for
+///   the task that made this true.
+/// - `RecipeApplied`'s blocking premise is now **false**, not just
+///   stale wording. It used to say neither `run_transformation` nor
+///   `apply_recipe_to_dataset` had ever created a second `DatasetId` —
+///   both now do. A real `recipe_id`/`recipe_version` AND a real second
+///   `DatasetId` both exist for a recipe-driven run today. Whether to
+///   actually construct `RecipeApplied` (and retire the
+///   `TransformationRun`+`DatasetDuplicated` combination for that case)
+///   is a real design decision this comment flags but does not make —
+///   `no_transformation_edge_is_ever_labeled_recipe_applied` in the test
+///   suite still passes and still accurately describes current
+///   behavior; only the reason this edge type remains unused has
+///   changed, again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LineageEdge {
     /// `Dataset.source_table_id` — real.
     LoadIntoProject { table_id: TableId, dataset_id: DatasetId },
     /// One real `ProjectOperationLogEntry` with
-    /// `transformation_operation.is_some()`, on the same Dataset
-    /// (`run_transformation` mutates in place — there is no second
-    /// Dataset node to point at, so this is a genuine self-referencing
-    /// edge, not a fabricated second node).
+    /// `transformation_operation.is_some()`, tagged with the Dataset it
+    /// helped produce. Named `dataset_id` (singular) from when
+    /// transformation mutated in place and this was genuinely
+    /// self-referencing; now that transformation produces a new output
+    /// Dataset (SPEC_DIVERGENCES.md#P-1), this field holds the OUTPUT
+    /// Dataset's id specifically — the real input→output link itself is
+    /// carried by the separately-detected `DatasetDuplicated` edge, not
+    /// by this variant's own shape. See this enum's own doc comment.
     TransformationRun { dataset_id: DatasetId, operation_log_entry_id: LogEntryId, operation: String },
-    /// Structurally unreachable today — see this enum's own doc comment.
+    /// Still never constructed by the real traversal — see this enum's
+    /// own doc comment for why, and why that reason has changed.
     RecipeApplied { from_dataset_id: DatasetId, to_dataset_id: DatasetId, recipe_id: RecipeId },
-    /// `Dataset.source_dataset_id` — real; see this enum's own doc
-    /// comment for why this isn't folded into `TransformationRun`.
+    /// `Dataset.source_dataset_id` — real, but as of
+    /// SPEC_DIVERGENCES.md#P-1 no longer produced only by
+    /// `duplicate_dataset`; see this enum's own doc comment.
     DatasetDuplicated { from_dataset_id: DatasetId, to_dataset_id: DatasetId },
     /// A real `AnyReport` whose `source_context` resolves to `source`.
     GeneratedReport { source: LineageNode, report_id: ReportId },

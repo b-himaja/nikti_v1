@@ -221,6 +221,31 @@ pub async fn export_dataset_as_table(
 /// already-logged transformation into an error return, a rollback, or a
 /// retry of the transformation itself — degraded-but-recoverable, same
 /// discipline as Inspection's import-time auto-trigger.
+/// SPEC DIVERGENCE FIXED (was SPEC_DIVERGENCES.md#P-1; per the owner's
+/// "the frozen specs win" ruling this is now conformed, not just
+/// tracked): PROJECT_WORKSPACE_DESIGN_SPEC.md §1.7 ("Dataset mutability
+/// precision") and §1.14 Hard Rules 6-7 require a successful
+/// Transformation/Recipe execution to create ONE NEW output Dataset,
+/// never mutate the input Dataset's data content in place, and never
+/// overwrite it. This function now does exactly that: the fetched input
+/// Dataset is read-only throughout (never `apply_change`d, never
+/// `dataset_repo.save`d), every operation's content is threaded through
+/// local working state, and exactly one new `Dataset` is constructed —
+/// with `source_dataset_id` pointing back at the real input, the same
+/// lineage-preservation mechanism `duplicate_dataset` already
+/// established — only after all operations in this call succeed.
+///
+/// A direct, necessary consequence this fix does NOT resolve (out of
+/// this task's authorized scope — it would require redesigning
+/// `LineageEdge`'s own shape, not just this function): Lineage's
+/// `source_dataset_id`-based traversal (see `report_lineage.rs`'s
+/// `DatasetDuplicated` doc comment) cannot distinguish "duplicated" from
+/// "produced by a transformation" — a transformation-produced Dataset
+/// will now also surface as a `DatasetDuplicated` edge, alongside the
+/// (still correct) `TransformationRun` edge describing what actually
+/// ran. Nothing is fabricated or lost (both edges are real), but
+/// `DatasetDuplicated`'s name is a misnomer in this case. Flagged, not
+/// fixed — see this task's own completion report.
 async fn run_transformation_steps(
     dataset_repo: &impl DatasetRepository,
     project_repo: &impl ProjectRepository,
@@ -232,27 +257,39 @@ async fn run_transformation_steps(
     created_at: Timestamp,
     created_by: String,
 ) -> Result<Dataset, CommandError> {
-    let mut dataset = dataset_repo.get(dataset_id).await?.ok_or(CommandError::NotFound)?;
-    let mut project = project_repo.get(dataset.project_id()).await?.ok_or(CommandError::NotFound)?;
+    let input_dataset = dataset_repo.get(dataset_id).await?.ok_or(CommandError::NotFound)?;
+    let mut project = project_repo.get(input_dataset.project_id()).await?.ok_or(CommandError::NotFound)?;
     let engine = NativeTransformationEngine;
 
-    // Part A/B: the real input state, captured once, before any
-    // operation runs — the Audit Report's before-counts/fingerprint are
-    // these exact values, never recomputed a second way later.
-    let input_dataset_name = dataset.name().to_string();
-    let input_row_count = dataset.row_count();
-    let input_column_count = dataset.schema().columns.len();
-    let input_frame = content_store.read(dataset.content_ref()).map_err(|e| CommandError::Repository(crate::repositories::RepositoryError::Backend(e.to_string())))?;
+    // The real input state, captured once, before any operation runs —
+    // the Audit Report's before-counts/fingerprint are these exact
+    // values, never recomputed a second way later. `input_dataset`
+    // itself is never mutated or saved anywhere below this point.
+    let input_dataset_name = input_dataset.name().to_string();
+    let input_row_count = input_dataset.row_count();
+    let input_column_count = input_dataset.schema().columns.len();
+    let input_frame = content_store.read(input_dataset.content_ref()).map_err(|e| CommandError::Repository(crate::repositories::RepositoryError::Backend(e.to_string())))?;
     let input_schema_fingerprint = crate::repositories::table_import::schema_fingerprint(&input_frame.schema());
+
+    // Allocated up front (not after the loop) so every step's log entry
+    // can reference the real output Dataset's id from the start, even
+    // though the `Dataset` object itself isn't constructed/inserted
+    // until all operations have succeeded.
+    let output_dataset_id = Uuid::new_v4();
+
+    let mut current_content_ref = input_dataset.content_ref().to_string();
+    let mut current_fingerprint = input_dataset.content_fingerprint().to_string();
+    let mut current_schema = input_dataset.schema().clone();
+    let mut current_row_count = input_dataset.row_count();
 
     let mut audit_steps: Vec<crate::types::AuditStep> = Vec::new();
     let mut operation_log_entry_ids: Vec<Uuid> = Vec::new();
 
     for operation in operations {
-        let frame = content_store.read(dataset.content_ref()).map_err(|e| CommandError::Repository(crate::repositories::RepositoryError::Backend(e.to_string())))?;
-        let content = DatasetContent { dataset_id, frame: frame.lazy() };
-        let row_count_before = dataset.row_count();
-        let column_count_before = dataset.schema().columns.len();
+        let frame = content_store.read(&current_content_ref).map_err(|e| CommandError::Repository(crate::repositories::RepositoryError::Backend(e.to_string())))?;
+        let content = DatasetContent { dataset_id: output_dataset_id, frame: frame.lazy() };
+        let row_count_before = current_row_count;
+        let column_count_before = current_schema.columns.len();
         let mut results = engine.transform(content, operation.clone()).map_err(|e| CommandError::Transform(e))?;
 
         let new_fingerprint = data_fingerprint(&results.frame).map_err(|e| CommandError::Repository(crate::repositories::RepositoryError::Backend(e.to_string())))?;
@@ -261,18 +298,26 @@ async fn run_transformation_steps(
         let row_count_after = results.row_count();
         let column_count_after = results.schema().columns.len();
         let label = format!("{operation:?}");
-        dataset.apply_change(content_ref, new_fingerprint, results.schema(), results.row_count(), label.clone(), None, created_at);
+
+        current_content_ref = content_ref;
+        current_fingerprint = new_fingerprint;
+        current_schema = results.schema();
+        current_row_count = results.row_count();
 
         // Rule 6/INV-020: appended for every single operation, regardless
-        // of how small/fast it was — no batching exception.
+        // of how small/fast it was — no batching exception. Tagged with
+        // the OUTPUT Dataset's id (the one this step is helping produce),
+        // not the input's — consistent with `duplicate_dataset`'s own
+        // log entry, which is tagged with the duplicate's id, not the
+        // source's.
         let entry_id = Uuid::new_v4();
         let entry = match recipe_ref {
-            // Part A's root-cause fix: the one real place a Recipe-driven
-            // step's `recipe_id`/`recipe_version` is actually recorded.
+            // The one real place a Recipe-driven step's
+            // `recipe_id`/`recipe_version` is actually recorded.
             Some((recipe_id, recipe_version)) => {
-                ProjectOperationLogEntry::new_recipe_transformation(entry_id, dataset.project_id(), dataset_id, created_at, label, operation.clone(), recipe_id, recipe_version)
+                ProjectOperationLogEntry::new_recipe_transformation(entry_id, input_dataset.project_id(), output_dataset_id, created_at, label, operation.clone(), recipe_id, recipe_version)
             }
-            None => ProjectOperationLogEntry::new_transformation(entry_id, dataset.project_id(), dataset_id, created_at, label, operation.clone()),
+            None => ProjectOperationLogEntry::new_transformation(entry_id, input_dataset.project_id(), output_dataset_id, created_at, label, operation.clone()),
         };
         project.operation_log_mut().append(entry);
         operation_log_entry_ids.push(entry_id);
@@ -280,39 +325,64 @@ async fn run_transformation_steps(
         audit_steps.push(crate::types::AuditStep { operation, operation_log_entry_id: entry_id, row_count_before, row_count_after, column_count_before, column_count_after });
     }
 
-    // The real commit — this line is what makes the transformation and
-    // every step's log entry durable. Everything after it is Audit
-    // Report generation, whose failure must never affect what already
-    // happened here.
-    dataset_repo.save(dataset.clone()).await?;
-    project_repo.save(project).await?;
-
-    // Part C: automatic, never manually triggered — matches Inspection's
-    // import-time auto-trigger exactly. Skipped for a zero-operation
-    // call (nothing happened, so nothing to audit — an empty `steps[]`
-    // Audit Report would be a report about nothing, not a real one).
-    if !audit_steps.is_empty() {
-        let _ = generate_and_register_audit_report(
-            report_repo,
-            dataset.project_id(),
-            dataset_id,
-            input_dataset_name,
-            dataset.name().to_string(),
-            recipe_ref,
-            audit_steps,
-            input_row_count,
-            dataset.row_count(),
-            input_column_count,
-            dataset.schema().columns.len(),
-            input_schema_fingerprint,
-            operation_log_entry_ids,
-            created_at,
-            created_by,
-        )
-        .await;
+    // Zero operations: nothing happened, so nothing to create and
+    // nothing to audit — return the input Dataset unchanged, exactly as
+    // it was (never touched above).
+    if audit_steps.is_empty() {
+        return Ok(input_dataset);
     }
 
-    Ok(dataset)
+    // Exactly one new output Dataset, per call — never per internal
+    // step — matching "Successful Transformation or Recipe execution
+    // creates one new output Dataset" (singular). `source_dataset_id`
+    // preserves lineage back to the real input; `source_table_id` is
+    // carried forward unchanged, same as `duplicate_dataset`, so the
+    // new Dataset still knows its ultimate imported-Table origin.
+    let output_dataset = Dataset::new(
+        output_dataset_id,
+        input_dataset.project_id(),
+        input_dataset.name().to_string(),
+        input_dataset.source_table_id(),
+        Some(input_dataset.id()),
+        current_schema,
+        current_row_count,
+        current_content_ref,
+        current_fingerprint,
+        created_at,
+    );
+    dataset_repo.insert(output_dataset.clone()).await?;
+    project.add_dataset(output_dataset.id());
+
+    // The real commit — this line is what makes the new output Dataset
+    // and every step's log entry durable. Everything after it is Audit
+    // Report generation, whose failure must never affect what already
+    // happened here. The input Dataset is never saved — it was never
+    // mutated in the first place.
+    project_repo.save(project).await?;
+
+    // Automatic, never manually triggered — matches Inspection's
+    // import-time auto-trigger exactly.
+    let _ = generate_and_register_audit_report(
+        report_repo,
+        input_dataset.project_id(),
+        input_dataset.id(),
+        output_dataset.id(),
+        input_dataset_name,
+        output_dataset.name().to_string(),
+        recipe_ref,
+        audit_steps,
+        input_row_count,
+        output_dataset.row_count(),
+        input_column_count,
+        output_dataset.schema().columns.len(),
+        input_schema_fingerprint,
+        operation_log_entry_ids,
+        created_at,
+        created_by,
+    )
+    .await;
+
+    Ok(output_dataset)
 }
 
 /// The automatic trigger itself — deliberately NOT `pub`: per the Audit
@@ -326,7 +396,8 @@ async fn run_transformation_steps(
 async fn generate_and_register_audit_report(
     report_repo: &impl ReportRepository,
     project_id: ProjectId,
-    dataset_id: DatasetId,
+    input_dataset_id: DatasetId,
+    output_dataset_id: DatasetId,
     input_dataset_name: String,
     output_dataset_name: String,
     recipe_ref: Option<(Uuid, u32)>,
@@ -342,10 +413,14 @@ async fn generate_and_register_audit_report(
 ) -> Result<RegistrationOutcome, CommandError> {
     let step_count = steps.len();
     let content = crate::types::AuditContent {
-        run_summary: format!("{step_count} transformation step(s) applied to Dataset {dataset_id}"),
-        input_dataset_id: dataset_id,
+        // Per PROJECT_WORKSPACE_DESIGN_SPEC.md §1.7/§1.14 rules 6-7 (the
+        // fix this task applied): a real new output Dataset, distinct
+        // from the input, for the first time — these two ids genuinely
+        // differ now.
+        run_summary: format!("{step_count} transformation step(s) applied to Dataset {input_dataset_id}, producing new Dataset {output_dataset_id}"),
+        input_dataset_id,
         input_dataset_name,
-        output_dataset_id: dataset_id,
+        output_dataset_id,
         output_dataset_name,
         recipe_id: recipe_ref.map(|(id, _)| id),
         recipe_version: recipe_ref.map(|(_, v)| v),
@@ -373,7 +448,7 @@ async fn generate_and_register_audit_report(
 
     let content_bytes = serde_json::to_vec(&generated.content).map_err(|e| CommandError::Repository(crate::repositories::RepositoryError::Backend(e.to_string())))?;
     let entry_ids_key = operation_log_entry_ids.iter().map(|id| id.to_string()).collect::<Vec<_>>().join(",");
-    let idempotency_key = format!("{dataset_id}:audit_report:{entry_ids_key}:{}", generated.report.content_hash());
+    let idempotency_key = format!("{output_dataset_id}:audit_report:{entry_ids_key}:{}", generated.report.content_hash());
 
     let request = ReportRegistrationRequest {
         report_registration_request_id: Uuid::new_v4(),

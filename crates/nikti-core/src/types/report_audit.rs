@@ -26,14 +26,15 @@ pub struct AuditStep {
 /// `commands::project_workspace::run_transformation_steps`'s own doc
 /// comment for exactly where each one comes from.
 ///
-/// `input_dataset_id`/`output_dataset_id` (and their `_name` pairs) are
-/// always equal under the current data model: `run_transformation`
-/// mutates a Dataset in place (`Dataset::apply_change`) rather than
-/// producing a new `DatasetId` — the same structural fact the Lineage
-/// Report task found and documented for its own `TransformationRun`
-/// edge. Both fields are still carried, per this report's required
-/// shape, rather than collapsed into one — but never implying they
-/// could genuinely differ today.
+/// `input_dataset_id`/`output_dataset_id` (and their `_name` pairs) now
+/// genuinely differ. This used to say they were always equal, because
+/// `run_transformation` mutated a Dataset in place rather than producing
+/// a new `DatasetId` — that was true when this comment was written and
+/// became false once PROJECT_WORKSPACE_DESIGN_SPEC.md §1.7/§1.14's
+/// "creates one new output Dataset" rule was conformed to
+/// (SPEC_DIVERGENCES.md#P-1). Both fields were always carried
+/// separately, per this report's required shape, anticipating exactly
+/// this.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AuditContent {
     pub run_summary: String,
