@@ -15,7 +15,7 @@ mod tests {
     use crate::commands::{self, ImportSource};
     use crate::repositories::report_repository::testing::InMemoryReportRepository;
     use crate::repositories::table_repository::testing::InMemoryTableRepository;
-    use crate::repositories::{AnyReport, ParquetContentStore};
+    use crate::repositories::{AnyReport, ParquetContentStore, ReportRepository};
 
     struct TempDir(PathBuf);
     impl TempDir {
@@ -66,5 +66,63 @@ mod tests {
         let report_repo = InMemoryReportRepository::new();
         let err = commands::open_report(&report_repo, Uuid::new_v4()).await;
         assert!(err.is_err());
+    }
+
+    /// SPEC_DIVERGENCES.md#RR-1, conformed by the Phase 1 task:
+    /// REPORT_REPOSITORY_DESIGN_SPEC.md §4.14/Freeze Rule 22 — "`registered`
+    /// Reports cannot be opened." A `Registered` report (reachable for
+    /// real via an index-write failure, `CoreOutcome::StaysRegistered` —
+    /// confirmed to still have fully fetchable content, since
+    /// `run_registration_core` writes to the content store before that
+    /// check) must be rejected, not silently opened.
+    #[tokio::test]
+    async fn open_report_rejects_a_registered_report_distinct_from_not_found() {
+        let dir = TempDir::new();
+        let content_store = ParquetContentStore::new(dir.path().join("content")).unwrap();
+        let table_repo = InMemoryTableRepository::new();
+        let report_repo = InMemoryReportRepository::with_index_write_failure();
+
+        let csv_path = dir.path().join("orders.csv");
+        fs::write(&csv_path, "id,amount\n1,10.5\n2,20.0\n").unwrap();
+        commands::import_table(&table_repo, &report_repo, &content_store, ImportSource { uri: csv_path.display().to_string() }, 1_000, "tester".to_string())
+            .await
+            .unwrap();
+
+        let reports = report_repo.list_by_kind(crate::types::common::ReportKind::Inspection).await.unwrap();
+        assert_eq!(reports.len(), 1);
+        let AnyReport::Inspection(inspection) = &reports[0] else { panic!("expected Inspection") };
+        assert_eq!(inspection.report_state(), crate::types::report_registration::ReportState::Registered, "precondition: an index-write failure must leave the report Registered, not Available");
+
+        let err = commands::open_report(&report_repo, inspection.report_id()).await;
+        match err {
+            Err(crate::commands::CommandError::ReportNotOpenable { report_id, state }) => {
+                assert_eq!(report_id, inspection.report_id());
+                assert_eq!(state, crate::types::report_registration::ReportState::Registered);
+            }
+            other => panic!("expected ReportNotOpenable, got {other:?}"),
+        }
+    }
+
+    /// Same rule, the other real non-Available state: `Unavailable`
+    /// (content validation failure at registration).
+    #[tokio::test]
+    async fn open_report_rejects_an_unavailable_report() {
+        let dir = TempDir::new();
+        let content_store = ParquetContentStore::new(dir.path().join("content")).unwrap();
+        let table_repo = InMemoryTableRepository::new();
+        let report_repo = InMemoryReportRepository::with_content_validation_failure();
+
+        let csv_path = dir.path().join("orders.csv");
+        fs::write(&csv_path, "id,amount\n1,10.5\n2,20.0\n").unwrap();
+        commands::import_table(&table_repo, &report_repo, &content_store, ImportSource { uri: csv_path.display().to_string() }, 1_000, "tester".to_string())
+            .await
+            .unwrap();
+
+        let reports = report_repo.list_by_kind(crate::types::common::ReportKind::Inspection).await.unwrap();
+        let AnyReport::Inspection(inspection) = &reports[0] else { panic!("expected Inspection") };
+        assert_eq!(inspection.report_state(), crate::types::report_registration::ReportState::Unavailable, "precondition");
+
+        let err = commands::open_report(&report_repo, inspection.report_id()).await;
+        assert!(matches!(err, Err(crate::commands::CommandError::ReportNotOpenable { state: crate::types::report_registration::ReportState::Unavailable, .. })), "got {err:?}");
     }
 }

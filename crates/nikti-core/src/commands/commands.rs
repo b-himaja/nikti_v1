@@ -232,20 +232,47 @@ pub async fn open_table_reports(report_repo: &impl ReportRepository, table_id: T
 /// the same honest, generic representation `detail_storage_tests.rs`
 /// already uses to assert on real report content.
 ///
-/// SPEC DIVERGENCE (SPEC_DIVERGENCES.md#RR-1): this function does not
-/// check `report_state` before returning content.
-/// REPORT_REPOSITORY_DESIGN_SPEC.md §4.14's Action Eligibility Matrix and
-/// Freeze Rule 22 (line 1464) both require "registered Reports cannot be
-/// opened" — `report_repo.get(report_id)` returns a report in any state,
-/// and a report that stayed `Registered` (an index-write failure,
-/// `CoreOutcome::StaysRegistered`) still has fully fetchable content,
-/// since `run_registration_core` writes to the content store before that
-/// check. Not fixed inline — would need a real rejection test for a
-/// `Registered` report, which doesn't exist today; see the tracked gap.
+/// SPEC DIVERGENCE CONFORMED (was SPEC_DIVERGENCES.md#RR-1; per the
+/// owner's "the frozen specs win" ruling, Phase 1 of the conform-to-spec
+/// task fixed this): now enforces `report_state` gating per
+/// REPORT_REPOSITORY_DESIGN_SPEC.md §4.14/Freeze Rule 22 before
+/// returning content — see the check right below. The historical gap
+/// this comment used to describe (a `Registered` report, reachable via
+/// an index-write failure/`CoreOutcome::StaysRegistered`, still had
+/// fully fetchable content and `open_report` returned it anyway) is
+/// closed; see this task's own completion report for the
+/// failing-before/passing-after proof.
 pub async fn open_report(report_repo: &impl ReportRepository, report_id: ReportId) -> Result<ReportWithContent, CommandError> {
     let report = report_repo.get(report_id).await?.ok_or(CommandError::NotFound)?;
+    // Per REPORT_REPOSITORY_DESIGN_SPEC.md §4.14/Freeze Rule 22
+    // (SPEC_DIVERGENCES.md#RR-1, conformed here): only `Available`
+    // Reports may be opened. This is deliberately a `report_state`
+    // check only — never conflated with a missing-*source* condition,
+    // which Freeze Rules 27-28 require to stay confined to disabling
+    // source navigation, never report_state or openability itself (see
+    // `is_source_navigable`, which this function does not touch and
+    // does not need to: a Report can be fully openable while its source
+    // Table/Dataset is separately unreachable).
+    let state = any_report_state(&report);
+    if state != crate::types::report_registration::ReportState::Available {
+        return Err(CommandError::ReportNotOpenable { report_id, state });
+    }
     let content = fetch_report_content(report_repo, &report).await?;
     Ok(ReportWithContent { report, content })
+}
+
+/// Exhaustive by construction (no wildcard arm) — a 7th `ReportKind`
+/// variant fails to compile here until handled, the same discipline
+/// `content_ref_of` below already applies.
+fn any_report_state(report: &AnyReport) -> crate::types::report_registration::ReportState {
+    match report {
+        AnyReport::Inspection(r) => r.report_state(),
+        AnyReport::Validation(r) => r.report_state(),
+        AnyReport::Analysis(r) => r.report_state(),
+        AnyReport::Lineage(r) => r.report_state(),
+        AnyReport::Comparison(r) => r.report_state(),
+        AnyReport::Audit(r) => r.report_state(),
+    }
 }
 
 /// Shared by `open_report` (Report Viewer) and `generate_comparison_report`
