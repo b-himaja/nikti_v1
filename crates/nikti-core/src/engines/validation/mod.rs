@@ -15,6 +15,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::types::common::{ProjectId, Timestamp};
+use crate::types::validation_function_params::ValidationFunctionParams;
 use crate::types::{RuleNullPolicy, Severity, ValidationRulesetVersion};
 
 use super::content::{DatasetContent, TableContent};
@@ -346,14 +347,51 @@ pub fn validate_standard(
             continue;
         }
 
-        // Resolve Bindings (A.3/A.4): missing target column -> this rule
-        // only becomes not_executable, never the whole run.
+        // Resolve Bindings: missing target column -> this rule only
+        // becomes not_executable, never the whole run. Per
+        // VALIDATION_DESIGN_SPEC.md §8.5 ("Reject or mark affected rules
+        // not_executable if: ...required bindings unresolved"), this
+        // already covers `BindingMode::RuntimeColumnMapping` the same
+        // way it covers `FixedColumnName`: any target column name that
+        // isn't a real column on the target — whether it was never
+        // resolved at runtime or was simply mistyped — fails here with
+        // the same honest reason, keyed off `target_type`/real schema
+        // membership, never off `binding_mode` (the definition-diagnostics
+        // layer already proved `binding_mode` isn't a reliable signal —
+        // see `definition_diagnostics.rs`'s own comment on exactly this
+        // point).
         let missing_columns: Vec<&String> = rule.target().target_columns.iter().filter(|c| !schema_columns.contains(*c)).collect();
         if !missing_columns.is_empty() {
             rule_results.push(base(
                 RuleOutcome::NotExecutable,
                 format!("target column(s) not present: {}", missing_columns.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")),
             ));
+            continue;
+        }
+
+        // SPEC_DIVERGENCES.md#V-5, conformed here (the part of it that
+        // has a real, unambiguous signal to check against — see this
+        // task's own completion report for why `BindingMode::RuntimeColumnMapping`
+        // itself needed no separate check beyond the one above):
+        // §8.5's "required references unresolved" case.
+        // `ExistsInReference`/`NotExistsInReference` are this codebase's
+        // only real reference-binding mechanism (per
+        // `validation_function_params.rs`'s own doc comment: no
+        // repository-backed reference-object loading exists, so the
+        // reference set is supplied directly as a resolved value list) —
+        // an EMPTY `reference_values` list means no reference data was
+        // ever actually bound, which the real diff matters for:
+        // `ExistsInReference` against an empty reference would fail
+        // every single row (a flood of false failures), and
+        // `NotExistsInReference` would pass every row trivially (hiding
+        // real problems) — neither is an honest "the rule ran," so this
+        // is marked `NotExecutable` before either can happen.
+        let reference_unresolved = match rule.function() {
+            ValidationFunctionParams::ExistsInReference { reference_values } | ValidationFunctionParams::NotExistsInReference { reference_values } => reference_values.is_empty(),
+            _ => false,
+        };
+        if reference_unresolved {
+            rule_results.push(base(RuleOutcome::NotExecutable, "required reference unresolved: no reference values provided".to_string()));
             continue;
         }
 

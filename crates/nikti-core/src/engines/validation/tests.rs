@@ -277,6 +277,32 @@ fn not_exists_in_reference_happy_path() {
     assert_eq!((r.evaluated_count, r.passed_count, r.failed_count), (3, 2, 1));
 }
 
+/// VALIDATION_DESIGN_SPEC.md §8.5 (SPEC_DIVERGENCES.md#V-5, conformed
+/// here): "required references unresolved" must mark the rule
+/// `not_executable`, never execute it. An empty `reference_values` list
+/// means no reference data was ever bound — executing anyway would
+/// fail every single row (a flood of false failures), not an honest
+/// "the rule ran."
+#[test]
+fn exists_in_reference_with_an_empty_reference_list_is_not_executable_never_a_flood_of_false_failures() {
+    let df = df!["x" => ["A", "B", "Z"]].unwrap();
+    let r = run_single(df, F::ExistsInReference { reference_values: vec![] }, &["x"], FIM);
+    assert_eq!(r.outcome, RuleOutcome::NotExecutable, "got {r:?}");
+    assert_eq!(r.evaluated_count, 0, "never actually ran against the data");
+    assert_eq!(r.message, "required reference unresolved: no reference values provided");
+}
+
+/// The other direction: an unresolved `NotExistsInReference` would
+/// otherwise silently pass every row (hiding real problems) — equally
+/// not an honest outcome, equally `not_executable`.
+#[test]
+fn not_exists_in_reference_with_an_empty_reference_list_is_not_executable_never_a_silent_pass() {
+    let df = df!["x" => ["A", "B", "Z"]].unwrap();
+    let r = run_single(df, F::NotExistsInReference { reference_values: vec![] }, &["x"], FIM);
+    assert_eq!(r.outcome, RuleOutcome::NotExecutable, "got {r:?}");
+    assert_eq!(r.evaluated_count, 0);
+}
+
 #[test]
 fn date_format_match_happy_path() {
     let df = df!["x" => ["2024-01-01", "01/01/2024"]].unwrap();

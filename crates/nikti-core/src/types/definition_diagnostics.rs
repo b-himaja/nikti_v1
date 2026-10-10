@@ -22,10 +22,27 @@
 //! full reasoning behind it including several checks' exact semantics
 //! against this codebase's actual object model, is still recorded in
 //! `docs/adr/0008-definition-diagnostic-severities.md`, which remains the
-//! source of truth for "why this severity." See `SPEC_DIVERGENCES.md`'s
-//! Validation section (V-4/V-5) for the one real functional gap this
-//! reconciliation found: no check here validates unresolved
-//! bindings/references, despite §2.15 requiring one.
+//! source of truth for "why this severity."
+//!
+//! Update (Phase 1 conform-to-spec task, SPEC_DIVERGENCES.md#V-5):
+//! "unresolved bindings/references" (§2.15) is now conformed to at
+//! EXECUTION time, in `engines::validation::validate_standard` — not
+//! here, and deliberately not as a new `DiagnosticType`. Two things
+//! were checked directly before fixing anything: (1)
+//! `BindingMode::RuntimeColumnMapping`'s "unresolved" case needed no
+//! separate check at all — this module's own `MissingRequiredColumn`
+//! check already blocks empty `target_columns` at definition time
+//! regardless of `binding_mode` (see this file's own comment on exactly
+//! that, a few lines below), and the engine's existing
+//! missing-target-column check already catches an unresolved runtime
+//! mapping at execution time for the same structural reason. (2)
+//! `BindingMode::ReferenceBinding`'s real unresolved signal — an empty
+//! `reference_values` list on `ExistsInReference`/`NotExistsInReference`
+//! — is NOT visible to this definition-diagnostics layer at all (it's a
+//! `ValidationFunctionParams` field, not something `Diagnosable`
+//! inspects), so it could only be fixed where the real data is: the
+//! engine's rule-execution loop, immediately before
+//! `functions::execute_function` is called.
 
 use std::collections::{HashMap, HashSet};
 
