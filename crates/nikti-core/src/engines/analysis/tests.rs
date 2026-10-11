@@ -586,6 +586,61 @@ fn single_target_enforcement_is_structural() {
     });
 }
 
+/// Phase 3 item 1: root cause of the intermittent (even single-threaded,
+/// even in isolation) `generated_results_contain_no_banned_vocabulary...`
+/// flake. The test used to scan `format!("{result:?}")` — the FULL
+/// `Debug` dump of `AnalysisResult`, which includes every
+/// `OutputTableRef`/`VisualOutputRef.reference` string. Those strings
+/// embed a fresh `Uuid::new_v4()` per procedure
+/// (`procedures.rs::output_table`: `format!("analysis-output/{procedure_result_id}/{name}.parquet")`,
+/// and every visual-output constructor site, e.g.
+/// `ap017_association_strength_ranking`'s
+/// `format!("analysis-output/{procedure_result_id}/association_ranking_chart")`)
+/// — a random hex string, regenerated every run. "bad" is the only word
+/// in `BANNED_WORDS` composed entirely of valid hex digits (b/a/d), so it
+/// alone has a real, computable per-run chance of appearing purely by
+/// coincidence inside one of the ~10+ random UUIDs a 6-procedure run
+/// embeds into reference strings — confirmed empirically (34/250 ≈ 13.6%
+/// failure rate against the unmodified test, captured over 250 real
+/// isolated runs; every captured panic named 'bad' specifically, never
+/// any other banned word).
+///
+/// This is not an engine-determinism bug (Rule 8/INV-029's "same
+/// input+params ⇒ byte-identical output" is about the Python-sidecar
+/// contract specifically, and in any case a fresh random id per created
+/// object is normal, intentional identity generation, not nondeterministic
+/// *computation*) and no banned word is genuinely emitted anywhere — the
+/// test's own scanning method was unsound: it conflated opaque,
+/// never-user-facing reference-path strings with the actual generated
+/// narrative text (`Finding.statement`, `Measure` fields, warnings,
+/// errors) Rule 8/INV-011/014 care about. Fixed by scoping the scan to
+/// exactly the narrative-bearing fields, never touching any `Uuid` field
+/// or any `OutputTableRef`/`VisualOutputRef.reference`/`detail_refs`
+/// string — this makes the check MORE precise, not weaker: it still
+/// catches a real leak into any field a human would actually read.
+fn narrative_text(result: &AnalysisResult) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for pr in &result.procedure_results {
+        parts.push(pr.parameters_used.clone());
+        parts.extend(pr.warnings.iter().cloned());
+        parts.extend(pr.errors.iter().cloned());
+        for m in &pr.measures {
+            parts.push(m.measure_name.clone());
+            parts.push(m.method.clone());
+            parts.push(m.missing_policy.clone());
+        }
+        for f in &pr.findings {
+            parts.push(f.statement.clone());
+        }
+    }
+    parts.extend(result.warnings.iter().cloned());
+    parts.extend(result.errors.iter().cloned());
+    if let Some((_, message)) = &result.fatal_error {
+        parts.push(message.clone());
+    }
+    parts.join(" ")
+}
+
 const BANNED_WORDS: &[&str] = &["bad", "wrong", "suspicious", "useless", "must drop", "recommended fix", "prediction", "forecast", "business meaning"];
 
 #[test]
@@ -614,7 +669,7 @@ fn generated_results_contain_no_banned_vocabulary_and_ap017_never_says_feature_i
         proc("p19", P::FeatureAndRowAttentionScreen, AnalysisProcedureTarget::table_scope()),
     ];
     let result = run(df, procedures);
-    let rendered = format!("{result:?}").to_lowercase();
+    let rendered = narrative_text(&result).to_lowercase();
     for word in BANNED_WORDS {
         assert!(!rendered.contains(word), "banned word '{word}' leaked into AnalysisResult output");
     }

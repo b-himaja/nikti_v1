@@ -9,7 +9,7 @@ use crate::types::{
 };
 
 use super::catalogue;
-use super::{validate_standard, OverallStatus, RuleExecutionResult, RuleOutcome, ValidationTarget};
+use super::{validate_standard, OverallStatus, RuleExecutionResult, RuleOutcome, ValidationResults, ValidationTarget};
 
 fn target(columns: &[&str]) -> RuleTarget {
     RuleTarget {
@@ -503,12 +503,40 @@ fn table_target_has_no_project_id_and_routes_to_table_event_log() {
 
 const BANNED_WORDS: &[&str] = &["bad", "poor", "suspicious", "problem", "risk", "recommended", "quality score"];
 
+/// Phase 3 item 1: the same latent pattern found and fixed in
+/// `engines::analysis::tests` (see that module's `narrative_text` doc
+/// comment for the full root-cause writeup) exists here too, just not
+/// yet triggered by luck: `AffectedRowsRef.reference` embeds a random
+/// `rule_result_id` (`engines/validation/mod.rs`:
+/// `format!("validation-failed-rows/{rule_result_id}.parquet")`), and
+/// `rule_result_id`/`rule_id`/`rule_instance_id` are raw `Uuid` fields
+/// directly on `RuleExecutionResult` — all swept into the old
+/// `format!("{results:?}")` scan, same false-positive risk for "bad"
+/// (the only hex-only banned word) as Analysis had. This single-rule
+/// test only carries ~4 UUIDs (vs. Analysis's ~10+ across six
+/// procedures), so the empirical failure probability is low enough it
+/// had not yet been observed to flake — but the mechanism is identical
+/// and was fixed the same way: scope the scan to the real narrative
+/// fields (`message`, `diagnostics`), never touch a `Uuid` or
+/// `AffectedRowsRef.reference`.
+fn narrative_text(results: &ValidationResults) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for r in &results.rule_results {
+        parts.push(r.message.clone());
+        parts.extend(r.diagnostics.iter().cloned());
+    }
+    if let Some(err) = &results.request_error {
+        parts.push(err.clone());
+    }
+    parts.join(" ")
+}
+
 #[test]
 fn results_never_contain_banned_evaluative_language() {
     let df = df!["x" => [Some(1i64), None]].unwrap();
     let rule = ValidationRule::new(Uuid::new_v4(), Uuid::new_v4(), "r".to_string(), F::NotMissing, true, Severity::Error, target(&["x"]), FIM, "value is missing".to_string());
     let results = run_rules(df, vec![rule]);
-    let rendered = format!("{results:?}").to_lowercase();
+    let rendered = narrative_text(&results).to_lowercase();
     for word in BANNED_WORDS {
         assert!(!rendered.contains(word), "banned word '{word}' leaked into ValidationResults output");
     }
