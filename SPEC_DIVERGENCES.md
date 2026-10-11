@@ -23,18 +23,49 @@ Each entry cites the exact code location and the exact spec section compared.
 
 ## Classification and status (Phase 1 inventory)
 
-Per the owner's "the frozen specs win" ruling, Phase 1 conformed five of
-these divergences to the spec directly (marked **RESOLVED** below, each
-with its own commit and a failing-before/passing-after test). Everything
-else is unchanged from the original reconciliation pass — named, not
-fixed. Classification key: **code-wrong** (the code should change to
-match the spec — the default call unless noted otherwise) /
+Per the owner's "the frozen specs win" ruling, Phase 1's Part B conformed
+five *behavioral* divergences to the spec directly, one commit each
+(P-1, RR-1, V-5, V-6, T-2 — see the per-entry table below for which ID
+maps to which of the five). Phase 1's Part A commit separately resolved
+three more items that were citation/comment/invariant fixes, not
+behavior changes (V-1, V-2, plus the broader classification work
+itself) — these are real fixes, just not among "the five Part B items,"
+and are labelled that way below rather than folded into the Part B count.
+Everything else is unchanged from the original reconciliation pass —
+named, not fixed. Classification key: **code-wrong** (the code should
+change to match the spec — the default call unless noted otherwise) /
 **spec-ambiguous** (the spec text itself is unclear, self-contradictory,
 or conflicts with another spec/CLAUDE.md — cited both passages, no fix
 attempted) / **needs-owner-review** (rests on a chapter flagged as
 reconstructed rather than present in the raw draft) / **uncitable** (no
 section in any of the seven specs supports the claim at all — not
 deleted or extended, per the owner's explicit instruction).
+
+**Exact resolved count, corrected:** 13 entries are fully **RESOLVED**
+(I-1, A-0, A-1, T-1, T-2, P-1, RR-1, RR-3, V-1, V-2, V-4, V-5, V-6) and 2
+more are **PARTIALLY RESOLVED** (RR-0, V-0 — only the specific
+function/comment each Part B commit actually touched; the rest of each
+one's systemic pattern is still open). That is 15 entries touched in
+some way, not "10," and not all of them came from the five Part B
+commits — see the "Resolved by commit" column added to the per-entry
+table below for exactly which commit resolved which entry; several
+(I-1, A-0, A-1, T-1, RR-3) were actually resolved earlier, during the
+prior reconciliation task's own commit `f4d6cb8`, not during Phase 1 at
+all, and are listed here only because this file's classification pass
+is the first place that fact was recorded explicitly.
+
+**Exact total entry count, corrected:** this file holds exactly **52**
+named entries (I-1–I-5, R-1–R-7, A-0–A-6, T-1–T-10, P-1–P-7, RR-0–RR-6,
+V-0–V-8 — counted directly by grepping every `### X-N —` header). This
+count is **identical** between the prior reconciliation task's commit
+(`f4d6cb8`) and the current HEAD — `git show f4d6cb8:SPEC_DIVERGENCES.md`
+and the current file produce the exact same 52-line list of headers,
+byte-for-byte, with zero diff. Phase 1's Part A commit (`4191920`) added
+classification/count/amendment text to this file but did not add or
+remove a single divergence entry. The "inventory grew from ~49 to 59"
+premise does not hold against this file's actual history; stating the
+real number (52, unchanged) rather than forcing it to match an assumed
+growth that didn't happen in this file.
 
 Exact counts, by subsystem, of every citation the original reconciliation
 pass actually checked (content matches are not separately listed as
@@ -77,60 +108,60 @@ any actual decision, rather than silently assumed not to apply.
 
 ### Per-entry classification
 
-| Entry | Subsystem | Classification | Status |
-|---|---|---|---|
-| I-1 | Inspection | code-wrong (citation provenance) | **RESOLVED** — fabricated labels corrected to real sections |
-| I-2 | Inspection | code-wrong | open |
-| I-3 | Inspection | code-wrong | open |
-| I-4 | Inspection | code-wrong | open (two sections spot-checked, not all 20) |
-| I-5 | Inspection | code-wrong (absence) | open |
-| R-1 | Recipe System | code-wrong | open — Part C: recorded as design target, not built |
-| R-2 | Recipe System | code-wrong | open |
-| R-3 | Recipe System | code-wrong | open |
-| R-4 | Recipe System | code-wrong | open |
-| R-5 | Recipe System | code-wrong | open |
-| R-6 | Recipe System | code-wrong | open |
-| R-7 | Recipe System | code-wrong ("Recipe references" half) / uncitable ("Supporting Objects" half) | open |
-| A-0 | Analysis | code-wrong (tracking-file gap) | **RESOLVED** — file populated |
-| A-1 | Analysis | code-wrong (citation provenance) | **RESOLVED** — headers corrected |
-| A-2 | Analysis | code-wrong, already honestly disclosed | open, accurately disclosed |
-| A-3 | Analysis | code-wrong | open — newly disclosed by this pass, not tracked anywhere before it |
-| A-4 | Analysis | code-wrong | open — newly disclosed |
-| A-5 | Analysis | code-wrong | open — newly disclosed |
-| A-6 | Analysis | uncitable against this spec; correct against CLAUDE.md | not an open gap |
-| T-1 | Table Repository | code-wrong (citation provenance) | **RESOLVED** — header corrected |
-| T-2 | Table Repository | code-wrong | **RESOLVED** — field nesting conformed |
-| T-3 | Table Repository | code-wrong | open |
-| T-4 | Table Repository | code-wrong | open |
-| T-5 | Table Repository | code-wrong | open |
-| T-6 | Table Repository | code-wrong | open |
-| T-7 | Table Repository | code-wrong | open |
-| T-8 | Table Repository | code-wrong | open |
-| T-9 | Table Repository | uncitable | open — do not delete/extend, per the owner's explicit instruction |
-| T-10 | Table Repository | spec-ambiguous (wording tension, not a clear violation) | open, flagged for a maintainer's confirmation |
-| P-1 | Project Workspace | code-wrong | **RESOLVED** — Dataset mutation conformed |
-| P-2 | Project Workspace | code-wrong | open — Part C: recorded as design target, not built |
-| P-3 | Project Workspace | code-wrong | open — Part C: recorded as design target, not built |
-| P-4 | Project Workspace | code-wrong, already honestly disclosed | open, accurately disclosed |
-| P-5 | Project Workspace | code-wrong ("Recipe references" half) / uncitable ("Supporting Objects" half) | open |
-| P-6 | Project Workspace | not a spec violation — spec is silent here | not an open gap |
-| P-7 | Project Workspace | code-wrong (structural gap, no false citation to correct) | open |
-| RR-0 | Report Repository | code-wrong (citation provenance, systemic) | **PARTIALLY RESOLVED** — open_report's own citation fixed in Part B; the dozens of other sites across report_repository.rs/report.rs/report_*.rs are still open (see "Remaining stale citations" below) |
-| RR-1 | Report Repository | code-wrong | **RESOLVED** — open_report state gating conformed |
-| RR-2 | Report Repository | code-wrong (absence) | open |
-| RR-3 | Report Repository | code-wrong (false claim, not a spec divergence) | **RESOLVED** — comment corrected |
-| RR-4 | Report Repository | code-wrong (citation provenance, wrong document) | open — not yet rewritten |
-| RR-5 | Report Repository | uncitable | open |
-| RR-6 | Report Repository | not a divergence — scope fact, no false claim anywhere | not an open gap |
-| V-0 | Validation | code-wrong (citation provenance, systemic + 2 wrong-content mis-citations) | **PARTIALLY RESOLVED** — the labels directly in Part B's own fixed functions are corrected; the broader file-by-file relabeling is still open |
-| V-1 | Validation | code-wrong (false claim, not a spec divergence) | **RESOLVED** — comment corrected |
-| V-2 | Validation | spec-ambiguous / conflicts with CLAUDE.md INV-009 | **RESOLVED per the owner's explicit ruling** — INV-009 amended, see below |
-| V-3 | Validation | code-wrong (narrower parameter shapes) | open |
-| V-4 | Validation | code-wrong (citation provenance) | **RESOLVED** — headers corrected |
-| V-5 | Validation | code-wrong | **RESOLVED** — reference-unresolved check added (the `RuntimeColumnMapping` half was found, on inspection, to need no separate fix — see the commit) |
-| V-6 | Validation | code-wrong | **RESOLVED** — log entry enriched |
-| V-7 | Validation | not a gap — satisfied structurally, just not via the mechanism the spec implies | not an open gap |
-| V-8 | Validation | not a divergence — no UI exists yet to check against the spec | not an open gap |
+| Entry | Subsystem | Classification | Status | Resolved by commit |
+|---|---|---|---|---|
+| I-1 | Inspection | code-wrong (citation provenance) | **RESOLVED** — fabricated labels corrected to real sections | `f4d6cb8` |
+| I-2 | Inspection | code-wrong | open | — |
+| I-3 | Inspection | code-wrong | open | — |
+| I-4 | Inspection | code-wrong | open (two sections spot-checked, not all 20) | — |
+| I-5 | Inspection | code-wrong (absence) | open | — |
+| R-1 | Recipe System | code-wrong | open — Part C: recorded as design target, not built | — |
+| R-2 | Recipe System | code-wrong | open | — |
+| R-3 | Recipe System | code-wrong | open | — |
+| R-4 | Recipe System | code-wrong | open | — |
+| R-5 | Recipe System | code-wrong | open | — |
+| R-6 | Recipe System | code-wrong | open | — |
+| R-7 | Recipe System | code-wrong ("Recipe references" half) / uncitable ("Supporting Objects" half) | open | — |
+| A-0 | Analysis | code-wrong (tracking-file gap) | **RESOLVED** — file populated | `f4d6cb8` |
+| A-1 | Analysis | code-wrong (citation provenance) | **RESOLVED** — headers corrected | `f4d6cb8` |
+| A-2 | Analysis | code-wrong, already honestly disclosed | open, accurately disclosed | — |
+| A-3 | Analysis | code-wrong | open — newly disclosed by this pass, not tracked anywhere before it | — |
+| A-4 | Analysis | code-wrong | open — newly disclosed | — |
+| A-5 | Analysis | code-wrong | open — newly disclosed | — |
+| A-6 | Analysis | uncitable against this spec; correct against CLAUDE.md | not an open gap | — |
+| T-1 | Table Repository | code-wrong (citation provenance) | **RESOLVED** — header corrected | `f4d6cb8` |
+| T-2 | Table Repository | code-wrong | **RESOLVED** — field nesting conformed | `cb94e43` (Part B item 5; `f4d6cb8` fixed only the citation, not the structural swap) |
+| T-3 | Table Repository | code-wrong | open | — |
+| T-4 | Table Repository | code-wrong | open | — |
+| T-5 | Table Repository | code-wrong | open | — |
+| T-6 | Table Repository | code-wrong | open | — |
+| T-7 | Table Repository | code-wrong | open | — |
+| T-8 | Table Repository | code-wrong | open | — |
+| T-9 | Table Repository | uncitable | open — do not delete/extend, per the owner's explicit instruction | — |
+| T-10 | Table Repository | spec-ambiguous (wording tension, not a clear violation) | open, flagged for a maintainer's confirmation | — |
+| P-1 | Project Workspace | code-wrong | **RESOLVED** — Dataset mutation conformed | `0ae0a09` (Part B item 1) |
+| P-2 | Project Workspace | code-wrong | open — Part C: recorded as design target, not built | — |
+| P-3 | Project Workspace | code-wrong | open — Part C: recorded as design target, not built | — |
+| P-4 | Project Workspace | code-wrong, already honestly disclosed | open, accurately disclosed | — |
+| P-5 | Project Workspace | code-wrong ("Recipe references" half) / uncitable ("Supporting Objects" half) | open | — |
+| P-6 | Project Workspace | not a spec violation — spec is silent here | not an open gap | — |
+| P-7 | Project Workspace | code-wrong (structural gap, no false citation to correct) | open | — |
+| RR-0 | Report Repository | code-wrong (citation provenance, systemic) | **PARTIALLY RESOLVED** — open_report's own citation fixed in Part B; the dozens of other sites across report_repository.rs/report.rs/report_*.rs are still open (see "Remaining stale citations" below) | `b1a92fa` (Part B item 2, `open_report` only) |
+| RR-1 | Report Repository | code-wrong | **RESOLVED** — open_report state gating conformed | `b1a92fa` (Part B item 2) |
+| RR-2 | Report Repository | code-wrong (absence) | open | — |
+| RR-3 | Report Repository | code-wrong (false claim, not a spec divergence) | **RESOLVED** — comment corrected | `f4d6cb8` |
+| RR-4 | Report Repository | code-wrong (citation provenance, wrong document) | open — not yet rewritten | — |
+| RR-5 | Report Repository | uncitable | open | — |
+| RR-6 | Report Repository | not a divergence — scope fact, no false claim anywhere | not an open gap | — |
+| V-0 | Validation | code-wrong (citation provenance, systemic + 2 wrong-content mis-citations) | **PARTIALLY RESOLVED** — the labels directly in Part B's own fixed functions are corrected; the broader file-by-file relabeling is still open | `f4d6cb8` (broad pass) + `b1a92fa`/`4cff409`/`4696675` (Part B's own touched functions) |
+| V-1 | Validation | code-wrong (false claim, not a spec divergence) | **RESOLVED** — comment corrected | `4191920` (Phase 1's Part A commit — **not** one of the five Part B items) |
+| V-2 | Validation | spec-ambiguous / conflicts with CLAUDE.md INV-009 | **RESOLVED per the owner's explicit ruling** — INV-009 amended, see below | `4191920` (Part A — INV-009/ADR 0009, not a Part B item) |
+| V-3 | Validation | code-wrong (narrower parameter shapes) | open | — |
+| V-4 | Validation | code-wrong (citation provenance) | **RESOLVED** — headers corrected | `f4d6cb8` |
+| V-5 | Validation | code-wrong | **RESOLVED** — reference-unresolved check added (the `RuntimeColumnMapping` half was found, on inspection, to need no separate fix — see the commit) | `4cff409` (Part B item 3) |
+| V-6 | Validation | code-wrong | **RESOLVED** — log entry enriched | `4696675` (Part B item 4) |
+| V-7 | Validation | not a gap — satisfied structurally, just not via the mechanism the spec implies | not an open gap | — |
+| V-8 | Validation | not a divergence — no UI exists yet to check against the spec | not an open gap | — |
 
 ### Remaining stale citations (Part A step 3 — honest accounting of what this pass did and did not reach)
 
