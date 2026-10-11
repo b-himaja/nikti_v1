@@ -19,38 +19,40 @@ pub enum LineageNode {
 /// Every edge here corresponds to exactly one real, checkable fact
 /// already sitting in this project's data model.
 ///
-/// **Update (Phase 1 conform-to-spec task, SPEC_DIVERGENCES.md#P-1):**
-/// `run_transformation`/`apply_recipe_to_dataset` now create a real new
-/// output Dataset with `source_dataset_id` pointing back at the input
-/// (PROJECT_WORKSPACE_DESIGN_SPEC.md §1.7/§1.14) — they no longer mutate
-/// a Dataset in place. Two things that follow from this, flagged
-/// explicitly rather than silently left stale:
+/// **Update (Phase 2 conform-to-spec task, item 1 — the Lineage
+/// double-labelling fix):** Phase 1 item 1 made `run_transformation`/
+/// `apply_recipe_to_dataset` create a real new output Dataset with
+/// `source_dataset_id` set, which meant the traversal (keyed purely off
+/// that field being set) started labelling every transformation-produced
+/// Dataset as `DatasetDuplicated` too, alongside the correct
+/// `TransformationRun` edge — a real false fact in evidence (INV-001/
+/// Rule 5), not just a misnomer, since `DatasetDuplicated` specifically
+/// asserts "this Dataset came from `duplicate_dataset`," which was untrue
+/// for a transformation output. Fixed: the traversal now checks the
+/// Project Operation Log first — `duplicate_dataset` appends a plain
+/// entry with no `transformation_operation`; `run_transformation`/
+/// `apply_recipe_to_dataset` always append one with
+/// `transformation_operation.is_some()` on this exact output
+/// `dataset_id`. `DatasetDuplicated` is now emitted only when no such
+/// transformation entry exists for the link — so a transformation output
+/// gets `TransformationRun` only, a true duplicate gets `DatasetDuplicated`
+/// only, and the two are mutually exclusive per link. See
+/// `commands::build_lineage_content`'s own comment for the exact check.
 ///
-/// - `DatasetDuplicated` is no longer produced only by `duplicate_dataset`.
-///   The traversal that detects it (keyed purely off
-///   `Dataset.source_dataset_id` being set, with no way to ask "was this
-///   actually a duplicate, or a transformation?") will now ALSO label a
-///   transformation- or recipe-produced Dataset as `DatasetDuplicated` —
-///   alongside the separately-detected, still-correct `TransformationRun`
-///   edge describing what actually ran. Nothing is fabricated (both
-///   edges are real facts), but `DatasetDuplicated`'s name is a misnomer
-///   for a transformation-produced Dataset. Not fixed here — fixing it
-///   for real would mean redesigning this enum's shape (e.g. giving
-///   `TransformationRun` its own `from`/`to` fields instead of relying
-///   on a separate `DatasetDuplicated` scan), which is out of scope for
-///   the task that made this true.
-/// - `RecipeApplied`'s blocking premise is now **false**, not just
-///   stale wording. It used to say neither `run_transformation` nor
-///   `apply_recipe_to_dataset` had ever created a second `DatasetId` —
-///   both now do. A real `recipe_id`/`recipe_version` AND a real second
-///   `DatasetId` both exist for a recipe-driven run today. Whether to
-///   actually construct `RecipeApplied` (and retire the
-///   `TransformationRun`+`DatasetDuplicated` combination for that case)
-///   is a real design decision this comment flags but does not make —
-///   `no_transformation_edge_is_ever_labeled_recipe_applied` in the test
-///   suite still passes and still accurately describes current
-///   behavior; only the reason this edge type remains unused has
-///   changed, again.
+/// No section in any of the seven frozen specs defines this edge
+/// taxonomy at all (confirmed: SPEC_DIVERGENCES.md#RR-5 — `data_lineage_report`
+/// is named as a canonical report *type*, but its content/node-edge
+/// schema is never defined anywhere). This fix is therefore justified
+/// directly by INV-001/Rule 5 (evidence must not assert a false fact),
+/// not by a spec citation that doesn't exist — stated plainly rather than
+/// inventing one.
+///
+/// `RecipeApplied` remains never constructed by the real traversal.
+/// Whether a recipe-driven run should produce `RecipeApplied` instead of
+/// `TransformationRun`/`DatasetDuplicated` is a real design decision
+/// this comment continues to flag but does not make —
+/// `no_transformation_edge_is_ever_labeled_recipe_applied` in the test
+/// suite still passes and still accurately describes current behavior.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum LineageEdge {
     /// `Dataset.source_table_id` — real.
@@ -62,15 +64,19 @@ pub enum LineageEdge {
     /// self-referencing; now that transformation produces a new output
     /// Dataset (SPEC_DIVERGENCES.md#P-1), this field holds the OUTPUT
     /// Dataset's id specifically — the real input→output link itself is
-    /// carried by the separately-detected `DatasetDuplicated` edge, not
-    /// by this variant's own shape. See this enum's own doc comment.
+    /// carried by `Dataset.source_dataset_id`, which the traversal walks
+    /// separately (see this enum's own doc comment: this edge and
+    /// `DatasetDuplicated` are mutually exclusive per link, as of Phase 2
+    /// item 1).
     TransformationRun { dataset_id: DatasetId, operation_log_entry_id: LogEntryId, operation: String },
     /// Still never constructed by the real traversal — see this enum's
     /// own doc comment for why, and why that reason has changed.
     RecipeApplied { from_dataset_id: DatasetId, to_dataset_id: DatasetId, recipe_id: RecipeId },
-    /// `Dataset.source_dataset_id` — real, but as of
-    /// SPEC_DIVERGENCES.md#P-1 no longer produced only by
-    /// `duplicate_dataset`; see this enum's own doc comment.
+    /// `Dataset.source_dataset_id`, emitted only when the traversal finds
+    /// no `TransformationRun`-qualifying log entry for this exact link —
+    /// i.e. only for a real `duplicate_dataset` call, never for a
+    /// transformation/recipe output (Phase 2 item 1; see this enum's own
+    /// doc comment).
     DatasetDuplicated { from_dataset_id: DatasetId, to_dataset_id: DatasetId },
     /// A real `AnyReport` whose `source_context` resolves to `source`.
     GeneratedReport { source: LineageNode, report_id: ReportId },

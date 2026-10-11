@@ -130,16 +130,14 @@ mod tests {
             "the real transformation step, tagged with the real output Dataset: {:?}",
             content.edges
         );
-        // Known, flagged consequence of SPEC_DIVERGENCES.md#P-1 (see
-        // LineageEdge's own doc comment): the input→output link also
-        // surfaces as DatasetDuplicated, even though this was a
-        // transformation, not a duplicate. The underlying fact is real
-        // (transformed really was derived from dataset); only the edge
-        // name is a misnomer here — documented, not silently left to
-        // surprise a future reader.
+        // Phase 2 item 1 fix: a transformation-produced Dataset must
+        // NEVER also surface as DatasetDuplicated — that edge asserts
+        // "this came from duplicate_dataset," which is false here. Only
+        // TransformationRun (asserted above) describes this link.
         assert!(
-            content.edges.iter().any(|e| matches!(e, LineageEdge::DatasetDuplicated { from_dataset_id, to_dataset_id } if *from_dataset_id == dataset.id() && *to_dataset_id == transformed.id())),
-            "known consequence: a transformation-produced Dataset also surfaces as DatasetDuplicated"
+            !content.edges.iter().any(|e| matches!(e, LineageEdge::DatasetDuplicated { from_dataset_id, to_dataset_id } if *from_dataset_id == dataset.id() && *to_dataset_id == transformed.id())),
+            "a transformation output must not also be labelled DatasetDuplicated: {:?}",
+            content.edges
         );
 
         // Every import auto-generates an Inspection report — real
@@ -151,6 +149,58 @@ mod tests {
         assert_eq!(content.downstream_count, None, "forward traversal is explicitly out of scope — never a fabricated 0");
         assert!(content.archived_or_purged.is_empty());
         assert!(content.reproducible, "the whole chain is intact and loadable");
+    }
+
+    /// Phase 2 item 1: the other half of the disambiguation this fix
+    /// makes possible — a REAL duplicate (`duplicate_dataset`, which
+    /// appends no `transformation_operation` log entry at all) must
+    /// still surface as `DatasetDuplicated`, and must never be
+    /// mislabelled `TransformationRun` just because a transformation
+    /// happened to run earlier in the same Dataset's history.
+    #[tokio::test]
+    async fn a_real_duplicate_surfaces_as_dataset_duplicated_only_never_transformation_run() {
+        let h = Harness::new();
+        let scratch = TempDir::new();
+        let uri = write_csv(scratch.path(), "orders.csv", "id,amount\n1,10.5\n2,20.0\n");
+        let table1 = commands::import_table(&h.table_repo, &h.report_repo, &h.content_store, ImportSource { uri }, 1_000, "tester".to_string()).await.unwrap();
+        let project = project_workspace::create_project(&h.project_repo, "P".to_string(), 1_000).await.unwrap();
+        let dataset = project_workspace::load_table_as_dataset(&h.table_repo, &h.dataset_repo, &h.project_repo, project.id(), table1.id(), "orders".to_string(), 1_500).await.unwrap();
+
+        // A transformation happens FIRST, on the original Dataset, so the
+        // log genuinely contains a transformation entry for `dataset.id()`
+        // — proving the disambiguation checks the DUPLICATE's own
+        // dataset_id, not just "any transformation entry exists anywhere
+        // in the project's log."
+        let transformed = project_workspace::run_transformation(&h.dataset_repo, &h.project_repo, &h.report_repo, &h.content_store, dataset.id(), vec![TransformationOperation::DropColumns { columns: vec!["amount".to_string()] }], 1_800, "tester".to_string())
+            .await
+            .unwrap();
+
+        let duplicate = project_workspace::duplicate_dataset(&h.dataset_repo, &h.project_repo, transformed.id(), "orders_copy".to_string(), 2_000).await.unwrap();
+        assert_eq!(duplicate.source_dataset_id(), Some(transformed.id()));
+
+        let outcome = commands::generate_lineage_report(&h.table_repo, &h.dataset_repo, &h.project_repo, &h.report_repo, LineageQueryObject::Dataset(duplicate.id()), 3_000, "tester".to_string())
+            .await
+            .unwrap();
+        let content = extract_content(&h, outcome).await;
+
+        assert!(
+            content.edges.iter().any(|e| matches!(e, LineageEdge::DatasetDuplicated { from_dataset_id, to_dataset_id } if *from_dataset_id == transformed.id() && *to_dataset_id == duplicate.id())),
+            "a real duplicate must surface as DatasetDuplicated: {:?}",
+            content.edges
+        );
+        assert!(
+            !content.edges.iter().any(|e| matches!(e, LineageEdge::TransformationRun { dataset_id, .. } if *dataset_id == duplicate.id())),
+            "the duplicate's own dataset_id must never be tagged TransformationRun — no transformation entry exists for it: {:?}",
+            content.edges
+        );
+        // The real, earlier transformation on `transformed.id()` is still
+        // found once traversal walks back to that node — proving the fix
+        // didn't just suppress TransformationRun everywhere.
+        assert!(
+            content.edges.iter().any(|e| matches!(e, LineageEdge::TransformationRun { dataset_id, .. } if *dataset_id == transformed.id())),
+            "the real upstream transformation must still be found: {:?}",
+            content.edges
+        );
     }
 
     /// Part C: an archived node stops traversal past it, and
@@ -374,16 +424,13 @@ mod tests {
 
         assert!(!content.edges.iter().any(|e| matches!(e, LineageEdge::RecipeApplied { .. })), "no code path constructs this edge — must never be fabricated, even though real recipe_id + a real second DatasetId both now exist");
         assert!(content.edges.iter().any(|e| matches!(e, LineageEdge::TransformationRun { dataset_id, .. } if *dataset_id == recipe_output.id())), "the real, honest classification of what happened, tagged with the real output Dataset");
-        // Known, flagged consequence (see LineageEdge's own doc comment
-        // and SPEC_DIVERGENCES.md#P-1): the same source_dataset_id link
-        // ALSO surfaces as DatasetDuplicated, even though this was a
-        // recipe application, not a duplicate. Not a fabrication — the
-        // underlying fact (recipe_output really was derived from
-        // dataset) is real — just a misleading edge name, documented
-        // rather than silently left to surprise a future reader.
+        // Phase 2 item 1 fix: a recipe-driven transformation output must
+        // not also surface as DatasetDuplicated, for the same reason as
+        // the plain-transformation case above.
         assert!(
-            content.edges.iter().any(|e| matches!(e, LineageEdge::DatasetDuplicated { from_dataset_id, to_dataset_id } if *from_dataset_id == dataset.id() && *to_dataset_id == recipe_output.id())),
-            "known consequence of SPEC_DIVERGENCES.md#P-1: a recipe-produced Dataset also surfaces as DatasetDuplicated, since the traversal can't yet distinguish why source_dataset_id was set"
+            !content.edges.iter().any(|e| matches!(e, LineageEdge::DatasetDuplicated { from_dataset_id, to_dataset_id } if *from_dataset_id == dataset.id() && *to_dataset_id == recipe_output.id())),
+            "a recipe-produced output must not also be labelled DatasetDuplicated: {:?}",
+            content.edges
         );
     }
 

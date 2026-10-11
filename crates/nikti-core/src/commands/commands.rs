@@ -794,35 +794,60 @@ async fn build_lineage_content(
                     queue.push(Item::Table(table_id));
                 }
 
-                // `Dataset.source_dataset_id`'s only real producer
-                // anywhere in the command layer is `duplicate_dataset` —
-                // see `LineageEdge::DatasetDuplicated`'s own doc comment
-                // for why this isn't folded into `TransformationRun`.
-                if let Some(parent_dataset_id) = dataset.source_dataset_id() {
-                    edges.push(LineageEdge::DatasetDuplicated { from_dataset_id: parent_dataset_id, to_dataset_id: dataset_id });
+                // Phase 2 item 1 (SPEC_DIVERGENCES.md, Lineage
+                // double-labelling): `Dataset.source_dataset_id` being set
+                // no longer means "this came from `duplicate_dataset`" —
+                // since Phase 1 item 1, `run_transformation`/
+                // `apply_recipe_to_dataset` also set it on every output
+                // Dataset they create. The Project Operation Log is the
+                // real ground truth for *why* it's set: `duplicate_dataset`
+                // appends a plain `ProjectOperationLogEntry::new(...)` with
+                // no `transformation_operation`; `run_transformation`/
+                // `apply_recipe_to_dataset` always append one with
+                // `transformation_operation.is_some()`, keyed on this same
+                // output `dataset_id` (see `ProjectOperationLogEntry`'s own
+                // doc comment). So: look up the entries first, and only
+                // emit `DatasetDuplicated` when none of them is a
+                // transformation entry — never both for the same link.
+                //
+                // No spec section defines this edge taxonomy at all
+                // (confirmed — SPEC_DIVERGENCES.md#RR-5: `data_lineage_report`
+                // is named as a canonical report type but its content/
+                // node-edge schema is never defined by any of the seven
+                // specs). This fix is not "conforming to spec text" that
+                // doesn't exist; it's a direct INV-001/Rule 5 fix — a
+                // Lineage Report is evidence, and asserting `DatasetDuplicated`
+                // for a link that was actually produced by a transformation
+                // is a false fact in evidence, independent of whether any
+                // spec names the edge type.
+                let transformation_entries: Vec<(LogEntryId, String)> = match project_repo.get(dataset.project_id()).await? {
+                    Some(project) => project
+                        .operation_log()
+                        .entries()
+                        .iter()
+                        .filter(|entry| entry.dataset_id() == dataset_id && entry.transformation_operation().is_some())
+                        .map(|entry| (entry.id(), entry.operation().to_string()))
+                        .collect(),
+                    None => {
+                        reproducible = false;
+                        Vec::new()
+                    }
+                };
+
+                for (operation_log_entry_id, operation) in &transformation_entries {
+                    edges.push(LineageEdge::TransformationRun { dataset_id, operation_log_entry_id: *operation_log_entry_id, operation: operation.clone() });
                     upstream_count += 1;
+                }
+
+                if let Some(parent_dataset_id) = dataset.source_dataset_id() {
+                    if transformation_entries.is_empty() {
+                        edges.push(LineageEdge::DatasetDuplicated { from_dataset_id: parent_dataset_id, to_dataset_id: dataset_id });
+                        upstream_count += 1;
+                    }
                     if !nodes.contains(&LineageNode::Dataset(parent_dataset_id)) {
                         nodes.push(LineageNode::Dataset(parent_dataset_id));
                     }
                     queue.push(Item::Dataset(parent_dataset_id));
-                }
-
-                // Real transformation history: every Project Operation
-                // Log entry on this Dataset that carries a
-                // `transformation_operation` — `run_transformation`
-                // mutates the Dataset in place (`Dataset::apply_change`),
-                // so this is a genuine self-referencing edge, not a
-                // fabricated second node.
-                match project_repo.get(dataset.project_id()).await? {
-                    Some(project) => {
-                        for entry in project.operation_log().entries() {
-                            if entry.dataset_id() == dataset_id && entry.transformation_operation().is_some() {
-                                edges.push(LineageEdge::TransformationRun { dataset_id, operation_log_entry_id: entry.id(), operation: entry.operation().to_string() });
-                                upstream_count += 1;
-                            }
-                        }
-                    }
-                    None => reproducible = false,
                 }
 
                 attach_report_edges(report_repo, LineageNode::Dataset(dataset_id), &mut nodes, &mut edges).await?;
