@@ -52,7 +52,7 @@ mod tests {
         let AnyReport::Inspection(inspection) = &reports[0] else { panic!("expected an Inspection report") };
         let report_id = inspection.report_id();
 
-        let opened = commands::open_report(&report_repo, report_id).await.unwrap();
+        let opened = commands::open_report(&report_repo, report_id, true).await.unwrap();
         let AnyReport::Inspection(opened_report) = &opened.report else { panic!("expected Inspection") };
         assert_eq!(opened_report.report_id(), report_id);
         // Real content, not a placeholder — the same content_ref the
@@ -64,7 +64,7 @@ mod tests {
     #[tokio::test]
     async fn open_report_rejects_an_unknown_report_id_rather_than_fabricating_empty_content() {
         let report_repo = InMemoryReportRepository::new();
-        let err = commands::open_report(&report_repo, Uuid::new_v4()).await;
+        let err = commands::open_report(&report_repo, Uuid::new_v4(), true).await;
         assert!(err.is_err());
     }
 
@@ -93,7 +93,7 @@ mod tests {
         let AnyReport::Inspection(inspection) = &reports[0] else { panic!("expected Inspection") };
         assert_eq!(inspection.report_state(), crate::types::report_registration::ReportState::Registered, "precondition: an index-write failure must leave the report Registered, not Available");
 
-        let err = commands::open_report(&report_repo, inspection.report_id()).await;
+        let err = commands::open_report(&report_repo, inspection.report_id(), true).await;
         match err {
             Err(crate::commands::CommandError::ReportNotOpenable { report_id, state }) => {
                 assert_eq!(report_id, inspection.report_id());
@@ -122,7 +122,132 @@ mod tests {
         let AnyReport::Inspection(inspection) = &reports[0] else { panic!("expected Inspection") };
         assert_eq!(inspection.report_state(), crate::types::report_registration::ReportState::Unavailable, "precondition");
 
-        let err = commands::open_report(&report_repo, inspection.report_id()).await;
+        let err = commands::open_report(&report_repo, inspection.report_id(), true).await;
         assert!(matches!(err, Err(crate::commands::CommandError::ReportNotOpenable { state: crate::types::report_registration::ReportState::Unavailable, .. })), "got {err:?}");
+    }
+
+    async fn import_and_get_inspection_report(report_repo: &InMemoryReportRepository) -> AnyReport {
+        let dir = TempDir::new();
+        let content_store = ParquetContentStore::new(dir.path().join("content")).unwrap();
+        let table_repo = InMemoryTableRepository::new();
+        let csv_path = dir.path().join("orders.csv");
+        fs::write(&csv_path, "id,amount\n1,10.5\n2,20.0\n").unwrap();
+        commands::import_table(&table_repo, report_repo, &content_store, ImportSource { uri: csv_path.display().to_string() }, 1_000, "tester".to_string())
+            .await
+            .unwrap();
+        let reports = report_repo.list_by_kind(crate::types::common::ReportKind::Inspection).await.unwrap();
+        reports.into_iter().next().unwrap()
+    }
+
+    /// Phase 2 item 3 (SPEC_DIVERGENCES.md#RR-2): REPORT_REPOSITORY_DESIGN_SPEC.md
+    /// §7.4/§7.10 — `available -> archived` is real, never touches
+    /// content, and is reflected by `report_state()` plus the new
+    /// `archived_at`/`archived_by` governed fields (§7.3).
+    #[tokio::test]
+    async fn archive_report_transitions_available_to_archived_without_touching_content() {
+        let report_repo = InMemoryReportRepository::new();
+        let AnyReport::Inspection(inspection) = import_and_get_inspection_report(&report_repo).await else { panic!("expected Inspection") };
+        let report_id = inspection.report_id();
+        let original_content_hash = inspection.content_hash().to_string();
+
+        commands::archive_report(&report_repo, report_id, 5_000, "governance_actor".to_string(), Some("no longer needed".to_string())).await.unwrap();
+
+        let AnyReport::Inspection(archived) = report_repo.get(report_id).await.unwrap().unwrap() else { panic!("expected Inspection") };
+        assert_eq!(archived.report_state(), crate::types::report_registration::ReportState::Archived);
+        assert_eq!(archived.archived_at(), Some(5_000));
+        assert_eq!(archived.archived_by(), Some("governance_actor"));
+        assert_eq!(archived.archive_reason(), Some("no longer needed"));
+        // Freeze rule: archiving must never alter report content.
+        assert_eq!(archived.content_hash(), original_content_hash);
+        assert_eq!(archived.content_ref(), inspection.content_ref());
+    }
+
+    /// §7.4: the only allowed transition INTO `archived` is from
+    /// `available` — attempting to archive a `Registered` report (not
+    /// yet available) must be rejected, not silently accepted.
+    #[tokio::test]
+    async fn archive_report_rejects_a_report_that_is_not_available() {
+        let report_repo = InMemoryReportRepository::with_index_write_failure();
+        let AnyReport::Inspection(inspection) = import_and_get_inspection_report(&report_repo).await else { panic!("expected Inspection") };
+        assert_eq!(inspection.report_state(), crate::types::report_registration::ReportState::Registered, "precondition");
+
+        let err = commands::archive_report(&report_repo, inspection.report_id(), 5_000, "actor".to_string(), None).await;
+        assert!(matches!(err, Err(crate::commands::CommandError::ReportNotArchivable { state: crate::types::report_registration::ReportState::Registered, .. })), "got {err:?}");
+    }
+
+    /// §7.10/Amendment 13: an Archived Report may open read-only only if
+    /// product policy allows it — this is the `archived_open_policy`
+    /// gate, same concept already established for Tables
+    /// (`open_table_readonly`).
+    #[tokio::test]
+    async fn open_report_allows_archived_only_when_policy_allows_it() {
+        let report_repo = InMemoryReportRepository::new();
+        let AnyReport::Inspection(inspection) = import_and_get_inspection_report(&report_repo).await else { panic!("expected Inspection") };
+        let report_id = inspection.report_id();
+        commands::archive_report(&report_repo, report_id, 5_000, "actor".to_string(), None).await.unwrap();
+
+        let denied = commands::open_report(&report_repo, report_id, false).await;
+        assert!(matches!(denied, Err(crate::commands::CommandError::ReportNotOpenable { state: crate::types::report_registration::ReportState::Archived, .. })), "got {denied:?}");
+
+        let allowed = commands::open_report(&report_repo, report_id, true).await.unwrap();
+        assert!(allowed.content.is_object(), "real content, still readable while archived");
+    }
+
+    /// §7.4/§7.10: `archived -> available` restore, gated on policy and
+    /// requiring the previous state to actually be `Archived`.
+    #[tokio::test]
+    async fn restore_report_transitions_archived_back_to_available_when_policy_allows() {
+        let report_repo = InMemoryReportRepository::new();
+        let AnyReport::Inspection(inspection) = import_and_get_inspection_report(&report_repo).await else { panic!("expected Inspection") };
+        let report_id = inspection.report_id();
+        commands::archive_report(&report_repo, report_id, 5_000, "actor".to_string(), None).await.unwrap();
+
+        let denied = commands::restore_report(&report_repo, report_id, false).await;
+        assert!(matches!(denied, Err(crate::commands::CommandError::ReportNotRestorable { state: crate::types::report_registration::ReportState::Archived, .. })), "policy must gate restore too: {denied:?}");
+
+        commands::restore_report(&report_repo, report_id, true).await.unwrap();
+        let AnyReport::Inspection(restored) = report_repo.get(report_id).await.unwrap().unwrap() else { panic!("expected Inspection") };
+        assert_eq!(restored.report_state(), crate::types::report_registration::ReportState::Available);
+        // Normal open works again, no policy needed now.
+        commands::open_report(&report_repo, report_id, false).await.unwrap();
+    }
+
+    /// §7.4: restore only applies to a Report that is actually `Archived`
+    /// — calling it on an `Available` report must be rejected, not
+    /// treated as a no-op success.
+    #[tokio::test]
+    async fn restore_report_rejects_a_report_that_is_not_archived() {
+        let report_repo = InMemoryReportRepository::new();
+        let AnyReport::Inspection(inspection) = import_and_get_inspection_report(&report_repo).await else { panic!("expected Inspection") };
+        let err = commands::restore_report(&report_repo, inspection.report_id(), true).await;
+        assert!(matches!(err, Err(crate::commands::CommandError::ReportNotRestorable { state: crate::types::report_registration::ReportState::Available, .. })), "got {err:?}");
+    }
+
+    /// §1.8 ("archived: Preserved but hidden from default views") and
+    /// §4.9 (Archived Reports View): the two search/visibility effects
+    /// this task names, each as a real, separate filter.
+    #[tokio::test]
+    async fn archiving_hides_a_report_from_the_default_visible_view_and_surfaces_it_in_the_archived_view() {
+        let report_repo = InMemoryReportRepository::new();
+        let AnyReport::Inspection(inspection) = import_and_get_inspection_report(&report_repo).await else { panic!("expected Inspection") };
+        let report_id = inspection.report_id();
+
+        let visible_before = commands::list_visible_reports(&report_repo, crate::types::common::ReportKind::Inspection).await.unwrap();
+        assert!(visible_before.iter().any(|r| matches!(r, AnyReport::Inspection(r) if r.report_id() == report_id)), "an Available report must appear in the default view");
+        let archived_before = commands::list_archived_reports(&report_repo, crate::types::common::ReportKind::Inspection).await.unwrap();
+        assert!(archived_before.is_empty(), "nothing archived yet");
+
+        commands::archive_report(&report_repo, report_id, 5_000, "actor".to_string(), None).await.unwrap();
+
+        let visible_after = commands::list_visible_reports(&report_repo, crate::types::common::ReportKind::Inspection).await.unwrap();
+        assert!(!visible_after.iter().any(|r| matches!(r, AnyReport::Inspection(r) if r.report_id() == report_id)), "archived reports must be hidden from the default view per §1.8");
+        let archived_after = commands::list_archived_reports(&report_repo, crate::types::common::ReportKind::Inspection).await.unwrap();
+        assert!(archived_after.iter().any(|r| matches!(r, AnyReport::Inspection(r) if r.report_id() == report_id)), "the Archived Reports view per §4.9 must surface it");
+
+        // list_by_kind itself is untouched — still the generic "every
+        // report of this kind regardless of state" primitive other
+        // callers (e.g. Lineage attachment) rely on.
+        let all = report_repo.list_by_kind(crate::types::common::ReportKind::Inspection).await.unwrap();
+        assert!(all.iter().any(|r| matches!(r, AnyReport::Inspection(r) if r.report_id() == report_id)), "list_by_kind must still see it — archiving preserves, never deletes, evidence");
     }
 }

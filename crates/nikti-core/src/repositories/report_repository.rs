@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use crate::types::common::{ReportId, TableId};
+use crate::types::common::{ReportId, TableId, Timestamp};
 use crate::types::{
     AnalysisReport, AuditReport, ComparisonReport, InspectionReport, LineageReport, RegistrationError, RegistrationOutcome, ReportKind,
     ReportRegistrationRequest, ReportState, ValidationReport, ValidationReportRegistrationRequest,
@@ -23,6 +23,25 @@ pub enum AnyReport {
     Audit(AuditReport),
     Lineage(LineageReport),
     Comparison(ComparisonReport),
+}
+
+/// Phase 2 item 3: the real outcome of an `archive_report` call — never
+/// collapsed into a bare bool, so a caller can tell "archived" from "left
+/// alone because it wasn't Available" without a second round-trip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArchiveOutcome {
+    Archived,
+    NotAvailable(ReportState),
+}
+
+/// Phase 2 item 3: the real outcome of a `restore_report` call — content-
+/// loadability and starting-state are two distinct real reasons a
+/// restore can be refused; kept distinguishable rather than collapsed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RestoreOutcome {
+    Restored,
+    NotArchived(ReportState),
+    ContentNotLoadable,
 }
 
 /// INV-004/015: reports are insert-only once constructed by the Report
@@ -125,6 +144,23 @@ pub trait ReportRepository {
     /// B.4: a missing/purged *source Table* disables navigation to that
     /// source only — it must never, by itself, change `report_state`.
     async fn is_source_navigable(&self, id: ReportId) -> Result<bool, RepositoryError>;
+
+    /// REPORT_REPOSITORY_DESIGN_SPEC.md §7.4/§7.10 (Phase 2 item 3):
+    /// `available -> archived` only — never alters `content_ref`/
+    /// `content_hash`/any other evidence field, only the governed
+    /// archive metadata (§7.3). `Err(NotFound)` for an unknown
+    /// `report_id`; `Ok(ArchiveOutcome::NotAvailable(state))` (no
+    /// transition applied) if the current state isn't `Available`.
+    async fn archive_report(&self, report_id: ReportId, archived_at: Timestamp, archived_by: String, archive_reason: Option<String>) -> Result<ArchiveOutcome, RepositoryError>;
+
+    /// §7.4/§7.10: `archived -> available` only, and only if content is
+    /// still loadable (checked here, against the real content store —
+    /// the one precondition this repository can actually verify; the
+    /// *policy* precondition named in §7.10/Amendment 13 is the command
+    /// layer's job — see `commands::restore_report` — since this trait
+    /// has no concept of product policy). `Err(NotFound)` for an unknown
+    /// `report_id`.
+    async fn restore_report(&self, report_id: ReportId) -> Result<RestoreOutcome, RepositoryError>;
 
     async fn get(&self, id: ReportId) -> Result<Option<AnyReport>, RepositoryError>;
 
@@ -719,6 +755,85 @@ pub mod testing {
                 None => false,
             };
             Ok(navigable)
+        }
+
+        async fn archive_report(&self, report_id: ReportId, archived_at: Timestamp, archived_by: String, archive_reason: Option<String>) -> Result<ArchiveOutcome, RepositoryError> {
+            let mut inner = self.inner.lock().unwrap();
+            if let Some(r) = inner.inspection_reports.get(&report_id) {
+                if r.report_state() != ReportState::Available {
+                    return Ok(ArchiveOutcome::NotAvailable(r.report_state()));
+                }
+                let archived = r.with_archived(archived_at, archived_by, archive_reason);
+                inner.inspection_reports.insert(report_id, archived);
+                return Ok(ArchiveOutcome::Archived);
+            }
+            if let Some(r) = inner.validation_reports.get(&report_id) {
+                if r.report_state() != ReportState::Available {
+                    return Ok(ArchiveOutcome::NotAvailable(r.report_state()));
+                }
+                let archived = r.with_archived(archived_at, archived_by, archive_reason);
+                inner.validation_reports.insert(report_id, archived);
+                return Ok(ArchiveOutcome::Archived);
+            }
+            if let Some(r) = inner.analysis_reports.get(&report_id) {
+                if r.report_state() != ReportState::Available {
+                    return Ok(ArchiveOutcome::NotAvailable(r.report_state()));
+                }
+                let archived = r.with_archived(archived_at, archived_by, archive_reason);
+                inner.analysis_reports.insert(report_id, archived);
+                return Ok(ArchiveOutcome::Archived);
+            }
+            if let Some(r) = inner.lineage_reports.get(&report_id) {
+                if r.report_state() != ReportState::Available {
+                    return Ok(ArchiveOutcome::NotAvailable(r.report_state()));
+                }
+                let archived = r.with_archived(archived_at, archived_by, archive_reason);
+                inner.lineage_reports.insert(report_id, archived);
+                return Ok(ArchiveOutcome::Archived);
+            }
+            if let Some(r) = inner.comparison_reports.get(&report_id) {
+                if r.report_state() != ReportState::Available {
+                    return Ok(ArchiveOutcome::NotAvailable(r.report_state()));
+                }
+                let archived = r.with_archived(archived_at, archived_by, archive_reason);
+                inner.comparison_reports.insert(report_id, archived);
+                return Ok(ArchiveOutcome::Archived);
+            }
+            if let Some(r) = inner.audit_reports.get(&report_id) {
+                if r.report_state() != ReportState::Available {
+                    return Ok(ArchiveOutcome::NotAvailable(r.report_state()));
+                }
+                let archived = r.with_archived(archived_at, archived_by, archive_reason);
+                inner.audit_reports.insert(report_id, archived);
+                return Ok(ArchiveOutcome::Archived);
+            }
+            Err(RepositoryError::NotFound)
+        }
+
+        async fn restore_report(&self, report_id: ReportId) -> Result<RestoreOutcome, RepositoryError> {
+            let mut inner = self.inner.lock().unwrap();
+            macro_rules! try_restore {
+                ($map:ident) => {
+                    if let Some(r) = inner.$map.get(&report_id) {
+                        if r.report_state() != ReportState::Archived {
+                            return Ok(RestoreOutcome::NotArchived(r.report_state()));
+                        }
+                        if !inner.content_store.contains_key(r.content_ref()) {
+                            return Ok(RestoreOutcome::ContentNotLoadable);
+                        }
+                        let restored = r.with_restored();
+                        inner.$map.insert(report_id, restored);
+                        return Ok(RestoreOutcome::Restored);
+                    }
+                };
+            }
+            try_restore!(inspection_reports);
+            try_restore!(validation_reports);
+            try_restore!(analysis_reports);
+            try_restore!(lineage_reports);
+            try_restore!(comparison_reports);
+            try_restore!(audit_reports);
+            Err(RepositoryError::NotFound)
         }
 
         async fn get(&self, id: ReportId) -> Result<Option<AnyReport>, RepositoryError> {

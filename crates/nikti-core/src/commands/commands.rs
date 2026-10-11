@@ -5,7 +5,7 @@ use uuid::Uuid;
 use crate::commands::{project_workspace, table_workspace};
 use crate::engines::{NativeReportEngine, ReportEngine};
 use crate::repositories::table_import::read_csv;
-use crate::repositories::{DatasetRepository, DetailTableStore, KnowledgeRepository, ParquetContentStore, PendingPlanRepository, ProjectRepository, ReportRepository, TableRepository};
+use crate::repositories::{ArchiveOutcome, DatasetRepository, DetailTableStore, KnowledgeRepository, ParquetContentStore, PendingPlanRepository, ProjectRepository, ReportRepository, RestoreOutcome, TableRepository};
 use crate::sidecar::ComputeBackend;
 use crate::types::common::{
     AnalysisRulesetId, DatasetId, LogEntryId, ProjectId, RecipeId, ReportId, TableId, Timestamp,
@@ -13,7 +13,7 @@ use crate::types::common::{
 };
 use crate::types::{
     AnalysisReport, CreationSource, CreationSourceType, Dataset, InspectionReport, LineageContent, LineageEdge, LineageNode,
-    PendingTransformationPlan, Project, ProjectOperationLogEntry, Recipe, RegistrationOutcome, ReportKind, ReportRegistrationRequest, SourceContext, SourceContextKind, SourceProvenance, SourceType, Table,
+    PendingTransformationPlan, Project, ProjectOperationLogEntry, Recipe, RegistrationOutcome, ReportKind, ReportRegistrationRequest, ReportState, SourceContext, SourceContextKind, SourceProvenance, SourceType, Table,
     TableEventLog, TableState, TransformationOperation, ValidationReport,
 };
 
@@ -242,7 +242,7 @@ pub async fn open_table_reports(report_repo: &impl ReportRepository, table_id: T
 /// fully fetchable content and `open_report` returned it anyway) is
 /// closed; see this task's own completion report for the
 /// failing-before/passing-after proof.
-pub async fn open_report(report_repo: &impl ReportRepository, report_id: ReportId) -> Result<ReportWithContent, CommandError> {
+pub async fn open_report(report_repo: &impl ReportRepository, report_id: ReportId, archived_open_policy: bool) -> Result<ReportWithContent, CommandError> {
     let report = report_repo.get(report_id).await?.ok_or(CommandError::NotFound)?;
     // Per REPORT_REPOSITORY_DESIGN_SPEC.md §4.14/Freeze Rule 22
     // (SPEC_DIVERGENCES.md#RR-1, conformed here): only `Available`
@@ -253,12 +253,70 @@ pub async fn open_report(report_repo: &impl ReportRepository, report_id: ReportI
     // `is_source_navigable`, which this function does not touch and
     // does not need to: a Report can be fully openable while its source
     // Table/Dataset is separately unreachable).
+    //
+    // Phase 2 item 3: §7.10/Amendment 13 — an `Archived` Report may ALSO
+    // open read-only, but only if product policy allows it. Same
+    // `archived_open_policy` concept and the same fixed-at-the-app-layer
+    // decision already established for Tables (`open_table_readonly`) —
+    // never a per-call choice the caller makes.
     let state = any_report_state(&report);
-    if state != crate::types::report_registration::ReportState::Available {
+    let openable = state == ReportState::Available || (state == ReportState::Archived && archived_open_policy);
+    if !openable {
         return Err(CommandError::ReportNotOpenable { report_id, state });
     }
     let content = fetch_report_content(report_repo, &report).await?;
     Ok(ReportWithContent { report, content })
+}
+
+/// REPORT_REPOSITORY_DESIGN_SPEC.md §7.4/§7.10 (Phase 2 item 3):
+/// `available -> archived` only. Never touches report content — see
+/// `ReportRepository::archive_report`'s own doc comment.
+pub async fn archive_report(report_repo: &impl ReportRepository, report_id: ReportId, archived_at: Timestamp, archived_by: String, archive_reason: Option<String>) -> Result<(), CommandError> {
+    match report_repo.archive_report(report_id, archived_at, archived_by, archive_reason).await? {
+        ArchiveOutcome::Archived => Ok(()),
+        ArchiveOutcome::NotAvailable(state) => Err(CommandError::ReportNotArchivable { report_id, state }),
+    }
+}
+
+/// §7.4/§7.10: `archived -> available` only, and only if BOTH product
+/// policy allows restore AND content is still loadable. The state/policy
+/// check happens against the Report's real current state first (a
+/// second `get`, deliberately — so a caller gets an accurate state in
+/// its error even when policy alone would have refused the call) before
+/// delegating to the repository for the content-loadability check.
+pub async fn restore_report(report_repo: &impl ReportRepository, report_id: ReportId, archived_open_policy: bool) -> Result<(), CommandError> {
+    let report = report_repo.get(report_id).await?.ok_or(CommandError::NotFound)?;
+    let state = any_report_state(&report);
+    if state != ReportState::Archived || !archived_open_policy {
+        return Err(CommandError::ReportNotRestorable { report_id, state });
+    }
+    match report_repo.restore_report(report_id).await? {
+        RestoreOutcome::Restored => Ok(()),
+        RestoreOutcome::NotArchived(state) => Err(CommandError::ReportNotRestorable { report_id, state }),
+        RestoreOutcome::ContentNotLoadable => Err(CommandError::Repository(crate::repositories::RepositoryError::NotFound)),
+    }
+}
+
+/// REPORT_REPOSITORY_DESIGN_SPEC.md §4.9 (Archived Reports View): the
+/// one dedicated, named view this spec requires beyond the generic
+/// `list_by_kind`. Deliberately additive — `list_by_kind` itself keeps
+/// returning every report of a kind regardless of state (Lineage
+/// attachment and other internal callers rely on that), so this is a
+/// new, separate filter rather than a behavior change to an existing one.
+pub async fn list_archived_reports(report_repo: &impl ReportRepository, kind: ReportKind) -> Result<Vec<AnyReport>, CommandError> {
+    let reports = report_repo.list_by_kind(kind).await?;
+    Ok(reports.into_iter().filter(|r| any_report_state(r) == ReportState::Archived).collect())
+}
+
+/// §1.8: "archived: Preserved but hidden from default views." With no
+/// navigation UI shell built yet (SPEC_DIVERGENCES.md#RR-6), this is the
+/// one real, testable "default view" primitive available today —
+/// `Available` only, since `Registered`/`Unavailable` are each their own
+/// dedicated, non-default view per Amendment 14, and `Archived` is this
+/// rule's whole reason for existing.
+pub async fn list_visible_reports(report_repo: &impl ReportRepository, kind: ReportKind) -> Result<Vec<AnyReport>, CommandError> {
+    let reports = report_repo.list_by_kind(kind).await?;
+    Ok(reports.into_iter().filter(|r| any_report_state(r) == ReportState::Available).collect())
 }
 
 /// Exhaustive by construction (no wildcard arm) — a 7th `ReportKind`

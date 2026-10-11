@@ -9,17 +9,28 @@ use uuid::Uuid;
 
 use super::common::{DatasetId, EngineVersion, ProjectId, ReportId, TableId, Timestamp};
 
-/// INV-004 Category A once a Report reaches `Available`: the only
-/// transitions a Report ever makes are `Registered -> Available` and
-/// `Registered -> Unavailable`, both performed by the repository
-/// constructing a new `InspectionReport` value and replacing which value
-/// is associated with a `report_id` in its own collection — never by
-/// mutating a value already handed to a caller (see
-/// `InspectionReport`'s doc comment).
+/// INV-004 Category A: every transition is performed by the repository
+/// constructing a new Report value and replacing which value is
+/// associated with a `report_id` in its own collection — never by
+/// mutating a value already handed to a caller (see `InspectionReport`'s
+/// doc comment). Transitions: `Registered -> Available`,
+/// `Registered -> Unavailable` (registration-time); `Available ->
+/// Archived`, `Archived -> Available`, `Available -> Unavailable`,
+/// `Unavailable -> Available` (governance, Phase 2 item 3 for `Archived`
+/// specifically — REPORT_REPOSITORY_DESIGN_SPEC.md §7.4's Allowed Report
+/// State Transitions; the other governance transitions involving
+/// `Unavailable` already existed as reachable states but, before this
+/// task, had no dedicated governance method either — see
+/// SPEC_DIVERGENCES.md#RR-2's own note on that narrower pre-existing
+/// gap, left open).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ReportState {
     Registered,
     Available,
+    /// REPORT_REPOSITORY_DESIGN_SPEC.md §1.8: "Preserved but hidden from
+    /// default views." Reachable only via governance (`archive_report`),
+    /// never at registration time.
+    Archived,
     Unavailable,
 }
 

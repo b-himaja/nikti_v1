@@ -345,7 +345,7 @@ mod tests {
                     AnyReport::Comparison(r) => r.report_id(),
                     AnyReport::Audit(r) => r.report_id(),
                 };
-                let opened = commands::open_report(&report_repo, id).await;
+                let opened = commands::open_report(&report_repo, id, true).await;
                 assert!(opened.is_ok(), "open_report must resolve real content for every constructible ReportKind — {kind:?} failed: {opened:?}");
             }
         }

@@ -84,6 +84,11 @@ pub struct AuditReport {
     repository_registered_at: Option<Timestamp>,
     knowledge_refs: Vec<Uuid>,
     log_refs: Vec<LogEntryId>,
+    /// See `InspectionReport`'s identical fields' doc comment
+    /// (REPORT_REPOSITORY_DESIGN_SPEC.md §7.3, Phase 2 item 3).
+    archived_at: Option<Timestamp>,
+    archived_by: Option<String>,
+    archive_reason: Option<String>,
 }
 
 impl AuditReport {
@@ -124,6 +129,9 @@ impl AuditReport {
             repository_registered_at,
             knowledge_refs,
             log_refs,
+            archived_at: None,
+            archived_by: None,
+            archive_reason: None,
         }
     }
 
@@ -191,8 +199,30 @@ impl AuditReport {
         &self.log_refs
     }
 
+    pub fn archived_at(&self) -> Option<Timestamp> {
+        self.archived_at
+    }
+
+    pub fn archived_by(&self) -> Option<&str> {
+        self.archived_by.as_deref()
+    }
+
+    pub fn archive_reason(&self) -> Option<&str> {
+        self.archive_reason.as_deref()
+    }
+
     /// Not a mutation of `self` — see `InspectionReport::with_state`.
     pub fn with_state(&self, report_state: ReportState, repository_registered_at: Option<Timestamp>) -> Self {
         Self { report_state, repository_registered_at, ..self.clone() }
+    }
+
+    /// See `InspectionReport::with_archived`.
+    pub fn with_archived(&self, archived_at: Timestamp, archived_by: String, archive_reason: Option<String>) -> Self {
+        Self { report_state: ReportState::Archived, archived_at: Some(archived_at), archived_by: Some(archived_by), archive_reason, ..self.clone() }
+    }
+
+    /// See `InspectionReport::with_restored`.
+    pub fn with_restored(&self) -> Self {
+        Self { report_state: ReportState::Available, ..self.clone() }
     }
 }

@@ -18,6 +18,6 @@ pub use errors::RepositoryError;
 pub use knowledge_repository::KnowledgeRepository;
 pub use pending_plan_repository::PendingPlanRepository;
 pub use project_repository::ProjectRepository;
-pub use report_repository::{AnyReport, ReportRepository};
+pub use report_repository::{AnyReport, ArchiveOutcome, ReportRepository, RestoreOutcome};
 pub use table_import::{DetailTableStore, ImportError, ParquetContentStore};
 pub use table_repository::TableRepository;

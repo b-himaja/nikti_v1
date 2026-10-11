@@ -31,7 +31,7 @@ use nikti_core::types::common::{
 };
 use nikti_core::types::{
     AnalysisReport, Dataset, InspectionReport, PendingTransformationPlan, Project, Recipe,
-    RegistrationOutcome, Table, TableEventLog, TransformationOperation, ValidationReport,
+    RegistrationOutcome, ReportKind, Table, TableEventLog, TransformationOperation, ValidationReport,
 };
 
 /// Part H: "Only if policy allows" for opening an Archived Table
@@ -274,7 +274,24 @@ pub async fn open_table_reports(report_repo: tauri::State<'_, InMemoryReportRepo
 // any future Report Repository workspace alike (INV-022/023).
 #[tauri::command]
 pub async fn open_report(report_repo: tauri::State<'_, InMemoryReportRepository>, report_id: ReportId) -> Result<commands::ReportWithContent, String> {
-    commands::open_report(report_repo.inner(), report_id).await.map_err(|e| e.to_string())
+    commands::open_report(report_repo.inner(), report_id, ARCHIVED_OPEN_POLICY).await.map_err(|e| e.to_string())
+}
+
+/// Phase 2 item 3 (SPEC_DIVERGENCES.md#RR-2): REPORT_REPOSITORY_DESIGN_SPEC.md
+/// §7.4/§7.10's two governance transitions into/out of `Archived`.
+#[tauri::command]
+pub async fn archive_report(report_repo: tauri::State<'_, InMemoryReportRepository>, report_id: ReportId, archive_reason: Option<String>) -> Result<(), String> {
+    commands::archive_report(report_repo.inner(), report_id, now_ms(), CURRENT_USER.to_string(), archive_reason).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn restore_report(report_repo: tauri::State<'_, InMemoryReportRepository>, report_id: ReportId) -> Result<(), String> {
+    commands::restore_report(report_repo.inner(), report_id, ARCHIVED_OPEN_POLICY).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn list_archived_reports(report_repo: tauri::State<'_, InMemoryReportRepository>, kind: ReportKind) -> Result<Vec<AnyReport>, String> {
+    commands::list_archived_reports(report_repo.inner(), kind).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]

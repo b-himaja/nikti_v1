@@ -59,4 +59,16 @@ pub enum CommandError {
     /// block opening the Report's own content at all).
     #[error("report {report_id} cannot be opened: state is {state:?}, must be Available")]
     ReportNotOpenable { report_id: ReportId, state: ReportState },
+    /// REPORT_REPOSITORY_DESIGN_SPEC.md §7.4: `available -> archived` is
+    /// the only allowed transition into `Archived` (Phase 2 item 3).
+    #[error("report {report_id} cannot be archived: state is {state:?}, must be Available")]
+    ReportNotArchivable { report_id: ReportId, state: ReportState },
+    /// §7.4/§7.10: `archived -> available` requires both that product
+    /// policy allow restore and that content be loadable — this variant
+    /// covers the state/policy half; a content-load failure surfaces as
+    /// `Repository(RepositoryError::NotFound)` via `restore_report`'s own
+    /// content-store check instead, so the two failure reasons stay
+    /// distinguishable rather than collapsed into one generic error.
+    #[error("report {report_id} cannot be restored: state is {state:?} (must be Archived) or policy does not allow restore")]
+    ReportNotRestorable { report_id: ReportId, state: ReportState },
 }

@@ -43,6 +43,16 @@ pub struct InspectionReport {
     repository_registered_at: Option<Timestamp>,
     knowledge_refs: Vec<Uuid>,
     log_refs: Vec<LogEntryId>,
+    /// REPORT_REPOSITORY_DESIGN_SPEC.md §7.3's Governed Fields, for the
+    /// `Archived` state specifically (Phase 2 item 3). `None` for a
+    /// Report that has never been archived; set by `with_archived`,
+    /// never cleared by `with_restored` — a past archive event is kept
+    /// as history, not erased on restore (the spec does not say either
+    /// way; kept rather than discarded, consistent with this type never
+    /// deleting evidence).
+    archived_at: Option<Timestamp>,
+    archived_by: Option<String>,
+    archive_reason: Option<String>,
 }
 
 impl InspectionReport {
@@ -87,6 +97,9 @@ impl InspectionReport {
             repository_registered_at,
             knowledge_refs,
             log_refs,
+            archived_at: None,
+            archived_by: None,
+            archive_reason: None,
         }
     }
 
@@ -154,6 +167,18 @@ impl InspectionReport {
         &self.log_refs
     }
 
+    pub fn archived_at(&self) -> Option<Timestamp> {
+        self.archived_at
+    }
+
+    pub fn archived_by(&self) -> Option<&str> {
+        self.archived_by.as_deref()
+    }
+
+    pub fn archive_reason(&self) -> Option<&str> {
+        self.archive_reason.as_deref()
+    }
+
     /// Not a mutation of `self` — produces an independent value carrying a
     /// new `report_state`/`repository_registered_at`, for the repository's
     /// internal collection to associate with `report_id` in place of the
@@ -164,5 +189,29 @@ impl InspectionReport {
             repository_registered_at,
             ..self.clone()
         }
+    }
+
+    /// REPORT_REPOSITORY_DESIGN_SPEC.md §7.4 (`available -> archived`)/
+    /// §7.10 (Archive/Restore Governance, Phase 2 item 3). Never touches
+    /// `content_ref`/`content_hash`/any other evidence field — only the
+    /// governed archive metadata. Callers (the repository's governance
+    /// method) are responsible for only calling this from `Available`.
+    pub fn with_archived(&self, archived_at: Timestamp, archived_by: String, archive_reason: Option<String>) -> Self {
+        Self {
+            report_state: ReportState::Archived,
+            archived_at: Some(archived_at),
+            archived_by: Some(archived_by),
+            archive_reason,
+            ..self.clone()
+        }
+    }
+
+    /// §7.4 (`archived -> available`): restore. The caller (the
+    /// repository's governance method) is responsible for the two
+    /// preconditions the spec attaches to this transition — content must
+    /// be loadable, and product policy must allow it — neither of which
+    /// this type itself can check.
+    pub fn with_restored(&self) -> Self {
+        Self { report_state: ReportState::Available, ..self.clone() }
     }
 }

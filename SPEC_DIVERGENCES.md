@@ -808,6 +808,36 @@ a reader would not learn from the code that this is unimplemented.
 Consistent with RR-6 below (the whole Report Repository UI Shell/Chapters
 3-4 are also unbuilt) — this is the backend half of that same absence.
 
+**RESOLVED (Phase 2 item 3) — the state, transitions, governed metadata,
+open-gating, and search/visibility effects, NOT the full §7.6-§7.9
+governance audit trail.** Added `ReportState::Archived`,
+`archived_at`/`archived_by`/`archive_reason` governed fields (§7.3) on
+all six Report types, `ReportRepository::archive_report`/`restore_report`
+(`available -> archived`, `archived -> available`, §7.4/§7.10),
+`commands::archive_report`/`restore_report`/`list_archived_reports`
+(§4.9)/`list_visible_reports` (§1.8 "hidden from default views"), and
+`open_report`'s `archived_open_policy` gate for opening an Archived
+Report read-only (§7.10/Amendment 13) — the exact same fixed-at-the-
+app-layer `ARCHIVED_OPEN_POLICY` concept already established for Tables,
+reused rather than re-invented.
+
+**Still explicitly NOT built, disclosed rather than implied done:**
+§7.6-§7.9's dedicated Report Repository Governance Audit event log (its
+own `audit_event_id`/`event_type`/atomic-with-state-change persistence
+contract, separate from the Project Operation Log and Table Event Log)
+— this item implemented the state and its direct effects, not a second
+audit-log subsystem, which is a materially larger, separate piece of
+work. `list_by_kind` itself was deliberately left untouched (still
+returns every report of a kind regardless of state) rather than folding
+the "hidden from default views" rule into it, since other real callers
+(Lineage's `attach_report_edges`) depend on seeing archived reports too.
+One restore failure path — `RestoreOutcome::ContentNotLoadable` — is
+real code with no reachable test: the in-memory repository never loses
+previously-stored content once registered, so there is no way, in this
+test double specifically, to put a Report into a state where it's
+`Archived` AND its content is unloadable. Stated here rather than
+claiming a test that wasn't actually written.
+
 ### RR-3 — `report_analysis_tests.rs:137`'s claim that comparison "remains `todo!()`... for every report kind" is factually false
 Corrected in this pass (not merely re-cited) since it is a demonstrably
 false statement about current behavior, not a stale citation label:
