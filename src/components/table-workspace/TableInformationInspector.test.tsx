@@ -50,6 +50,42 @@ describe("TableInformationInspector", () => {
     expect(screen.queryByRole("button", { name: /edit|delete|reorder/i })).not.toBeInTheDocument();
   });
 
+  /// TABLE_REPOSITORY_DESIGN_SPEC.md SS2.4/SS2.9/SS2.10
+  /// (SPEC_DIVERGENCES.md#T-2, conformed by the Phase 1 task):
+  /// source_project_id/source_dataset_id render under Creation Source,
+  /// source_type renders under Source Provenance — the opposite of
+  /// where they used to live. Uses a real export-shaped Table (a kind
+  /// no other test in this file exercises) so each value is
+  /// distinguishable from the default import-shaped fixture.
+  it("renders source_project_id/source_dataset_id under Creation Source and source_type under Source Provenance", async () => {
+    const table = makeTable({
+      creation_source: { creation_source_type: "ProjectDatasetExport", source_project_id: "77777777-7777-4777-8777-777777777777", source_dataset_id: "66666666-6666-4666-8666-666666666666" },
+      source_provenance: { source_label: "orders", source_type: "ProjectDataset" },
+    });
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "open_table_information") return Promise.resolve(table);
+      if (command === "open_table_dictionary") return Promise.resolve("NoDictionaryReferenced");
+      throw new Error(`unexpected command ${command}`);
+    });
+
+    render(<TableInformationInspector tableId={table.id} />);
+    await screen.findByText("Open Table Information");
+
+    // Query each <dt>/<dd> pair directly, not whole-section text (the
+    // real values here — "ProjectDatasetExport" vs "ProjectDataset",
+    // "source_type" vs "creation_source_type" — overlap as substrings,
+    // so section-wide text matching is unreliable; this is the real
+    // proof the component reads each field from the right struct).
+    const ddAfter = (dtText: string) => screen.getByText(dtText).nextElementSibling;
+
+    expect(ddAfter("source_project_id")).toHaveTextContent("77777777-7777-4777-8777-777777777777");
+    expect(ddAfter("source_dataset_id")).toHaveTextContent("66666666-6666-4666-8666-666666666666");
+    expect(ddAfter("source_type")).toHaveTextContent("ProjectDataset");
+    // Exact match rules out "ProjectDatasetExport" (creation_source_type's
+    // own value) being mistaken for this field.
+    expect(ddAfter("source_type")?.textContent).toBe("ProjectDataset");
+  });
+
   it("reflects a referenced-but-not-yet-available dictionary without touching table_state", async () => {
     const table = makeTable({ descriptive_metadata: { table_name: "orders", data_dictionary_id: "66666666-6666-4666-8666-666666666666" } });
     invokeMock.mockImplementation((command: string) => {

@@ -37,7 +37,7 @@ export function TableSummary({ tableId }: Props) {
         <dt>State</dt>
         <dd>{table.admin_state.table_state}</dd>
         <dt>Source type</dt>
-        <dd>{table.creation_source.source_type}</dd>
+        <dd>{table.source_provenance.source_type}</dd>
         <dt>Source label</dt>
         <dd>{table.source_provenance.source_label}</dd>
         <dt>Row count</dt>

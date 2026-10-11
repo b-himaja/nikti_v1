@@ -48,8 +48,8 @@ mod tests {
         TableRegistrationRequest {
             idempotency_key: idempotency_key.to_string(),
             table_id: Uuid::new_v4(),
-            creation_source: CreationSource { creation_source_type: CreationSourceType::Import, source_type: SourceType::Csv },
-            source_provenance: SourceProvenance { source_label: "orders.csv".to_string(), source_project_id: None, source_dataset_id: None },
+            creation_source: CreationSource { creation_source_type: CreationSourceType::Import, source_project_id: None, source_dataset_id: None },
+            source_provenance: SourceProvenance { source_label: "orders.csv".to_string(), source_type: SourceType::Csv },
             table_data_ref: TableDataRef { content_ref: format!("table-content/{data_fingerprint}.parquet"), data_fingerprint: data_fingerprint.to_string(), row_count: 3 },
             schema_ref: SchemaRef { schema: sample_schema(), schema_fingerprint: schema_fingerprint.to_string() },
             version_info: VersionInfo { version_family_id: Uuid::new_v4() },

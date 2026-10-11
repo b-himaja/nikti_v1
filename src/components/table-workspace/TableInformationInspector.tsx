@@ -69,8 +69,10 @@ export function TableInformationInspector({ tableId }: Props) {
         <dl>
           <dt>creation_source_type</dt>
           <dd>{table.creation_source.creation_source_type}</dd>
-          <dt>source_type</dt>
-          <dd>{table.creation_source.source_type}</dd>
+          <dt>source_project_id</dt>
+          <dd>{table.creation_source.source_project_id ?? "—"}</dd>
+          <dt>source_dataset_id</dt>
+          <dd>{table.creation_source.source_dataset_id ?? "—"}</dd>
         </dl>
       </section>
 
@@ -79,10 +81,8 @@ export function TableInformationInspector({ tableId }: Props) {
         <dl>
           <dt>source_label</dt>
           <dd>{table.source_provenance.source_label}</dd>
-          <dt>source_project_id</dt>
-          <dd>{table.source_provenance.source_project_id ?? "—"}</dd>
-          <dt>source_dataset_id</dt>
-          <dd>{table.source_provenance.source_dataset_id ?? "—"}</dd>
+          <dt>source_type</dt>
+          <dd>{table.source_provenance.source_type}</dd>
         </dl>
       </section>
 

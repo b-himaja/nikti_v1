@@ -1,9 +1,12 @@
 //! Table Object Model v1.0. Per `docs/specs/TABLE_REPOSITORY_DESIGN_SPEC.md`
 //! Chapter 2 — this type was originally built against an informal
-//! chat-derived summary before that document existed in this repo; see
-//! `SPEC_DIVERGENCES.md`'s Table Repository section (T-2/T-3 in
-//! particular — the `CreationSource`/`SourceProvenance` field nesting and
-//! several required top-level fields diverge from the real spec).
+//! chat-derived summary before that document existed in this repo.
+//! `CreationSource`/`SourceProvenance`'s field nesting was conformed to
+//! the real spec by the Phase 1 conform-to-spec task
+//! (SPEC_DIVERGENCES.md#T-2, resolved). Several required top-level
+//! fields on `Table` itself (`table_object_schema_version`,
+//! `registered_at`, `registered_by`) remain open —
+//! SPEC_DIVERGENCES.md#T-3, not touched by that task.
 //! The canonical stored Table Object is nested (`creation_source`,
 //! `source_provenance`, `table_data_ref`, `schema_ref`, `version_info`,
 //! `descriptive_metadata`, `admin_state`). Flattened/indexed fields for
@@ -48,34 +51,47 @@ pub enum SourceType {
     Other,
 }
 
-/// SPEC DIVERGENCE (SPEC_DIVERGENCES.md#T-2): per
-/// TABLE_REPOSITORY_DESIGN_SPEC.md §2.4/§2.9 (lines 337-351), `source_type`
-/// belongs under `source_provenance`, not `creation_source` — the field
-/// is on the wrong struct relative to the real spec (the value pairing
-/// itself, e.g. `creation_source_type=import` ↔ `source_type=csv`, is
-/// correct; only the nesting is swapped). Also missing entirely:
-/// `import_record_id`/`export_record_id` (spec puts these here). Not
-/// fixed inline — real call sites across Rust and the TS mirror all
-/// depend on the current (divergent) shape; see the tracked gap.
+/// SPEC DIVERGENCE CONFORMED (was SPEC_DIVERGENCES.md#T-2; per the
+/// owner's "the frozen specs win" ruling, Phase 1 of the conform-to-spec
+/// task fixed this): per TABLE_REPOSITORY_DESIGN_SPEC.md §2.4/§2.9
+/// (lines 337-351), `source_project_id`/`source_dataset_id` belong here
+/// — `CreationSource` is about *how* and *from what* a Table came to
+/// exist, including which Project/Dataset it was exported from, not
+/// just whether it was an import or an export. Checked directly before
+/// moving anything: no persisted Table record exists anywhere this
+/// change could break — confirmed zero `sqlx::` usage and zero
+/// `serde_json::to_string`/`to_vec`/`to_writer` calls anywhere in
+/// `repositories/`; `InMemoryTableRepository` is the only
+/// implementation, and it holds Tables only in a single process's RAM
+/// for the lifetime of that process. No migration was needed because
+/// there was nothing to migrate.
+///
+/// Still missing, not added here (the task that conformed the field
+/// nesting did not also invent new data this codebase has no source
+/// for): `import_record_id`/`export_record_id` (spec puts these here
+/// too).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CreationSource {
     pub creation_source_type: CreationSourceType,
-    pub source_type: SourceType,
+    pub source_project_id: Option<ProjectId>,
+    pub source_dataset_id: Option<DatasetId>,
 }
 
 /// Where the content came from — a file path/URI for imports, or the
 /// originating Project/Dataset for a `project_dataset_export`.
 ///
-/// SPEC DIVERGENCE (SPEC_DIVERGENCES.md#T-2): per spec §2.4/§2.10,
-/// `source_project_id`/`source_dataset_id` belong under `creation_source`,
-/// not here — same field-nesting swap as `CreationSource` above. Also
-/// missing entirely: `source_system`/`source_fingerprint`/
-/// `source_modified_at` (spec puts these here).
+/// SPEC DIVERGENCE CONFORMED (was SPEC_DIVERGENCES.md#T-2): per spec
+/// §2.4/§2.10, `source_type` belongs here, not on `CreationSource` — the
+/// value *pairing* this codebase always got right
+/// (`creation_source_type=import` ↔ `source_type=csv`,
+/// `creation_source_type=project_dataset_export` ↔
+/// `source_type=project_dataset`) is unchanged; only which struct each
+/// field lives on moved. Still missing, not added here: `source_system`/
+/// `source_fingerprint`/`source_modified_at` (spec puts these here too).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SourceProvenance {
     pub source_label: String,
-    pub source_project_id: Option<ProjectId>,
-    pub source_dataset_id: Option<DatasetId>,
+    pub source_type: SourceType,
 }
 
 /// Amendment 10: idempotency is checked on the (`data_fingerprint`,

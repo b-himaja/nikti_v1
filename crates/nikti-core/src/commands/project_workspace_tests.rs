@@ -164,7 +164,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(exported.creation_source().creation_source_type, crate::types::CreationSourceType::ProjectDatasetExport, "never Import — this is Amendment 4's distinction");
-        assert_eq!(exported.creation_source().source_type, crate::types::SourceType::ProjectDataset);
+        assert_eq!(exported.source_provenance().source_type, crate::types::SourceType::ProjectDataset);
         assert_eq!(exported.table_data_ref().data_fingerprint, dataset.content_fingerprint(), "genuinely content-addressed against the same content, not a shortcut");
         assert_eq!(exported.table_state(), crate::types::TableState::Available);
 

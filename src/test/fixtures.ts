@@ -29,8 +29,8 @@ import type {
 export function makeTable(overrides: Partial<Table> = {}): Table {
   return {
     id: "11111111-1111-4111-8111-111111111111",
-    creation_source: { creation_source_type: "Import", source_type: "Csv" },
-    source_provenance: { source_label: "orders.csv", source_project_id: null, source_dataset_id: null },
+    creation_source: { creation_source_type: "Import", source_project_id: null, source_dataset_id: null },
+    source_provenance: { source_label: "orders.csv", source_type: "Csv" },
     table_data_ref: { content_ref: "table-content/fp-data.parquet", data_fingerprint: "fp-data", row_count: 3 },
     schema_ref: { schema: { columns: [{ name: "id", data_type: "Int64" }] }, schema_fingerprint: "fp-schema" },
     version_info: { version_family_id: "22222222-2222-4222-8222-222222222222" },

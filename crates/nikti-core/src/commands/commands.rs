@@ -63,8 +63,8 @@ async fn run_import_pipeline(
         report_repo,
         content_store,
         outcome.frame,
-        CreationSource { creation_source_type: CreationSourceType::Import, source_type: SourceType::Csv },
-        SourceProvenance { source_label: source.uri.clone(), source_project_id: None, source_dataset_id: None },
+        CreationSource { creation_source_type: CreationSourceType::Import, source_project_id: None, source_dataset_id: None },
+        SourceProvenance { source_label: source.uri.clone(), source_type: SourceType::Csv },
         table_name_from_uri(&source.uri),
         idempotency_key,
         table_id,
@@ -756,7 +756,7 @@ async fn build_lineage_content(
 
                 // Backward from an exported Table.
                 if table.creation_source().creation_source_type == CreationSourceType::ProjectDatasetExport {
-                    match table.source_provenance().source_dataset_id {
+                    match table.creation_source().source_dataset_id {
                         Some(source_dataset_id) => {
                             edges.push(LineageEdge::ExportAsTable { dataset_id: source_dataset_id, table_id });
                             upstream_count += 1;

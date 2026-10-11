@@ -202,15 +202,19 @@ export interface TableSchema {
   columns: ColumnDef[];
 }
 
+// Field nesting conformed to TABLE_REPOSITORY_DESIGN_SPEC.md SS2.4/SS2.9/SS2.10
+// by the Phase 1 conform-to-spec task (SPEC_DIVERGENCES.md#T-2,
+// resolved) — source_project_id/source_dataset_id moved here from
+// SourceProvenance; source_type moved to SourceProvenance below.
 export interface CreationSource {
   creation_source_type: CreationSourceType;
-  source_type: TableSourceType;
+  source_project_id: string | null;
+  source_dataset_id: string | null;
 }
 
 export interface SourceProvenance {
   source_label: string;
-  source_project_id: string | null;
-  source_dataset_id: string | null;
+  source_type: TableSourceType;
 }
 
 export interface TableDataRef {

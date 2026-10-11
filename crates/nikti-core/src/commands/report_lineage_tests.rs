@@ -222,7 +222,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(exported.source_provenance().source_dataset_id, Some(dataset.id()), "the field this task's Part B asked to check first — real and populated, not a continuing gap");
+        assert_eq!(exported.creation_source().source_dataset_id, Some(dataset.id()), "the field this task's Part B asked to check first — real and populated, not a continuing gap");
 
         // The lineage graph reflects it as a real edge, not a fabricated
         // one on top of an empty field.
