@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
-use super::common::{DatasetId, LogEntryId, ProjectId, RecipeId, Timestamp};
+use super::common::{DatasetId, LogEntryId, ProjectId, RecipeId, ReportId, Timestamp};
 use super::transformation_operation::TransformationOperation;
 
 /// INV-004/005 Category B: once appended, an entry is itself zero-mutation.
@@ -36,6 +37,21 @@ pub struct ProjectOperationLogEntry {
     transformation_operation: Option<TransformationOperation>,
     recipe_id: Option<RecipeId>,
     recipe_version: Option<u32>,
+    // Phase 1 conform-to-spec task (SPEC_DIVERGENCES.md#V-6):
+    // VALIDATION_DESIGN_SPEC.md §4.20/§5.14/§9.9 require a validation
+    // run's log entry to carry its ruleset/version/execution/report
+    // identifiers and who ran it — `Some` only for `new_validation_run`
+    // entries, `None` everywhere else, same precedent as
+    // `recipe_id`/`recipe_version` above. Deliberately identifiers and
+    // a status string only, never raw result data (rule results, failed
+    // row content) — the log entry is evidence that a run happened and
+    // where to find its Report, not a second copy of the Report itself.
+    ruleset_id: Option<Uuid>,
+    ruleset_version_id: Option<Uuid>,
+    execution_id: Option<Uuid>,
+    report_id: Option<ReportId>,
+    result_status: Option<String>,
+    actor: Option<String>,
 }
 
 impl ProjectOperationLogEntry {
@@ -59,6 +75,12 @@ impl ProjectOperationLogEntry {
             transformation_operation: None,
             recipe_id: None,
             recipe_version: None,
+            ruleset_id: None,
+            ruleset_version_id: None,
+            execution_id: None,
+            report_id: None,
+            result_status: None,
+            actor: None,
         }
     }
 
@@ -85,6 +107,12 @@ impl ProjectOperationLogEntry {
             transformation_operation: Some(transformation_operation),
             recipe_id: None,
             recipe_version: None,
+            ruleset_id: None,
+            ruleset_version_id: None,
+            execution_id: None,
+            report_id: None,
+            result_status: None,
+            actor: None,
         }
     }
 
@@ -112,7 +140,75 @@ impl ProjectOperationLogEntry {
             transformation_operation: Some(transformation_operation),
             recipe_id: Some(recipe_id),
             recipe_version: Some(recipe_version),
+            ruleset_id: None,
+            ruleset_version_id: None,
+            execution_id: None,
+            report_id: None,
+            result_status: None,
+            actor: None,
         }
+    }
+
+    /// `run_validation_on_dataset`'s own entry — per
+    /// VALIDATION_DESIGN_SPEC.md §4.20/§5.14/§9.9
+    /// (SPEC_DIVERGENCES.md#V-6), the first entry on this log that
+    /// actually records which Ruleset/version/execution produced it,
+    /// which Report to open for the detail, and who ran it — not just a
+    /// human-readable "run_validation" label.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_validation_run(
+        id: LogEntryId,
+        project_id: ProjectId,
+        dataset_id: DatasetId,
+        recorded_at: Timestamp,
+        operation: String,
+        ruleset_id: Uuid,
+        ruleset_version_id: Uuid,
+        execution_id: Uuid,
+        report_id: Option<ReportId>,
+        result_status: String,
+        actor: String,
+    ) -> Self {
+        Self {
+            id,
+            project_id,
+            dataset_id,
+            recorded_at,
+            operation,
+            transformation_operation: None,
+            recipe_id: None,
+            recipe_version: None,
+            ruleset_id: Some(ruleset_id),
+            ruleset_version_id: Some(ruleset_version_id),
+            execution_id: Some(execution_id),
+            report_id,
+            result_status: Some(result_status),
+            actor: Some(actor),
+        }
+    }
+
+    pub fn ruleset_id(&self) -> Option<Uuid> {
+        self.ruleset_id
+    }
+
+    pub fn ruleset_version_id(&self) -> Option<Uuid> {
+        self.ruleset_version_id
+    }
+
+    pub fn execution_id(&self) -> Option<Uuid> {
+        self.execution_id
+    }
+
+    pub fn report_id(&self) -> Option<ReportId> {
+        self.report_id
+    }
+
+    pub fn result_status(&self) -> Option<&str> {
+        self.result_status.as_deref()
+    }
+
+    pub fn actor(&self) -> Option<&str> {
+        self.actor.as_deref()
     }
 
     pub fn transformation_operation(&self) -> Option<&TransformationOperation> {

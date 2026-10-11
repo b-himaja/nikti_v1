@@ -26,7 +26,7 @@ use crate::engines::validation::{validate_standard, ValidationTarget};
 use crate::engines::{NativeTransformationEngine, TransformationEngine};
 use crate::repositories::table_import::{data_fingerprint, DetailTableStore, ParquetContentStore};
 use crate::repositories::{DatasetRepository, KnowledgeRepository, PendingPlanRepository, ProjectRepository, ReportRepository};
-use crate::types::common::{AnalysisRulesetId, DatasetId, ProjectId, Timestamp, ValidationRulesetId};
+use crate::types::common::{AnalysisRulesetId, DatasetId, ProjectId, ReportId, Timestamp, ValidationRulesetId};
 use crate::types::report_registration::SourceContext;
 use crate::types::{
     CreationSource, CreationSourceType, Dataset, DefinitionStatus, PendingTransformationPlan, Project, ProjectOperationLogEntry, Recipe,
@@ -669,15 +669,36 @@ pub async fn run_validation_on_dataset(
         detail_store.write(&reference, &mut rows).map_err(|e| CommandError::Repository(crate::repositories::RepositoryError::Backend(e.to_string())))?;
     }
 
+    let overall_status = results.summary.overall_status;
     let report_engine = NativeReportEngine;
     let generated = report_engine.generate_validation_report(results, metadata, version, SourceContext::for_project_dataset(project_id, dataset_id), created_by.clone(), created_at);
     let outcome = register_generated_validation_report(report_repo, &generated).await?;
 
+    let mut report_id_for_log: Option<ReportId> = None;
     if let RegistrationOutcome::Registered { report_id } | RegistrationOutcome::RegisteredButUnavailable { report_id, .. } = outcome {
+        report_id_for_log = Some(report_id);
         dataset.add_report_ref(report_id);
         dataset_repo.save(dataset).await?;
     }
-    project.operation_log_mut().append(ProjectOperationLogEntry::new(Uuid::new_v4(), project_id, dataset_id, created_at, "run_validation".to_string()));
+    // SPEC DIVERGENCE CONFORMED (was SPEC_DIVERGENCES.md#V-6; per the
+    // owner's "the frozen specs win" ruling, Phase 1 of the
+    // conform-to-spec task fixed this): per
+    // VALIDATION_DESIGN_SPEC.md §4.20/§5.14/§9.9, carries the real
+    // ruleset/version/execution/report identifiers and actor, not just
+    // a bare "run_validation" label.
+    project.operation_log_mut().append(ProjectOperationLogEntry::new_validation_run(
+        Uuid::new_v4(),
+        project_id,
+        dataset_id,
+        created_at,
+        "run_validation".to_string(),
+        ruleset_id,
+        ruleset_version_id,
+        generated.report.execution_id(),
+        report_id_for_log,
+        format!("{overall_status:?}"),
+        created_by,
+    ));
     project_repo.save(project).await?;
 
     Ok(outcome)
