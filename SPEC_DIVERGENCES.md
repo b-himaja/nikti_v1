@@ -129,6 +129,7 @@ any actual decision, rather than silently assumed not to apply.
 | A-4 | Analysis | code-wrong | open — newly disclosed | — |
 | A-5 | Analysis | code-wrong | open — newly disclosed | — |
 | A-6 | Analysis | uncitable against this spec; correct against CLAUDE.md | not an open gap | — |
+| A-7 | Analysis | code-wrong (the 6-field parity half); code-wrong, newly disclosed, still open (the broader §9.7 field set, for both engines) | **PARTIALLY RESOLVED** — parity with Validation's 6 fields fixed; §9.7's larger field set (engine_version, started_at/completed_at, output_detail_level, sample_policy, failure_reason) remains open for both Analysis and Validation | `085f8e2` (Phase 2 item 2) |
 | T-1 | Table Repository | code-wrong (citation provenance) | **RESOLVED** — header corrected | `f4d6cb8` |
 | T-2 | Table Repository | code-wrong | **RESOLVED** — field nesting conformed | `cb94e43` (Part B item 5; `f4d6cb8` fixed only the citation, not the structural swap) |
 | T-3 | Table Repository | code-wrong | open | — |
