@@ -36,9 +36,13 @@
 //! that, a few lines below), and the engine's existing
 //! missing-target-column check already catches an unresolved runtime
 //! mapping at execution time for the same structural reason. (2)
-//! `BindingMode::ReferenceBinding`'s real unresolved signal — an empty
-//! `reference_values` list on `ExistsInReference`/`NotExistsInReference`
-//! — is NOT visible to this definition-diagnostics layer at all (it's a
+//! `BindingMode::ReferenceBinding`'s real unresolved signal — an
+//! explicit `resolved: bool` marker on `ExistsInReference`/
+//! `NotExistsInReference` (Phase 2 item 4, SPEC_DIVERGENCES.md's
+//! Validation section — replacing Phase 1 item 3's original, too-coarse
+//! `reference_values.is_empty()` signal, which wrongly treated a
+//! reference that resolved correctly to an empty list as unresolved) —
+//! is NOT visible to this definition-diagnostics layer at all (it's a
 //! `ValidationFunctionParams` field, not something `Diagnosable`
 //! inspects), so it could only be fixed where the real data is: the
 //! engine's rule-execution loop, immediately before

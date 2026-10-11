@@ -76,8 +76,25 @@ pub enum ValidationFunctionParams {
     // directly as a resolved value list, matching the "Resolve
     // References" pipeline stage's *output* shape, not its resolution
     // mechanism (which is later, repository-backed work).
-    ExistsInReference { reference_values: Vec<ScalarValue> },
-    NotExistsInReference { reference_values: Vec<ScalarValue> },
+    //
+    // `resolved` (Phase 2 item 4, SPEC_DIVERGENCES.md's Validation
+    // section): Phase 1 item 3 keyed the runtime "unresolved reference"
+    // check directly off `reference_values.is_empty()` — but a reference
+    // that resolved correctly to an empty list (e.g. a "must not exist in
+    // the banned list" rule authored while the banned list is genuinely
+    // empty) is a legitimate, resolved state, not a sign nothing was ever
+    // bound. Resolution state is NOT tracked separately from content
+    // anywhere else in this type (checked directly — no other field or
+    // wrapper type carries it), so this explicit marker is added at the
+    // one real point a reference's values are set: here, at construction
+    // — the same point the module-level comment above already calls "the
+    // point references are bound" in this codebase's simplified model.
+    // `true` means "this value list is the real, resolved reference set
+    // (even if empty)"; `false` means "no reference data was ever bound
+    // at all." The runtime check in `engines::validation::mod` now keys
+    // on this field, never on emptiness.
+    ExistsInReference { reference_values: Vec<ScalarValue>, resolved: bool },
+    NotExistsInReference { reference_values: Vec<ScalarValue>, resolved: bool },
 
     // --- Date/Time Format (1) ---
     DateFormatMatch { format: String },

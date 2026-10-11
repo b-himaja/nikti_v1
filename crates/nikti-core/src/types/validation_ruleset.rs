@@ -377,7 +377,18 @@ fn validation_function_parameter_diagnostics(function: &ValidationFunctionParams
                 Vec::new()
             }
         }
-        ExistsInReference { reference_values } | NotExistsInReference { reference_values } => {
+        // Phase 2 item 4: deliberately left keyed on emptiness, not on
+        // the new `resolved` field — this is a definition-time structural
+        // check ("is a value list present to validate against at all"),
+        // a different question from the runtime "was this resolved"
+        // check Phase 2 item 4 added in `engines::validation::mod`. A
+        // resolved-but-genuinely-empty reference is a real runtime case
+        // this check does not need to special-case: an author saving a
+        // Ruleset with an empty reference list, `resolved` or not, has
+        // nothing for `is_in(...)` to check against. Not touched further
+        // here — flagged in SPEC_DIVERGENCES.md as an adjacent, unresolved
+        // tension rather than silently reconciled.
+        ExistsInReference { reference_values, .. } | NotExistsInReference { reference_values, .. } => {
             if reference_values.is_empty() {
                 err("reference_values must not be empty".to_string())
             } else {

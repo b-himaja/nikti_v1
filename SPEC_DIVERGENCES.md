@@ -1008,6 +1008,35 @@ unless explicitly marked runtime-bound" are unenforced at the Draft→Active
 gate — a real, functionally significant gap, not merely a citation
 problem.
 
+**Phase 2 item 4 update — the runtime half conformed; a new adjacent
+tension found, not resolved.** `ExistsInReference`/`NotExistsInReference`
+now carry an explicit `resolved: bool` (set at construction, the one
+real "binding" point this codebase has), and the Phase 1 item 3 runtime
+check in `engines/validation/mod.rs` keys on it instead of on
+`reference_values.is_empty()` — a resolved-but-genuinely-empty reference
+now executes normally (spec-correct: `ExistsInReference` fails every
+row, `NotExistsInReference` passes every row) instead of being wrongly
+marked `NotExecutable`. Proven via temporary-revert:
+`resolved_but_empty_reference_executes_normally_for_both_directions`
+failed with `NotExecutable` when the check was reverted to the old
+emptiness-keyed logic; passes with the fix.
+
+Found but NOT resolved, flagged rather than silently fixed in either
+direction: `validation_ruleset.rs`'s `validation_function_parameter_diagnostics`
+(the DEFINITION-time diagnostic, separate from the runtime check above)
+still unconditionally flags `reference_values.is_empty()` as an
+`InvalidParameter` Error — which blocks Save New Version (line 299) —
+with no `resolved`-aware exception. This means a Ruleset author could
+never actually author the legitimate "resolved to empty" case this
+item's runtime fix now handles correctly: Draft validation would reject
+it before it ever reached a Dataset/Table run. Not fixed here, since
+(a) it's a different check (`validation_ruleset.rs`, not `engines/validation/mod.rs`)
+than Phase 1 item 3/Phase 2 item 4 named, and (b) the real spec shape
+for these two functions (`reference_binding_id`/`reference_column`, per
+§3.2 line 368) doesn't have a raw value list to check emptiness against
+at all — this is downstream of V-3's already-disclosed narrower-
+parameter-shape gap, not a new one.
+
 ### V-6 — `run_validation_on_dataset`'s Project Operation Log entry is far thinner than the spec requires (real functional gap)
 `project_workspace.rs:512-517`'s comment claims the function "appends the
 Project Operation Log's own 'run_validation' entry" — technically true

@@ -374,20 +374,21 @@ pub fn validate_standard(
         // task's own completion report for why `BindingMode::RuntimeColumnMapping`
         // itself needed no separate check beyond the one above):
         // §8.5's "required references unresolved" case.
-        // `ExistsInReference`/`NotExistsInReference` are this codebase's
-        // only real reference-binding mechanism (per
-        // `validation_function_params.rs`'s own doc comment: no
-        // repository-backed reference-object loading exists, so the
-        // reference set is supplied directly as a resolved value list) —
-        // an EMPTY `reference_values` list means no reference data was
-        // ever actually bound, which the real diff matters for:
-        // `ExistsInReference` against an empty reference would fail
-        // every single row (a flood of false failures), and
-        // `NotExistsInReference` would pass every row trivially (hiding
-        // real problems) — neither is an honest "the rule ran," so this
-        // is marked `NotExecutable` before either can happen.
+        //
+        // Phase 2 item 4: Phase 1 item 3 originally keyed this off
+        // `reference_values.is_empty()` directly — but that conflated
+        // "never bound" with "resolved to a genuinely empty set," which
+        // is a legitimate outcome (e.g. a "must not exist in the banned
+        // list" rule authored while the banned list is empty).
+        // Resolution state is tracked nowhere else (checked directly —
+        // `ValidationFunctionParams` was the only place it could live,
+        // since this codebase has no repository-backed reference-object
+        // loading at all), so `ExistsInReference`/`NotExistsInReference`
+        // now carry an explicit `resolved` marker, set at the one real
+        // point a reference's values are bound (construction) — this
+        // check keys on THAT, never on emptiness.
         let reference_unresolved = match rule.function() {
-            ValidationFunctionParams::ExistsInReference { reference_values } | ValidationFunctionParams::NotExistsInReference { reference_values } => reference_values.is_empty(),
+            ValidationFunctionParams::ExistsInReference { resolved, .. } | ValidationFunctionParams::NotExistsInReference { resolved, .. } => !resolved,
             _ => false,
         };
         if reference_unresolved {

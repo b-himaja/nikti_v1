@@ -319,11 +319,11 @@ pub fn execute_function(
         }
 
         // --- Referential ---
-        ExistsInReference { reference_values } => {
+        ExistsInReference { reference_values, .. } => {
             let s = values_series("reference", reference_values);
             simple(col(&single).is_null(), col(&single).is_in(lit(s)))
         }
-        NotExistsInReference { reference_values } => {
+        NotExistsInReference { reference_values, .. } => {
             let s = values_series("reference", reference_values);
             simple(col(&single).is_null(), col(&single).is_in(lit(s)).not())
         }

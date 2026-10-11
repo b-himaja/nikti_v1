@@ -258,7 +258,7 @@ fn exists_in_reference_happy_path() {
     let df = df!["x" => ["A", "B", "Z"]].unwrap();
     let r = run_single(
         df,
-        F::ExistsInReference { reference_values: vec![ScalarValue::Str("A".to_string()), ScalarValue::Str("B".to_string())] },
+        F::ExistsInReference { reference_values: vec![ScalarValue::Str("A".to_string()), ScalarValue::Str("B".to_string())], resolved: true },
         &["x"],
         FIM,
     );
@@ -270,7 +270,7 @@ fn not_exists_in_reference_happy_path() {
     let df = df!["x" => ["A", "B", "Z"]].unwrap();
     let r = run_single(
         df,
-        F::NotExistsInReference { reference_values: vec![ScalarValue::Str("A".to_string())] },
+        F::NotExistsInReference { reference_values: vec![ScalarValue::Str("A".to_string())], resolved: true },
         &["x"],
         FIM,
     );
@@ -278,15 +278,21 @@ fn not_exists_in_reference_happy_path() {
 }
 
 /// VALIDATION_DESIGN_SPEC.md §8.5 (SPEC_DIVERGENCES.md#V-5, conformed
-/// here): "required references unresolved" must mark the rule
-/// `not_executable`, never execute it. An empty `reference_values` list
-/// means no reference data was ever bound — executing anyway would
-/// fail every single row (a flood of false failures), not an honest
-/// "the rule ran."
+/// in Phase 1): "required references unresolved" must mark the rule
+/// `not_executable`, never execute it. `resolved: false` — never bound
+/// at all — executing anyway would fail every single row (a flood of
+/// false failures), not an honest "the rule ran."
+///
+/// Phase 2 item 4: this check now keys on the explicit `resolved`
+/// marker, not on `reference_values` being empty — see
+/// `resolved_but_empty_reference_executes_normally_for_both_directions`
+/// below for the case this distinction exists to fix: a reference that
+/// resolved correctly to an empty list is not the same as one that was
+/// never bound, even though both happen to have an empty value list.
 #[test]
-fn exists_in_reference_with_an_empty_reference_list_is_not_executable_never_a_flood_of_false_failures() {
+fn exists_in_reference_that_was_never_bound_is_not_executable_never_a_flood_of_false_failures() {
     let df = df!["x" => ["A", "B", "Z"]].unwrap();
-    let r = run_single(df, F::ExistsInReference { reference_values: vec![] }, &["x"], FIM);
+    let r = run_single(df, F::ExistsInReference { reference_values: vec![], resolved: false }, &["x"], FIM);
     assert_eq!(r.outcome, RuleOutcome::NotExecutable, "got {r:?}");
     assert_eq!(r.evaluated_count, 0, "never actually ran against the data");
     assert_eq!(r.message, "required reference unresolved: no reference values provided");
@@ -296,11 +302,34 @@ fn exists_in_reference_with_an_empty_reference_list_is_not_executable_never_a_fl
 /// otherwise silently pass every row (hiding real problems) — equally
 /// not an honest outcome, equally `not_executable`.
 #[test]
-fn not_exists_in_reference_with_an_empty_reference_list_is_not_executable_never_a_silent_pass() {
+fn not_exists_in_reference_that_was_never_bound_is_not_executable_never_a_silent_pass() {
     let df = df!["x" => ["A", "B", "Z"]].unwrap();
-    let r = run_single(df, F::NotExistsInReference { reference_values: vec![] }, &["x"], FIM);
+    let r = run_single(df, F::NotExistsInReference { reference_values: vec![], resolved: false }, &["x"], FIM);
     assert_eq!(r.outcome, RuleOutcome::NotExecutable, "got {r:?}");
     assert_eq!(r.evaluated_count, 0);
+}
+
+/// Phase 2 item 4's actual fix, proven: a reference that resolved
+/// correctly to an EMPTY list (`resolved: true`, e.g. a "must not exist
+/// in the banned list" rule authored while the banned list is genuinely
+/// empty) is legitimate and must execute normally, with the spec-correct
+/// result for each direction — `ExistsInReference` fails every row
+/// (nothing can exist in an empty reference), `NotExistsInReference`
+/// passes every row (nothing is in an empty reference, so nothing
+/// violates "not exists"). Neither is `NotExecutable`.
+#[test]
+fn resolved_but_empty_reference_executes_normally_for_both_directions() {
+    let df = df!["x" => ["A", "B", "Z"]].unwrap();
+
+    let exists = run_single(df.clone(), F::ExistsInReference { reference_values: vec![], resolved: true }, &["x"], FIM);
+    assert_ne!(exists.outcome, RuleOutcome::NotExecutable, "a resolved, empty reference must still execute: {exists:?}");
+    assert_eq!(exists.evaluated_count, 3, "it really ran against every row");
+    assert_eq!((exists.passed_count, exists.failed_count), (0, 3), "nothing can exist in a genuinely empty reference set");
+
+    let not_exists = run_single(df, F::NotExistsInReference { reference_values: vec![], resolved: true }, &["x"], FIM);
+    assert_ne!(not_exists.outcome, RuleOutcome::NotExecutable, "a resolved, empty reference must still execute: {not_exists:?}");
+    assert_eq!(not_exists.evaluated_count, 3);
+    assert_eq!((not_exists.passed_count, not_exists.failed_count), (3, 0), "nothing is in an empty reference, so nothing fails 'not exists'");
 }
 
 #[test]
