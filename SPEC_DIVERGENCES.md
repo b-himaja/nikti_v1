@@ -1070,3 +1070,107 @@ claims of its own beyond field-name mirroring already covered by V-6).
 Chapters 2, 4, 7 (Manager, Runtime Manager, Browser UI) have no
 implementing UI code to check against — a scope fact, not a divergence,
 since nothing claims otherwise.
+
+---
+
+## Cross-Cutting: Persistence / Durability (Phase 2 item 5 — investigated and recorded, not built)
+
+**(a) What's actually persisted, checked directly, object type by object
+type** (every repository's real storage structure read, not assumed):
+
+| Object type | Real storage | Durable (survives process restart)? |
+|---|---|---|
+| Table (metadata/object) | `table_repository.rs` testing module: `Mutex<Inner>` where `Inner.tables: HashMap<TableId, Table>` | **No** — RAM only |
+| Table Event Log | Same `Inner.event_logs: HashMap<TableId, TableEventLog>`, same struct | **No** |
+| `PurgedRef` | Same `Inner.purged: HashMap<TableId, PurgedRef>` | **No** |
+| Table/Dataset raw **content bytes** (not metadata) | `ParquetContentStore`/`DetailTableStore` (`table_import.rs`) — real `fs::File::create` + real Parquet writes to a real `root: PathBuf` directory | **Yes** — the one real exception |
+| Dataset (metadata/object) | `dataset_repository.rs`: `Mutex<HashMap<DatasetId, Dataset>>` | **No** |
+| Project (container) | `project_repository.rs`: `Mutex<HashMap<ProjectId, Project>>` | **No** |
+| Project Operation Log | Embedded *inside* `Project` (a field on the `Project` struct, not a separate repository) — durable only if `Project` is | **No** |
+| Report (all 6 kinds: Inspection/Validation/Analysis/Lineage/Comparison/Audit) | `report_repository.rs`: six separate `HashMap<ReportId, _>` fields inside one `Mutex<Inner>` | **No** |
+| Validation Ruleset | `knowledge_repository.rs`: `Mutex<HashMap<ValidationRulesetId, ValidationRuleset>>` | **No** |
+| Analysis Ruleset | Same file: `Mutex<HashMap<AnalysisRulesetId, AnalysisRuleset>>` | **No** |
+| Recipe | Same file: `Mutex<HashMap<RecipeId, Recipe>>` | **No** |
+| `PendingTransformationPlan` | `pending_plan_repository.rs`: `Mutex<HashMap<Uuid, PendingTransformationPlan>>` | **No** |
+
+Confirmed via the same repo-wide grep the Phase 1 task already ran, re-run
+directly rather than trusted from memory: zero `sqlx::`/`rusqlite`/`diesel::`
+usage anywhere in `crates/` (one `sqlx::` hit is a doc-comment mention in
+`types/table.rs:62`, not real code), and the only real
+`fs::File::create`/`serde_json::to_*` writes anywhere in `repositories/`
+are inside `table_import.rs`'s `ParquetContentStore`/`DetailTableStore` —
+content bytes, never the structured metadata objects above.
+
+**(b) Does CLAUDE.md or a spec state a persistence/durability
+requirement? Quoted, not paraphrased.**
+
+CLAUDE.md, Part 2, INV-024:
+> "v1 executes core processing, evidence generation, transformation, and
+> repository management locally. The Python sidecar, if used, is a local
+> child process, not a remote/cloud service. Cloud collaboration and
+> remote execution are outside v1."
+
+This states WHERE processing happens (not cloud), not explicitly that
+state must survive a restart — "local-first" here is about execution
+location, and the word "restart" never appears in CLAUDE.md at all
+(confirmed by grep). The stronger, more direct textual anchor is
+CLAUDE.md's "Frozen technology decisions" table:
+> "| Metadata storage | Embedded relational store (Rust-native),
+> insert-only/append-only at the schema level where possible |"
+
+An "embedded relational store" (the existing doc comments across
+`project_repository.rs`/`table_repository.rs`/`report_repository.rs`
+all independently name this as "real sqlx+SQLite-backed implementation")
+inherently implies on-disk durability — this is the actual frozen
+commitment the current `InMemory*` structs stand in for, not a restart
+guarantee stated in those exact words.
+
+Checked across all seven frozen specs directly (grep for "local-first"/
+"local first"): **zero hits anywhere.** The specs never use this phrase
+or make a restart-durability claim in their own text — INV-024 is a
+CLAUDE.md-only concept. What the specs DO say repeatedly is narrower:
+state-changing governance actions must persist their audit event and
+the state change "atomically where storage supports transactions"
+(e.g. REPORT_REPOSITORY_DESIGN_SPEC.md §7.8/Amendment 12, TABLE_REPOSITORY_DESIGN_SPEC.md
+§7-equivalent) — this is a consistency requirement BETWEEN two writes
+within one storage backend, not a claim that the backend itself must be
+disk-durable. Conflating these two would overstate what the specs
+actually require; stated precisely rather than collapsed into one claim.
+
+**(c) Is the in-memory repository labelled as a placeholder anywhere?**
+Checked each one directly: `project_repository.rs`, `table_repository.rs`,
+and `report_repository.rs` all explicitly disclose this in their own doc
+comments (e.g. table_repository.rs: "not the frozen embedded-relational-
+store tech decision, but real (non-`todo!()`) logic...";
+project_repository.rs: nearly identical wording).
+`knowledge_repository.rs` discloses it by cross-reference ("same status
+as `table_repository::testing::InMemoryTableRepository`"). **`dataset_repository.rs`
+and `pending_plan_repository.rs` carry NO such disclosure anywhere** —
+their module/struct doc comments describe only the trait's
+update-permissive shape, never mentioning non-durability at all.
+
+**Important distinction found while checking this, not blurred over:**
+Dataset and `PendingTransformationPlan` not being durable is *not*
+actually a gap against either CLAUDE.md or the specs — INV-003 states
+Datasets "may be freely created, modified, and discarded," and
+PROJECT_WORKSPACE_DESIGN_SPEC.md line 453 states "Pending Plans are
+working state, not evidence." Both are explicitly non-evidence working
+objects; the specs never ask for them to be durable. Their missing
+placeholder comment is a minor documentation inconsistency (worth fixing
+for a future task), not a functional divergence — listed above for
+completeness, not counted as a durability gap below.
+
+**The real durability gap, stated precisely:** every object type this
+codebase's own invariants classify as **evidence or knowledge** — Table,
+Table Event Log, Project Operation Log, every Report kind, Validation
+Ruleset, Analysis Ruleset, Recipe — currently has **zero** durability,
+against: INV-002 (Tables "frozen... by any code path, ever" — a
+guarantee with no force if the Table itself vanishes on restart),
+INV-004/005 (append-only evidence logs — the Table Event Log and Project
+Operation Log are specifically named as the two examples of this
+category in Rule 5 itself), INV-006/007 (Recipes/Rulesets as reusable
+knowledge, implicitly meant to outlive one process), and the "Embedded
+relational store" frozen tech decision quoted above. This is a real,
+functionally significant, previously-undisclosed-at-this-scope gap —
+not implemented here per this item's explicit "do not implement
+persistence in this task" instruction.
