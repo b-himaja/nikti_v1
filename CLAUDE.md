@@ -32,6 +32,24 @@ architectural decision (record the corresponding ADR under
 `docs/adr/`), not an incremental relaxation — treat it as the current
 rule, not as evidence that further widening is easy to justify later.
 
+INV-009 originally restricted Validation Rulesets and Analysis Rulesets
+identically to "authored/edited only in the Table Repository." Per an
+explicit owner ruling (the frozen `VALIDATION_DESIGN_SPEC.md` wins over
+this invariant's earlier, narrower text), Validation Ruleset authoring
+entry points were widened to match that spec's own §2.3 exactly: Project
+Workspace, the Knowledge Repository panel, the Validation Rulesets menu,
+the Toolbar, Search Results, and a Dataset context menu may all open the
+Validation Ruleset Manager — but actual editing still happens only
+inside that one Manager, never a second surface. Analysis Rulesets were
+checked separately and deliberately NOT widened: `ANALYSIS_DESIGN_SPEC.md`
+§3.4 explicitly keeps Project/Dataset context as a place to *run*
+Analysis, never the *primary authoring* context — a real, checked
+difference between the two specs, not an oversight. Record the
+corresponding ADR under `docs/adr/`; treat this as the current rule for
+Validation specifically, not as precedent for widening Analysis
+Rulesets' entry points without the same kind of explicit, spec-checked
+review.
+
 ---
 ═══════════════════════════════════════════════════════════
 # PART 1 — AGENT IDENTITY AND BEHAVIORAL CONTRACT
@@ -222,9 +240,24 @@ execution environment; engine execution from a repository context
 occurs only through controlled workspace actions.
 
 ## INV-009 — Knowledge Is Authored Only in Context
-Recipes: authored/edited only inside Projects. Validation Rulesets and
-Analysis Rulesets: authored/edited only in the Table Repository. The
-Knowledge Repository stores and manages knowledge but never authors it.
+*(Amended — see the Amendment log at the top of this file. Validation's
+authoring entry points were deliberately widened to match
+VALIDATION_DESIGN_SPEC.md §2.3; Analysis was checked separately and
+deliberately left unchanged — this is not a precedent for widening
+Analysis without the same review.)*
+
+Recipes: authored/edited only inside Projects. Analysis Rulesets:
+authored/edited only in the Table Repository. Validation Rulesets:
+authored/edited only inside the Validation Ruleset Manager — reachable
+from Project Workspace, the Knowledge Repository panel, the Validation
+Rulesets menu, the Toolbar, Search Results, or a Dataset context menu,
+per VALIDATION_DESIGN_SPEC.md §2.3's own Entry Points list — never a
+second, independent editing surface outside that Manager regardless of
+which entry point opened it. The Knowledge Repository stores and
+manages knowledge but never authors it, for all three: it may list and
+load Rulesets, but actual editing always opens in the owning Manager
+(Validation Ruleset Manager or Analysis Ruleset Manager), never inline
+in the Knowledge Repository itself.
 
 ## INV-010 — Engines Have Single Responsibility
 Inspection = deterministic inspection only. Validation = executes

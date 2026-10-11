@@ -21,6 +21,142 @@ actually on disk.
 
 Each entry cites the exact code location and the exact spec section compared.
 
+## Classification and status (Phase 1 inventory)
+
+Per the owner's "the frozen specs win" ruling, Phase 1 conformed five of
+these divergences to the spec directly (marked **RESOLVED** below, each
+with its own commit and a failing-before/passing-after test). Everything
+else is unchanged from the original reconciliation pass — named, not
+fixed. Classification key: **code-wrong** (the code should change to
+match the spec — the default call unless noted otherwise) /
+**spec-ambiguous** (the spec text itself is unclear, self-contradictory,
+or conflicts with another spec/CLAUDE.md — cited both passages, no fix
+attempted) / **needs-owner-review** (rests on a chapter flagged as
+reconstructed rather than present in the raw draft) / **uncitable** (no
+section in any of the seven specs supports the claim at all — not
+deleted or extended, per the owner's explicit instruction).
+
+Exact counts, by subsystem, of every citation the original reconciliation
+pass actually checked (content matches are not separately listed as
+their own entries below — they are what's left after subtracting
+divergences/uncitable from each subsystem's total):
+
+| Subsystem | Citations checked | Content matches | Divergences | Uncitable |
+|---|---|---|---|---|
+| Inspection | 17 | 11 | 5 (I-1–I-5; I-2/I-3/I-4/I-5 are the substantive ones, I-1 is the citation-key pattern underlying all 17) | 0 |
+| Report Repository | ~50 (every "B.N"/"Part A-F"-style label found, one systemic pattern) | ~40 | 6 (RR-0–RR-6, minus RR-6 which is a scope note not a divergence) | 2 (within RR-0/RR-5: comparison content-fetching mechanics, Lineage content schema) |
+| Validation | ~32 (systemic label pattern) + 2 mis-citations to the wrong real section | ~25 | 7 (V-1, V-3, V-4, V-5, V-6; V-0 is the citation-key pattern; V-2 is the INV-009 conflict) | 0 |
+| Analysis | 6 explicit citations + a full output-table/method diff across all 19 procedures | matches: the 3 header claims' content, the AP-013/AP-018 disclosure, 7 "clean match" items (error/state enums, Measure object, log routing, report sections) | 6 (A-0–A-5) | 0 (A-6 is correctly uncitable against this spec but correctly cites CLAUDE.md instead — not an open gap) |
+| Table Repository | ~12 explicit + the full state-action matrix/19-canonical-commands cross-check | matches: the state matrix, the 19 commands, idempotency-pair registration, reimport-as-new, content dedup, INV-022 enforcement | 9 (T-2–T-9, T-10 is a wording tension not a clear divergence) | 1 (T-9, `purge_table`/`PurgedRef`) |
+| Project Workspace | ~9 explicit + structural facts checked (Project/Dataset/log-entry shapes) | the append-only contract itself (P-7's first half) | 6 (P-1–P-5, P-7) | within P-5 ("Supporting Objects") |
+| Recipe System | 12 (the agent's own numbered list) | 4 (#2/#8/#10/#11 in that numbering — R-1 through R-7 below cover the other 8, with R-7 split) | 7 (R-1–R-6, plus R-7's "Recipe references" half) | 1 (within R-7, "Supporting Objects") |
+
+**Note on these counts' provenance:** they are reconstructed from each
+subsystem's own reconciliation-pass report (each agent numbered its own
+findings; the counts above tally those numbered items directly), not
+re-derived from a fresh independent recount in this pass. Where a report
+gave an approximate figure for a systemic pattern (e.g. "~50 B.N/Part
+labels" for Report Repository), that approximation is preserved rather
+than invented a false precision — the exact per-entry citations
+(file:line + spec section) remain exact throughout, only the *count of
+near-identical fabricated-label instances* is approximate for Report
+Repository and Validation specifically, where the pattern recurs across
+dozens of near-identical sites.
+
+**Limits check performed, not just assumed:** `ANALYSIS_DESIGN_SPEC.md`
+Chapter 5 ("Analysis Engine Runtime Contract", lines 1052-1109) is
+explicitly marked in its own text as "missing from earlier drafts...
+added per Amendment 3 of the closing audit" — exactly the reconstructed-
+chapter case the task's Limits flagged. Checked directly: none of A-0
+through A-6 above rest on Chapter 5 at all (they cite Chapter 1 and
+Chapter 2 exclusively). The Chapter-5-sourced findings from the original
+reconciliation pass (the `AnalysisErrorCategory`/`ExecutionStatus` enum
+matches) were confirmed *matches*, not divergences, and Part B did not
+touch Analysis at all — so this Limit was checked and found not to gate
+any actual decision, rather than silently assumed not to apply.
+
+### Per-entry classification
+
+| Entry | Subsystem | Classification | Status |
+|---|---|---|---|
+| I-1 | Inspection | code-wrong (citation provenance) | **RESOLVED** — fabricated labels corrected to real sections |
+| I-2 | Inspection | code-wrong | open |
+| I-3 | Inspection | code-wrong | open |
+| I-4 | Inspection | code-wrong | open (two sections spot-checked, not all 20) |
+| I-5 | Inspection | code-wrong (absence) | open |
+| R-1 | Recipe System | code-wrong | open — Part C: recorded as design target, not built |
+| R-2 | Recipe System | code-wrong | open |
+| R-3 | Recipe System | code-wrong | open |
+| R-4 | Recipe System | code-wrong | open |
+| R-5 | Recipe System | code-wrong | open |
+| R-6 | Recipe System | code-wrong | open |
+| R-7 | Recipe System | code-wrong ("Recipe references" half) / uncitable ("Supporting Objects" half) | open |
+| A-0 | Analysis | code-wrong (tracking-file gap) | **RESOLVED** — file populated |
+| A-1 | Analysis | code-wrong (citation provenance) | **RESOLVED** — headers corrected |
+| A-2 | Analysis | code-wrong, already honestly disclosed | open, accurately disclosed |
+| A-3 | Analysis | code-wrong | open — newly disclosed by this pass, not tracked anywhere before it |
+| A-4 | Analysis | code-wrong | open — newly disclosed |
+| A-5 | Analysis | code-wrong | open — newly disclosed |
+| A-6 | Analysis | uncitable against this spec; correct against CLAUDE.md | not an open gap |
+| T-1 | Table Repository | code-wrong (citation provenance) | **RESOLVED** — header corrected |
+| T-2 | Table Repository | code-wrong | **RESOLVED** — field nesting conformed |
+| T-3 | Table Repository | code-wrong | open |
+| T-4 | Table Repository | code-wrong | open |
+| T-5 | Table Repository | code-wrong | open |
+| T-6 | Table Repository | code-wrong | open |
+| T-7 | Table Repository | code-wrong | open |
+| T-8 | Table Repository | code-wrong | open |
+| T-9 | Table Repository | uncitable | open — do not delete/extend, per the owner's explicit instruction |
+| T-10 | Table Repository | spec-ambiguous (wording tension, not a clear violation) | open, flagged for a maintainer's confirmation |
+| P-1 | Project Workspace | code-wrong | **RESOLVED** — Dataset mutation conformed |
+| P-2 | Project Workspace | code-wrong | open — Part C: recorded as design target, not built |
+| P-3 | Project Workspace | code-wrong | open — Part C: recorded as design target, not built |
+| P-4 | Project Workspace | code-wrong, already honestly disclosed | open, accurately disclosed |
+| P-5 | Project Workspace | code-wrong ("Recipe references" half) / uncitable ("Supporting Objects" half) | open |
+| P-6 | Project Workspace | not a spec violation — spec is silent here | not an open gap |
+| P-7 | Project Workspace | code-wrong (structural gap, no false citation to correct) | open |
+| RR-0 | Report Repository | code-wrong (citation provenance, systemic) | **PARTIALLY RESOLVED** — open_report's own citation fixed in Part B; the dozens of other sites across report_repository.rs/report.rs/report_*.rs are still open (see "Remaining stale citations" below) |
+| RR-1 | Report Repository | code-wrong | **RESOLVED** — open_report state gating conformed |
+| RR-2 | Report Repository | code-wrong (absence) | open |
+| RR-3 | Report Repository | code-wrong (false claim, not a spec divergence) | **RESOLVED** — comment corrected |
+| RR-4 | Report Repository | code-wrong (citation provenance, wrong document) | open — not yet rewritten |
+| RR-5 | Report Repository | uncitable | open |
+| RR-6 | Report Repository | not a divergence — scope fact, no false claim anywhere | not an open gap |
+| V-0 | Validation | code-wrong (citation provenance, systemic + 2 wrong-content mis-citations) | **PARTIALLY RESOLVED** — the labels directly in Part B's own fixed functions are corrected; the broader file-by-file relabeling is still open |
+| V-1 | Validation | code-wrong (false claim, not a spec divergence) | **RESOLVED** — comment corrected |
+| V-2 | Validation | spec-ambiguous / conflicts with CLAUDE.md INV-009 | **RESOLVED per the owner's explicit ruling** — INV-009 amended, see below |
+| V-3 | Validation | code-wrong (narrower parameter shapes) | open |
+| V-4 | Validation | code-wrong (citation provenance) | **RESOLVED** — headers corrected |
+| V-5 | Validation | code-wrong | **RESOLVED** — reference-unresolved check added (the `RuntimeColumnMapping` half was found, on inspection, to need no separate fix — see the commit) |
+| V-6 | Validation | code-wrong | **RESOLVED** — log entry enriched |
+| V-7 | Validation | not a gap — satisfied structurally, just not via the mechanism the spec implies | not an open gap |
+| V-8 | Validation | not a divergence — no UI exists yet to check against the spec | not an open gap |
+
+### Remaining stale citations (Part A step 3 — honest accounting of what this pass did and did not reach)
+
+Rewriting *every* fabricated "B.N"/"Part A-F"/"A.N" label to a real
+`§N.N` citation, project-wide, is a large mechanical pass across many
+files (Report Repository and Validation alone carry dozens of
+near-identical instances, per the counts above). This pass fixed the
+labels on every function/type Part B's five behavior fixes actually
+touched (`open_report`, `run_validation_on_dataset`,
+`validate_standard`'s rule-execution loop, `definition_diagnostics.rs`,
+`validation_ruleset.rs`'s relevant doc comments) plus the module headers
+across Inspection/Analysis/Table Repository/Validation
+(I-1/A-1/T-1/V-0/V-4). It did **not** reach the remaining fabricated
+labels in: `repositories/report_repository.rs` (most of RR-0's table),
+`engines/report.rs` (the "Part D"/"Part C"/"Amendment 9"-as-wrong-topic
+instances), `types/report_registration.rs`, `types/report_inspection.rs`/
+`report_analysis.rs`/`report_comparison.rs`/`report_lineage.rs`'s
+remaining boilerplate doc comments, `engines/validation/catalogue.rs`,
+`engines/validation/functions.rs`, `commands/project_workspace.rs`'s
+"Part A/B/C" labels outside the five functions already touched, and the
+internal-task-history references in `report_audit_tests.rs`/
+`report_lineage_tests.rs`/`report_comparison_tests.rs` (most of which are
+UNCITABLE anyway, not just mislabeled — see RR-0/RR-5). Stated plainly
+rather than silently left implied as done: this is a real, separately
+schedulable follow-up, not completed in this pass.
+
 ---
 
 ## Inspection
@@ -134,6 +270,19 @@ evidence that the selection really is arbitrary, not lineage-derived:
 `project_workspace_tests.rs:227` promotes range `1..2`, `:436` promotes
 `0..1`, `:444` promotes `0..99` — callers pick an arbitrary numeric window,
 never "the output Dataset this snapshot proves."
+
+**DESIGN TARGET (Part C — recorded, not built, in the "Conform the Code
+to the Frozen Specs" task):** promotion must derive its eligible entries
+from `RECIPE_SYSTEM_DESIGN_SPEC.md` Chapter 3's output-Dataset-lineage
+model (an `output_dataset_id` parameter, walking that Dataset's real
+transformation history backward via `source_dataset_id`/the Project
+Operation Log — the same traversal `generate_lineage_report` already
+performs for a different purpose) — never a raw `step_range` over the
+log. `commands::promote_recipe`'s bridging to
+`promote_operation_log_to_recipe` is **blocked** on this redesign and
+must not be attempted until it lands; bridging to the current
+`step_range`-based signature would just wire the discarded pattern up to
+a public command, not fix it.
 
 The doc comment directly above the function (lines 484-488) is accurate
 about the narrower thing it claims (INV-007: no Table/Report/TableEventLog id

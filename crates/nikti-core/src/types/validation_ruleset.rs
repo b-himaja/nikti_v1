@@ -85,10 +85,19 @@ pub enum RuleNullPolicy {
     InheritRulesetDefault,
 }
 
-/// Ruleset-level missing-value policy (A.3). `default_null_policy` must
-/// not itself be `InheritRulesetDefault` — there is nothing left for it
-/// to inherit from; that is a construction-time domain error, not
-/// merely a documentation note.
+/// Ruleset-level missing-value policy. Per
+/// VALIDATION_DESIGN_SPEC.md §1.10 (line 157): "No rule should rely on
+/// implicit missing-value handling." `default_null_policy` should not
+/// itself be `InheritRulesetDefault` — there is nothing left for it to
+/// inherit from — but this comment previously overclaimed that
+/// violating this "is a construction-time domain error, not merely a
+/// documentation note"; checked directly (SPEC_DIVERGENCES.md#V-1),
+/// that's false: the fields are fully `pub` with no validating
+/// constructor, and nothing anywhere rejects
+/// `default_null_policy: RuleNullPolicy::InheritRulesetDefault`. It
+/// remains exactly the documentation note the original comment denied
+/// being. Not fixed here — this task's Part B did not include adding
+/// that validation; see the tracked gap.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RulesetMissingValuePolicy {
     pub missing_tokens: Vec<String>,
