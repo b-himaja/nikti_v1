@@ -484,6 +484,38 @@ line 57-58 says `python_ops.rs` "does not exist... because there is nothing
 to register" — but the file demonstrably exists; stale ADR prose from
 before the file was added, not a functional bug.
 
+### A-7 — `run_analysis_on_dataset`'s Project Operation Log entry was as thin as Validation's used to be (real functional gap, now resolved — plus a larger disclosed gap)
+`project_workspace.rs`'s `run_analysis_on_dataset` appended a bare
+`ProjectOperationLogEntry::new(..., "run_analysis")` with no identifiers at
+all — the same gap V-6 named for Validation before Phase 1 item 4 fixed
+it. `ANALYSIS_DESIGN_SPEC.md` §9.3 ("Dataset analysis → Project Operation
+Log"), §9.7 ("Execution Audit Requirements"), §9.9 ("Log Immutability
+Rules") require real identifiers, matching Validation's own §4.20/§5.14/
+§9.9 citations for the identical concept.
+
+**RESOLVED** (Phase 2 item 2): added
+`ProjectOperationLogEntry::new_analysis_run`, reusing the exact six
+fields `new_validation_run` already established
+(`ruleset_id`/`ruleset_version_id`/`execution_id`/`report_id`/
+`result_status`/`actor`) rather than inventing a second, divergent shape
+— both engines' specs name the same identifier set for this log entry.
+`execution_id`/`execution_status` are captured from the real
+`AnalysisResult` returned by `analyse_standard`, before it moves into
+`generate_analysis_report`.
+
+**Still open, newly disclosed by this pass:** §9.7's own Execution Audit
+Requirements list MORE fields than Validation's §4.20/§5.14/§9.9 ever
+named for the log entry: `engine_version`, `started_at`/`completed_at`,
+`requested_by` (redundant with `actor` as implemented — not a gap),
+`output_detail_level`, `sample_policy` (if used), `failure_reason` (if
+failed). None of these are recorded on `ProjectOperationLogEntry` today,
+for either engine. This task's scope was explicitly "give Analysis runs
+the equivalent fields Validation got" — parity, not full §9.7
+compliance — so the six-field parity is resolved and this larger,
+asymmetric gap (present for Validation too, just never named until this
+pass compared the two specs directly) is recorded here rather than
+silently implied closed.
+
 ---
 
 ## Table Repository

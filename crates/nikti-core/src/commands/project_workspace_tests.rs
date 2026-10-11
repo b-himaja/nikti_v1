@@ -376,13 +376,24 @@ mod tests {
         let outcome = project_workspace::run_analysis_on_dataset(&h.dataset_repo, &h.project_repo, &h.knowledge_repo, &h.report_repo, &h.content_store, &h.detail_store, dataset.id(), ruleset.analysis_ruleset_id(), version_id, 6_000, "tester".to_string())
             .await
             .unwrap();
-        assert!(matches!(outcome, RegistrationOutcome::Registered { .. }));
+        let RegistrationOutcome::Registered { report_id } = outcome else { panic!("expected Registered, got {outcome:?}") };
 
         let updated_dataset = h.dataset_repo.get(dataset.id()).await.unwrap().unwrap();
         assert_eq!(updated_dataset.report_refs().len(), 1);
 
         let updated_project = h.project_repo.get(project.id()).await.unwrap().unwrap();
-        assert!(updated_project.operation_log().entries().iter().any(|e| e.operation() == "run_analysis"));
+        let entry = updated_project.operation_log().entries().iter().find(|e| e.operation() == "run_analysis").unwrap();
+        // Phase 2 item 2 (SPEC_DIVERGENCES.md, Analysis log-entry
+        // parity): per ANALYSIS_DESIGN_SPEC.md §9.3/§9.7/§9.9, the real
+        // ruleset/version/execution/report identifiers and actor, not
+        // just the bare label checked above — same fields Validation's
+        // own Phase 1 item 4 fix added.
+        assert_eq!(entry.ruleset_id(), Some(ruleset.analysis_ruleset_id()));
+        assert_eq!(entry.ruleset_version_id(), Some(version_id));
+        assert_ne!(entry.execution_id(), None, "a real execution id, not absent");
+        assert_eq!(entry.report_id(), Some(report_id), "the real Report this run produced, so the log entry can point to it");
+        assert_eq!(entry.result_status(), Some("Completed"), "the real aggregate outcome, not a placeholder");
+        assert_eq!(entry.actor(), Some("tester"), "who actually ran it");
     }
 
     #[tokio::test]

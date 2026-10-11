@@ -766,6 +766,12 @@ pub async fn run_analysis_on_dataset(
     let content = DatasetContent { dataset_id, frame: frame.lazy() };
     let (result, metadata, output_table_content) = analyse_standard(AnalysisTarget::Dataset { content, project_id }, ruleset_id, version, created_by.clone(), created_at, "0.1.0", &|_| false);
 
+    // Captured before `result` moves into `generate_analysis_report`
+    // below — same reasoning as `run_validation_on_dataset`'s
+    // `overall_status` capture.
+    let execution_id = result.execution_id;
+    let execution_status = result.execution_status;
+
     // Part B: every `OutputTableRef` the engine just constructed is
     // written for real here — same reasoning as
     // `run_validation_on_dataset` above.
@@ -777,11 +783,35 @@ pub async fn run_analysis_on_dataset(
     let generated = report_engine.generate_analysis_report(result, metadata, version, SourceContext::for_project_dataset(project_id, dataset_id), created_by.clone(), created_at);
     let outcome = register_generated_analysis_report(report_repo, &generated).await?;
 
+    let mut report_id_for_log: Option<ReportId> = None;
     if let RegistrationOutcome::Registered { report_id } | RegistrationOutcome::RegisteredButUnavailable { report_id, .. } = outcome {
+        report_id_for_log = Some(report_id);
         dataset.add_report_ref(report_id);
         dataset_repo.save(dataset).await?;
     }
-    project.operation_log_mut().append(ProjectOperationLogEntry::new(Uuid::new_v4(), project_id, dataset_id, created_at, "run_analysis".to_string()));
+    // SPEC DIVERGENCE CONFORMED (Phase 2 item 2, parity with
+    // run_validation_on_dataset's own Phase 1 item 4 fix): per
+    // ANALYSIS_DESIGN_SPEC.md §9.3/§9.7/§9.9, carries the real
+    // ruleset/version/execution/report identifiers and actor, not just
+    // a bare "run_analysis" label.
+    // SPEC DIVERGENCE CONFORMED (Phase 2 item 2, parity with
+    // run_validation_on_dataset's own Phase 1 item 4 fix): per
+    // ANALYSIS_DESIGN_SPEC.md §9.3/§9.7/§9.9, carries the real
+    // ruleset/version/execution/report identifiers and actor, not just
+    // a bare "run_analysis" label.
+    project.operation_log_mut().append(ProjectOperationLogEntry::new_analysis_run(
+        Uuid::new_v4(),
+        project_id,
+        dataset_id,
+        created_at,
+        "run_analysis".to_string(),
+        ruleset_id,
+        ruleset_version_id,
+        execution_id,
+        report_id_for_log,
+        format!("{execution_status:?}"),
+        created_by,
+    ));
     project_repo.save(project).await?;
 
     Ok(outcome)

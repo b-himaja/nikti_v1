@@ -187,6 +187,61 @@ impl ProjectOperationLogEntry {
         }
     }
 
+    /// `run_analysis_on_dataset`'s own entry — Phase 2 item 2
+    /// (SPEC_DIVERGENCES.md, Analysis log-entry parity): per
+    /// ANALYSIS_DESIGN_SPEC.md §9.3/§9.7/§9.9, carries the real
+    /// ruleset/version/execution/report identifiers and actor, not just
+    /// a bare "run_analysis" label — the same fields `new_validation_run`
+    /// already records, reused rather than diverging into a second shape,
+    /// since both engines' spec requirements name the same identifier
+    /// set (ruleset, version, execution, report, status, actor) for this
+    /// log entry specifically. Kept as its own named constructor rather
+    /// than literally calling `new_validation_run` from the Analysis call
+    /// site — same precedent as `new_transformation`/
+    /// `new_recipe_transformation` above: one constructor per real
+    /// caller, sharing field shape, not sharing a misleadingly-named
+    /// function across engines.
+    ///
+    /// Note: ANALYSIS_DESIGN_SPEC.md §9.7's own Execution Audit
+    /// Requirements list more fields than this (`engine_version`,
+    /// `started_at`/`completed_at`, `requested_by`, `output_detail_level`,
+    /// `sample_policy`, `failure_reason`) — this constructor closes the
+    /// parity gap with Validation's six fields specifically, which is
+    /// this task's scope; the larger §9.7 field set is a separate,
+    /// undisclosed-until-now gap, recorded in SPEC_DIVERGENCES.md rather
+    /// than silently implied closed.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_analysis_run(
+        id: LogEntryId,
+        project_id: ProjectId,
+        dataset_id: DatasetId,
+        recorded_at: Timestamp,
+        operation: String,
+        ruleset_id: Uuid,
+        ruleset_version_id: Uuid,
+        execution_id: Uuid,
+        report_id: Option<ReportId>,
+        result_status: String,
+        actor: String,
+    ) -> Self {
+        Self {
+            id,
+            project_id,
+            dataset_id,
+            recorded_at,
+            operation,
+            transformation_operation: None,
+            recipe_id: None,
+            recipe_version: None,
+            ruleset_id: Some(ruleset_id),
+            ruleset_version_id: Some(ruleset_version_id),
+            execution_id: Some(execution_id),
+            report_id,
+            result_status: Some(result_status),
+            actor: Some(actor),
+        }
+    }
+
     pub fn ruleset_id(&self) -> Option<Uuid> {
         self.ruleset_id
     }

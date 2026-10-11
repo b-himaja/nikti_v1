@@ -488,23 +488,7 @@ Categories: Ruleset, Target, Binding, Reference, Engine, System, Report. Handlin
 Target, target type, ruleset, version, rules executed/passed/failed/not-executed/skipped, critical/error/warning counts, duration, Report ID.
 
 ### 4.20 Log Entry
-```json
-{
-  "event_type": "validation_run",
-  "target_object_type": "dataset",
-  "target_object_id": "DST-0001",
-  "project_id": "PRJ-0001",
-  "ruleset_id": "VRS-0001",
-  "ruleset_version_id": "VRSV-0001-003",
-  "execution_id": "VEX-0001",
-  "result_status": "completed",
-  "validation_report_id": "RPT-VAL-0001",
-  "started_at": "timestamp",
-  "completed_at": "timestamp",
-  "actor": "current_user"
-}
-```
-For Table targets, `project_id` may be null and the record goes to the Table Event Log.
+The log entry written for a validation run is defined once, in §9.9 (Log Routing Rules), which is canonical. Event types come from §9.5 (`validation_run_started`, `validation_run_completed`, `validation_run_completed_with_errors`, `validation_run_cancelled`, `validation_run_failed`). The run outcome is carried in the `outcome` field. For Table targets, `project_id` may be null and the record goes to the Table Event Log; for Dataset targets it goes to the Project Operation Log.
 
 ### 4.21 Acceptance Criteria
 Validation can run against a Table and against a Dataset; target type/ID recorded; Dataset validation records project ID; exact ruleset version selected and recorded; bindings/references resolvable; compatibility check runs before execution; invalid requests blocked; progress shown; cancellation does not modify target data; Validation Results and Execution Metadata generated; Validation Report generated and registered; correct log updated; failed execution creates no partial reports; target Table/Dataset remains unchanged.
@@ -648,22 +632,7 @@ Open report; left outline; search report; filter findings by severity; filter fi
 On success: create immutable report; attach metadata; store in Report Repository; link to Table or Project/Dataset owner; update Table Event Log or Project Operation Log; notify user. On failure: do not register partial report; preserve failure information; allow retry.
 
 ### 5.14 Minimum Log Entry
-```json
-{
-  "event_type": "validation_report_created",
-  "target_object_type": "dataset",
-  "target_object_id": "DST-0001",
-  "project_id": "PRJ-0001",
-  "execution_id": "VEX-0001",
-  "validation_result_id": "VRES-0001",
-  "validation_report_id": "RPT-VAL-0001",
-  "ruleset_id": "VRS-0001",
-  "ruleset_version_id": "VRSV-0001-003",
-  "created_at": "timestamp",
-  "actor": "system"
-}
-```
-For Table targets, write to Table Event Log. For Dataset targets, write to Project Operation Log.
+The report-registration log entry uses the same field set as the canonical entry in §9.9, with `event_type` set to `validation_report_registered` (§9.5) and `actor` set to `system`. A report-generation failure uses `validation_report_failed`; a report request uses `validation_report_requested`. The entry must include `execution_id`, `validation_result_id`, `validation_report_id`, `ruleset_id` and `ruleset_version_id`. For Table targets, write to Table Event Log. For Dataset targets, write to Project Operation Log.
 
 ### 5.15 Acceptance Criteria
 Validation Results created for every run; every rule returns the standard Rule Execution Result; failed-row details stored separately and referenced; Validation Summary is deterministic; Execution Metadata records target, ruleset, version, parameters, bindings and references; Validation Report generated only by Report Engine; report immutable after registration; partial reports never registered; report linked to source Table or Project/Dataset; correct log updated; report can be opened from Runtime Manager and Report Repository; source Table/Dataset remains unchanged.
@@ -1001,6 +970,8 @@ Every Validation Result must record: `execution_id`, `target_object_type`, `targ
 Every Validation Report must record: `report_id`, `report_type` (`validation_report`), `report_schema_version`, `report_template_version`, `source_validation_result_id`, `execution_id`, `target_object_type`/`target_object_id`, `project_id` (required for Dataset), `ruleset_id`/`ruleset_version_id`, `created_at`, `created_by`. Report generated only by Report Engine; immutable after registration; stored in Report Repository; linked to the originating Table or Project/Dataset context; not edited to correct evidence.
 
 ### 9.9 Log Routing Rules
+This section is the canonical definition of the Validation log entry; §4.20 and §5.14 refer to it and must not redefine it.
+
 Table → Table Event Log (`project_id` may be null). Dataset → Project Operation Log (`project_id` mandatory).
 ```json
 {
