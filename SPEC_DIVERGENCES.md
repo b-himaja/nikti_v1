@@ -1212,3 +1212,10 @@ relational store" frozen tech decision quoted above. This is a real,
 functionally significant, previously-undisclosed-at-this-scope gap —
 not implemented here per this item's explicit "do not implement
 persistence in this task" instruction.
+
+**Phase 3 item 4 follow-up:** the design (repository boundary,
+transaction/atomicity design, immutability enforcement, schema
+versioning, phased build order) for actually closing this gap is now
+recorded in `docs/adr/0010-persistence-layer-design.md` — a design
+record only, no code, per that item's own "design and decision record
+only; build nothing" instruction.
