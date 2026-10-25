@@ -838,6 +838,44 @@ test double specifically, to put a Report into a state where it's
 `Archived` AND its content is unloadable. Stated here rather than
 claiming a test that wasn't actually written.
 
+**GATED (Phase 3 item 3) — `commands::archive_report`/`restore_report`
+disabled until the audit trail named above exists.** Confirmed reachable:
+`commands::archive_report`/`restore_report` are called by
+`ipc_commands::archive_report`/`restore_report` (`crates/nikti-app/src/ipc_commands.rs`),
+both registered as real Tauri commands in `main.rs`'s handler list — no
+frontend code calls either yet (grepped `src/`, zero hits), but a
+registered Tauri command is callable the moment anyone wires a UI
+action to it, or by `invoke(...)` directly, with no further review
+required. REPORT_REPOSITORY_DESIGN_SPEC.md §7.8's Atomic/Durable Audit
+Rule states its own Hard rule in exactly these words: "do not apply
+archive, restore, mark unavailable or mark available without durable
+audit coverage." Since §7.6-§7.9's governance audit-event system is not
+built (the gap this entry already named), that precondition can never
+be satisfied today — so `commands::archive_report`/`restore_report` now
+always return `CommandError::ReportGovernanceAuditNotImplemented`
+before ever calling the repository, making an un-audited state change
+through this command layer structurally impossible rather than merely
+unlikely. `ReportRepository::archive_report`/`restore_report`
+themselves are untouched, fully functional, and still covered by their
+own tests (now called directly rather than through the gated command
+layer) — only the command-layer entry point is disabled.
+
+**Tracked prerequisite for re-enabling (not implemented in this task,
+by explicit instruction):** build REPORT_REPOSITORY_DESIGN_SPEC.md
+§7.6-§7.9's Report Repository Governance Audit event log — its own
+`audit_event_id`/`event_type`/`previous_report_state`/`new_report_state`
+shape (§7.6), the four approved state-change event types (§7.7:
+`report_archived`, `report_restored`, `report_marked_unavailable`,
+`report_marked_available`), and §7.8's atomic-or-sequenced persistence
+rule (write a state-change-attempt audit event, apply the state change,
+write a completion/failure audit event — in that order, if true
+atomicity isn't available) — then remove this gate's two early
+`return Err(...)` lines in `commands::archive_report`/`restore_report`
+and restore their real delegation to `ReportRepository::archive_report`/
+`restore_report` (visible in this file's own history, prior to the
+Phase 3 item 3 commit, as a ready-made reference for what the
+delegation looked like).
+
 ### RR-3 — `report_analysis_tests.rs:137`'s claim that comparison "remains `todo!()`... for every report kind" is factually false
 Corrected in this pass (not merely re-cited) since it is a demonstrably
 false statement about current behavior, not a stale citation label:

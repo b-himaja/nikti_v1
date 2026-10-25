@@ -5,7 +5,7 @@ use uuid::Uuid;
 use crate::commands::{project_workspace, table_workspace};
 use crate::engines::{NativeReportEngine, ReportEngine};
 use crate::repositories::table_import::read_csv;
-use crate::repositories::{ArchiveOutcome, DatasetRepository, DetailTableStore, KnowledgeRepository, ParquetContentStore, PendingPlanRepository, ProjectRepository, ReportRepository, RestoreOutcome, TableRepository};
+use crate::repositories::{DatasetRepository, DetailTableStore, KnowledgeRepository, ParquetContentStore, PendingPlanRepository, ProjectRepository, ReportRepository, TableRepository};
 use crate::sidecar::ComputeBackend;
 use crate::types::common::{
     AnalysisRulesetId, DatasetId, LogEntryId, ProjectId, RecipeId, ReportId, TableId, Timestamp,
@@ -271,30 +271,37 @@ pub async fn open_report(report_repo: &impl ReportRepository, report_id: ReportI
 /// REPORT_REPOSITORY_DESIGN_SPEC.md §7.4/§7.10 (Phase 2 item 3):
 /// `available -> archived` only. Never touches report content — see
 /// `ReportRepository::archive_report`'s own doc comment.
-pub async fn archive_report(report_repo: &impl ReportRepository, report_id: ReportId, archived_at: Timestamp, archived_by: String, archive_reason: Option<String>) -> Result<(), CommandError> {
-    match report_repo.archive_report(report_id, archived_at, archived_by, archive_reason).await? {
-        ArchiveOutcome::Archived => Ok(()),
-        ArchiveOutcome::NotAvailable(state) => Err(CommandError::ReportNotArchivable { report_id, state }),
-    }
+///
+/// **Phase 3 item 3: gated off entirely, deliberately, before the
+/// repository is ever touched.** §7.8's Atomic/Durable Audit Rule
+/// requires the governance audit event and this state change to persist
+/// together — that audit-event system (REPORT_REPOSITORY_DESIGN_SPEC.md
+/// §7.6-§7.9) does not exist yet anywhere in this codebase. Until it
+/// does, this function always returns
+/// `CommandError::ReportGovernanceAuditNotImplemented` and never calls
+/// `report_repo.archive_report` — so the one real caller
+/// (`ipc_commands::archive_report`, reachable from any Tauri
+/// `invoke("archive_report", ...)` call, and therefore from a UI action
+/// the moment anyone wires one up without noticing this gap) cannot
+/// produce an un-audited state change. `ReportRepository::archive_report`
+/// itself is untouched — its own tests (Phase 2) keep proving the real
+/// transition logic is correct; this gate exists one layer above it, in
+/// the command layer that owns cross-cutting business rules (INV-008).
+/// Re-enabling this requires building §7.6-§7.9's audit-event system
+/// first, not just deleting this early return.
+pub async fn archive_report(_report_repo: &impl ReportRepository, report_id: ReportId, _archived_at: Timestamp, _archived_by: String, _archive_reason: Option<String>) -> Result<(), CommandError> {
+    Err(CommandError::ReportGovernanceAuditNotImplemented { report_id })
 }
 
 /// §7.4/§7.10: `archived -> available` only, and only if BOTH product
-/// policy allows restore AND content is still loadable. The state/policy
-/// check happens against the Report's real current state first (a
-/// second `get`, deliberately — so a caller gets an accurate state in
-/// its error even when policy alone would have refused the call) before
-/// delegating to the repository for the content-loadability check.
-pub async fn restore_report(report_repo: &impl ReportRepository, report_id: ReportId, archived_open_policy: bool) -> Result<(), CommandError> {
-    let report = report_repo.get(report_id).await?.ok_or(CommandError::NotFound)?;
-    let state = any_report_state(&report);
-    if state != ReportState::Archived || !archived_open_policy {
-        return Err(CommandError::ReportNotRestorable { report_id, state });
-    }
-    match report_repo.restore_report(report_id).await? {
-        RestoreOutcome::Restored => Ok(()),
-        RestoreOutcome::NotArchived(state) => Err(CommandError::ReportNotRestorable { report_id, state }),
-        RestoreOutcome::ContentNotLoadable => Err(CommandError::Repository(crate::repositories::RepositoryError::NotFound)),
-    }
+/// policy allows restore AND content is still loadable.
+///
+/// **Phase 3 item 3: gated off entirely — see `archive_report`'s own
+/// doc comment for the full reasoning, identical here.** Always returns
+/// `CommandError::ReportGovernanceAuditNotImplemented` and never calls
+/// `report_repo.restore_report` or even `report_repo.get`.
+pub async fn restore_report(_report_repo: &impl ReportRepository, report_id: ReportId, _archived_open_policy: bool) -> Result<(), CommandError> {
+    Err(CommandError::ReportGovernanceAuditNotImplemented { report_id })
 }
 
 /// REPORT_REPOSITORY_DESIGN_SPEC.md §4.9 (Archived Reports View): the

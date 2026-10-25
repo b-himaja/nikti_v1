@@ -71,4 +71,21 @@ pub enum CommandError {
     /// distinguishable rather than collapsed into one generic error.
     #[error("report {report_id} cannot be restored: state is {state:?} (must be Archived) or policy does not allow restore")]
     ReportNotRestorable { report_id: ReportId, state: ReportState },
+    /// Phase 3 item 3: archive/restore are gated off entirely at this
+    /// command layer until the REPORT_REPOSITORY_DESIGN_SPEC.md §7
+    /// (Report Repository Governance) audit-event system exists. §7.8's
+    /// Atomic/Durable Audit Rule (Amendment 12) requires the audit event
+    /// and the state change to persist together, and states its own
+    /// Hard rule in exactly these words: "do not apply archive, restore,
+    /// mark unavailable or mark available without durable audit
+    /// coverage" — durable audit coverage is a precondition of the
+    /// transition itself, not an afterthought that could be added later
+    /// without touching anything already shipped. The
+    /// `ReportRepository::archive_report`/`restore_report` state-
+    /// transition methods themselves are NOT removed — this error is
+    /// returned before they are ever called, so the state change simply
+    /// cannot happen through this command layer until the audit system
+    /// is built (tracked prerequisite, not implemented in this task).
+    #[error("report {report_id} cannot be archived/restored yet: REPORT_REPOSITORY_DESIGN_SPEC.md §7's governance audit-event system (the §7.8 atomic audit-plus-state-change rule) is not implemented — this is a tracked prerequisite, not a permanent restriction")]
+    ReportGovernanceAuditNotImplemented { report_id: ReportId },
 }
