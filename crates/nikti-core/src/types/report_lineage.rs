@@ -115,6 +115,33 @@ pub struct LineageContent {
     /// loadable: no archived/purged node encountered, and no edge left
     /// unresolved. `false` otherwise — never asserted `true` by default.
     pub reproducible: bool,
+    /// Phase 3 item 2: every case the traversal found where a Dataset's
+    /// own, immutable `creation_provenance` and the real Project
+    /// Operation Log disagree — specifically, a `TransformationOutput`
+    /// provenance naming an `operation_log_entry_id` that does not
+    /// actually exist in the log (a missing or failed log write). Lineage
+    /// never silently picks one side or the other when this happens: the
+    /// edge still reports `TransformationRun` (the creation record is
+    /// authoritative for *what kind* of edge this is — never re-inferred
+    /// from the log), and the specific unresolved reference is recorded
+    /// here instead of being hidden. Empty in the overwhelmingly common
+    /// case where the record and the log agree. `#[serde(default)]` so a
+    /// deserializer reading content from before this field existed still
+    /// succeeds — nothing has ever actually been persisted this way
+    /// (Phase 2 item 5: `LineageContent` lives only in-memory today), but
+    /// this keeps the shape change serde-compatible regardless.
+    #[serde(default)]
+    pub provenance_inconsistencies: Vec<ProvenanceInconsistency>,
+}
+
+/// Phase 3 item 2: one specific disagreement between a Dataset's
+/// `creation_provenance` and the real Project Operation Log, found during
+/// traversal. `dataset_id` is always the Dataset whose OWN provenance
+/// record is the one being checked — never the parent/input side.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProvenanceInconsistency {
+    pub dataset_id: DatasetId,
+    pub detail: String,
 }
 
 /// Category A evidence (Rule 5 / INV-004): no write method, ever. Same

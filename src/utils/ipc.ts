@@ -363,10 +363,19 @@ export interface DatasetSnapshot {
   created_at: number;
 }
 
+// Phase 3 item 2: Dataset's explicit, immutable creation-provenance
+// record — serde's default externally-tagged representation for a
+// struct-variant enum, same convention `DictionaryNavigation` below
+// already uses for this codebase's other backend enums.
+export type DatasetCreationProvenance =
+  | { Imported: { table_id: string } }
+  | { TransformationOutput: { input_dataset_id: string; operation_log_entry_ids: string[] } }
+  | { Duplicate: { source_dataset_id: string } };
+
 // Mirrors nikti_core::types::Dataset (crates/nikti-core/src/types/dataset.rs)
 // field-for-field — corrected here to include `source_dataset_id`,
-// `content_ref`, and `report_refs`, which the Project Workspace backend
-// task added after this interface was first written for the Table
+// `content_ref`, `report_refs`, and `creation_provenance`, which were
+// each added after this interface was first written for the Table
 // Repository UI task and which nothing since had kept in sync.
 export interface Dataset {
   id: string;
@@ -382,6 +391,7 @@ export interface Dataset {
   snapshots: DatasetSnapshot[];
   snapshot_counter: number;
   updated_at: number;
+  creation_provenance: DatasetCreationProvenance;
 }
 
 // Mirrors nikti_core::types::ProjectOperationLogEntry/ProjectOperationLog

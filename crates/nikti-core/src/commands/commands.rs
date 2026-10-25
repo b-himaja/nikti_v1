@@ -13,7 +13,7 @@ use crate::types::common::{
 };
 use crate::types::{
     AnalysisReport, CreationSource, CreationSourceType, Dataset, InspectionReport, LineageContent, LineageEdge, LineageNode,
-    PendingTransformationPlan, Project, ProjectOperationLogEntry, Recipe, RegistrationOutcome, ReportKind, ReportRegistrationRequest, ReportState, SourceContext, SourceContextKind, SourceProvenance, SourceType, Table,
+    PendingTransformationPlan, Project, ProjectOperationLogEntry, ProvenanceInconsistency, Recipe, RegistrationOutcome, ReportKind, ReportRegistrationRequest, ReportState, SourceContext, SourceContextKind, SourceProvenance, SourceType, Table,
     TableEventLog, TableState, TransformationOperation, ValidationReport,
 };
 
@@ -776,6 +776,7 @@ async fn build_lineage_content(
     };
     let mut edges: Vec<LineageEdge> = Vec::new();
     let mut archived_or_purged: Vec<LineageNode> = Vec::new();
+    let mut provenance_inconsistencies: Vec<ProvenanceInconsistency> = Vec::new();
     let mut upstream_count: u64 = 0;
     let mut reproducible = true;
     let mut visited_tables: std::collections::HashSet<TableId> = Default::default();
@@ -843,69 +844,88 @@ async fn build_lineage_content(
                     continue;
                 };
 
-                if let Some(table_id) = dataset.source_table_id() {
-                    edges.push(LineageEdge::LoadIntoProject { table_id, dataset_id });
-                    upstream_count += 1;
-                    if !nodes.contains(&LineageNode::ImportedTable(table_id)) {
-                        nodes.push(LineageNode::ImportedTable(table_id));
-                    }
-                    queue.push(Item::Table(table_id));
-                }
-
-                // Phase 2 item 1 (SPEC_DIVERGENCES.md, Lineage
-                // double-labelling): `Dataset.source_dataset_id` being set
-                // no longer means "this came from `duplicate_dataset`" —
-                // since Phase 1 item 1, `run_transformation`/
-                // `apply_recipe_to_dataset` also set it on every output
-                // Dataset they create. The Project Operation Log is the
-                // real ground truth for *why* it's set: `duplicate_dataset`
-                // appends a plain `ProjectOperationLogEntry::new(...)` with
-                // no `transformation_operation`; `run_transformation`/
-                // `apply_recipe_to_dataset` always append one with
-                // `transformation_operation.is_some()`, keyed on this same
-                // output `dataset_id` (see `ProjectOperationLogEntry`'s own
-                // doc comment). So: look up the entries first, and only
-                // emit `DatasetDuplicated` when none of them is a
-                // transformation entry — never both for the same link.
-                //
-                // No spec section defines this edge taxonomy at all
-                // (confirmed — SPEC_DIVERGENCES.md#RR-5: `data_lineage_report`
-                // is named as a canonical report type but its content/
-                // node-edge schema is never defined by any of the seven
-                // specs). This fix is not "conforming to spec text" that
-                // doesn't exist; it's a direct INV-001/Rule 5 fix — a
-                // Lineage Report is evidence, and asserting `DatasetDuplicated`
-                // for a link that was actually produced by a transformation
-                // is a false fact in evidence, independent of whether any
-                // spec names the edge type.
-                let transformation_entries: Vec<(LogEntryId, String)> = match project_repo.get(dataset.project_id()).await? {
-                    Some(project) => project
-                        .operation_log()
-                        .entries()
-                        .iter()
-                        .filter(|entry| entry.dataset_id() == dataset_id && entry.transformation_operation().is_some())
-                        .map(|entry| (entry.id(), entry.operation().to_string()))
-                        .collect(),
-                    None => {
-                        reproducible = false;
-                        Vec::new()
-                    }
-                };
-
-                for (operation_log_entry_id, operation) in &transformation_entries {
-                    edges.push(LineageEdge::TransformationRun { dataset_id, operation_log_entry_id: *operation_log_entry_id, operation: operation.clone() });
-                    upstream_count += 1;
-                }
-
-                if let Some(parent_dataset_id) = dataset.source_dataset_id() {
-                    if transformation_entries.is_empty() {
-                        edges.push(LineageEdge::DatasetDuplicated { from_dataset_id: parent_dataset_id, to_dataset_id: dataset_id });
+                // Phase 3 item 2 (SPEC_DIVERGENCES.md, Lineage evidence
+                // integrity): Phase 2 item 1 fixed the DatasetDuplicated/
+                // TransformationRun double-labelling by inferring the
+                // edge type from whether a matching log entry existed —
+                // absence-inference, which would silently mislabel a real
+                // transformation output as a duplicate if its log write
+                // were ever missing or failed (and, found while fixing
+                // this: the OLD `source_table_id()`-based check just below
+                // had the identical problem one level up — `source_table_id`
+                // is carried forward across a transformation/duplicate to
+                // preserve the dataset's ultimate imported-Table origin,
+                // so ANY downstream dataset in a chain would also get a
+                // `LoadIntoProject` edge, falsely claiming it was loaded
+                // directly from that Table). Both are fixed the same way
+                // here: `Dataset.creation_provenance()` — set once,
+                // immutably, at the single real place each Dataset kind is
+                // actually created — is now the sole source of truth for
+                // which edge type this Dataset's own creation produced.
+                // The log is still consulted, but only to resolve a
+                // `TransformationOutput`'s *claimed* log entries for their
+                // real `operation` label, and to detect (not silently
+                // hide) a disagreement — never to decide the edge type
+                // itself.
+                match dataset.creation_provenance() {
+                    crate::types::DatasetCreationProvenance::Imported { table_id } => {
+                        let table_id = *table_id;
+                        edges.push(LineageEdge::LoadIntoProject { table_id, dataset_id });
                         upstream_count += 1;
+                        if !nodes.contains(&LineageNode::ImportedTable(table_id)) {
+                            nodes.push(LineageNode::ImportedTable(table_id));
+                        }
+                        queue.push(Item::Table(table_id));
                     }
-                    if !nodes.contains(&LineageNode::Dataset(parent_dataset_id)) {
-                        nodes.push(LineageNode::Dataset(parent_dataset_id));
+                    crate::types::DatasetCreationProvenance::TransformationOutput { input_dataset_id, operation_log_entry_ids } => {
+                        let input_dataset_id = *input_dataset_id;
+                        let real_entries: std::collections::HashMap<LogEntryId, String> = match project_repo.get(dataset.project_id()).await? {
+                            Some(project) => project.operation_log().entries().iter().map(|e| (e.id(), e.operation().to_string())).collect(),
+                            None => {
+                                reproducible = false;
+                                Default::default()
+                            }
+                        };
+                        for claimed_id in operation_log_entry_ids {
+                            match real_entries.get(claimed_id) {
+                                Some(operation) => {
+                                    edges.push(LineageEdge::TransformationRun { dataset_id, operation_log_entry_id: *claimed_id, operation: operation.clone() });
+                                }
+                                None => {
+                                    // The creation record is authoritative
+                                    // for the edge TYPE regardless — never
+                                    // silently reclassified as a duplicate
+                                    // just because the log write is
+                                    // missing. The specific missing
+                                    // reference is surfaced, not hidden.
+                                    edges.push(LineageEdge::TransformationRun {
+                                        dataset_id,
+                                        operation_log_entry_id: *claimed_id,
+                                        operation: "<unresolved: no matching Project Operation Log entry>".to_string(),
+                                    });
+                                    provenance_inconsistencies.push(ProvenanceInconsistency {
+                                        dataset_id,
+                                        detail: format!("creation_provenance names operation_log_entry_id {claimed_id}, which does not exist in the Project Operation Log"),
+                                    });
+                                    reproducible = false;
+                                }
+                            }
+                            upstream_count += 1;
+                        }
+                        if !nodes.contains(&LineageNode::Dataset(input_dataset_id)) {
+                            nodes.push(LineageNode::Dataset(input_dataset_id));
+                        }
+                        queue.push(Item::Dataset(input_dataset_id));
                     }
-                    queue.push(Item::Dataset(parent_dataset_id));
+                    crate::types::DatasetCreationProvenance::Duplicate { source_dataset_id } => {
+                        let source_dataset_id = *source_dataset_id;
+                        edges.push(LineageEdge::DatasetDuplicated { from_dataset_id: source_dataset_id, to_dataset_id: dataset_id });
+                        upstream_count += 1;
+                        if !nodes.contains(&LineageNode::Dataset(source_dataset_id)) {
+                            nodes.push(LineageNode::Dataset(source_dataset_id));
+                        }
+                        queue.push(Item::Dataset(source_dataset_id));
+                    }
                 }
 
                 attach_report_edges(report_repo, LineageNode::Dataset(dataset_id), &mut nodes, &mut edges).await?;
@@ -913,7 +933,7 @@ async fn build_lineage_content(
         }
     }
 
-    Ok(LineageContent { nodes, edges, upstream_count, downstream_count: None, archived_or_purged, reproducible })
+    Ok(LineageContent { nodes, edges, upstream_count, downstream_count: None, archived_or_purged, reproducible, provenance_inconsistencies })
 }
 
 /// Real, end to end: `build_lineage_content` above queries already-real,

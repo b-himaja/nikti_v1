@@ -23,7 +23,7 @@ use crate::types::common::{EngineVersion, ProjectId, ReportKind, TableId, Timest
 use crate::types::report_registration::ReportRegistrationRequest;
 use crate::types::table::{ColumnDef, TableSchema};
 use crate::types::{
-    AdminState, CreationSource, Dataset, DescriptiveMetadata, Project, Report, SchemaRef, SourceProvenance, Table,
+    AdminState, CreationSource, Dataset, DatasetCreationProvenance, DescriptiveMetadata, Project, Report, SchemaRef, SourceProvenance, Table,
     TableDataRef, TableEventLogEntry, TableRegistrationError, TableRegistrationOutcome, TableRegistrationRequest,
     TableState, VersionInfo,
 };
@@ -137,6 +137,7 @@ pub fn load_into_project(project: &Project, table: &Table, dataset_id: Uuid, cre
         table.table_data_ref().content_ref.clone(),
         table.table_data_ref().data_fingerprint.clone(),
         created_at,
+        DatasetCreationProvenance::Imported { table_id: table.id() },
     )
 }
 

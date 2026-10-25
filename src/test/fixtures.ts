@@ -189,6 +189,7 @@ export function makeDataset(overrides: Partial<Dataset> = {}): Dataset {
     snapshots: [],
     snapshot_counter: 0,
     updated_at: 1_700_000_000_000,
+    creation_provenance: { Imported: { table_id: "11111111-1111-4111-8111-111111111111" } },
     ...overrides,
   };
 }

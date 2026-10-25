@@ -519,7 +519,7 @@ mod tests {
         project.operation_log_mut().append(crate::types::ProjectOperationLogEntry::new(Uuid::new_v4(), project_id, Uuid::new_v4(), 0, "x".to_string()));
         assert_eq!(project.dataset_ids().len(), 1);
 
-        let mut dataset = crate::types::Dataset::new(Uuid::new_v4(), project.id(), "d".to_string(), None, None, crate::types::table::TableSchema { columns: vec![] }, 0, "ref".to_string(), "fp".to_string(), 0);
+        let mut dataset = crate::types::Dataset::new(Uuid::new_v4(), project.id(), "d".to_string(), None, None, crate::types::table::TableSchema { columns: vec![] }, 0, "ref".to_string(), "fp".to_string(), 0, crate::types::DatasetCreationProvenance::Imported { table_id: Uuid::new_v4() });
         dataset.rename("renamed".to_string(), 1);
         assert_eq!(dataset.name(), "renamed");
     }

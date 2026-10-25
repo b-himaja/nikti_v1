@@ -21,7 +21,7 @@ mod tests {
     use crate::engines::{NativeTransformationEngine, TransformationEngine};
     use crate::types::common::ProjectId;
     use crate::types::table::TableSchema;
-    use crate::types::{Dataset, ProjectOperationLog, ProjectOperationLogEntry, TransformationOperation};
+    use crate::types::{Dataset, DatasetCreationProvenance, ProjectOperationLog, ProjectOperationLogEntry, TransformationOperation};
 
     fn sample_frame() -> LazyFrame {
         df!["id" => [1i64, 2, 3], "amount" => [10.0, 20.0, 30.0], "note" => ["a", "b", "c"]]
@@ -46,6 +46,7 @@ mod tests {
             "content/fp-initial.parquet".to_string(),
             "fp-initial".to_string(),
             0,
+            DatasetCreationProvenance::Imported { table_id: Uuid::new_v4() },
         );
         let mut log = ProjectOperationLog::new();
         assert_eq!(log.entries().len(), 0);
@@ -60,14 +61,27 @@ mod tests {
         // result — PROJECT_WORKSPACE_DESIGN_SPEC.md §1.7/§1.14
         // (SPEC_DIVERGENCES.md#P-1) — never a mutation of `input`.
         // `source_dataset_id` preserves lineage back to it.
-        let output = Dataset::new(output_id, project_id, "orders".to_string(), None, Some(input_id), results.schema(), results.row_count(), "content/fp-after-drop.parquet".to_string(), "fp-after-drop".to_string(), 1);
+        let log_entry_id = Uuid::new_v4();
+        let output = Dataset::new(
+            output_id,
+            project_id,
+            "orders".to_string(),
+            None,
+            Some(input_id),
+            results.schema(),
+            results.row_count(),
+            "content/fp-after-drop.parquet".to_string(),
+            "fp-after-drop".to_string(),
+            1,
+            DatasetCreationProvenance::TransformationOutput { input_dataset_id: input_id, operation_log_entry_ids: vec![log_entry_id] },
+        );
 
         // 3. Project Operation Log append — happens regardless of how
         // "trivial" the op is (Rule 6 / INV-020), and is the command
         // layer's job, never the engine's (INV-013). Tagged with the
         // real output Dataset's id.
         log.append(ProjectOperationLogEntry::new_transformation(
-            Uuid::new_v4(),
+            log_entry_id,
             project_id,
             output_id,
             1,

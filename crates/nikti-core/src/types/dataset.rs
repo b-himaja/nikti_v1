@@ -1,7 +1,46 @@
 use serde::{Deserialize, Serialize};
 
-use super::common::{DatasetId, ProjectId, ReportId, TableId, Timestamp};
+use super::common::{DatasetId, LogEntryId, ProjectId, ReportId, TableId, Timestamp};
 use super::table::TableSchema;
+
+/// Phase 3 item 2 (Lineage evidence integrity): an explicit, immutable
+/// record of *how* this Dataset came to exist, set once — at the single
+/// real place each kind is actually created
+/// (`table_workspace::load_into_project`/`project_workspace::load_table_as_dataset`,
+/// `project_workspace::run_transformation_steps`,
+/// `project_workspace::duplicate_dataset`) — and never changed
+/// afterward. Before this, Lineage inferred a transformation output
+/// from the *absence* of a `transformation_operation` log entry on a
+/// Dataset whose `source_dataset_id` was set (Phase 2 item 1) — absence-
+/// inference that would silently mislabel a real transformation output
+/// as a duplicate if its log write were ever missing or failed. This
+/// field removes that inference entirely: Lineage reads it directly
+/// (`commands::build_lineage_content`) and never re-derives "why" from
+/// the log. `source_table_id`/`source_dataset_id` on `Dataset` itself
+/// are deliberately NOT replaced by this field — they encode the
+/// immediate/ultimate parent pointers used for backward traversal (and,
+/// for `source_table_id` specifically, persist across a transformation
+/// or duplicate to the dataset's ultimate imported-Table origin, which
+/// this field does not and should not try to re-derive); this field
+/// encodes a narrower, different fact: specifically how *this* Dataset
+/// itself was created.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DatasetCreationProvenance {
+    /// Loaded directly from an Imported Table, no transformation
+    /// applied — `table.load_into_project`/`load_table_as_dataset`.
+    Imported { table_id: TableId },
+    /// A new output Dataset produced by running one or more operations
+    /// against `input_dataset_id` — `run_transformation`/
+    /// `apply_recipe_to_dataset`. `operation_log_entry_ids` names every
+    /// real Project Operation Log entry this creation is backed by, in
+    /// execution order — the real evidence Lineage reads directly,
+    /// never re-derived by scanning the log for entries that happen to
+    /// share this Dataset's id.
+    TransformationOutput { input_dataset_id: DatasetId, operation_log_entry_ids: Vec<LogEntryId> },
+    /// A verbatim copy of `source_dataset_id`, no transformation
+    /// applied — `duplicate_dataset`.
+    Duplicate { source_dataset_id: DatasetId },
+}
 
 /// A rollback point captured before an operation was applied. Datasets are
 /// working objects, not evidence (INV-003) — snapshots are workspace
@@ -101,9 +140,15 @@ pub struct Dataset {
     snapshots: Vec<DatasetSnapshot>,
     snapshot_counter: u32,
     updated_at: Timestamp,
+    creation_provenance: DatasetCreationProvenance,
 }
 
 impl Dataset {
+    /// `creation_provenance` is a required, not optional, parameter —
+    /// deliberately: an `Option`/default here would just reintroduce the
+    /// "absence means X" footgun at the type level that this field
+    /// exists to remove. Every real caller must state explicitly how
+    /// this specific Dataset came to exist.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         id: DatasetId,
@@ -116,6 +161,7 @@ impl Dataset {
         content_ref: String,
         content_fingerprint: String,
         updated_at: Timestamp,
+        creation_provenance: DatasetCreationProvenance,
     ) -> Self {
         Self {
             id,
@@ -131,6 +177,7 @@ impl Dataset {
             snapshots: Vec::new(),
             snapshot_counter: 0,
             updated_at,
+            creation_provenance,
         }
     }
 
@@ -152,6 +199,13 @@ impl Dataset {
 
     pub fn source_dataset_id(&self) -> Option<DatasetId> {
         self.source_dataset_id
+    }
+
+    /// Immutable since construction — no method here or anywhere else
+    /// ever changes it (see this type's module doc comment on
+    /// `DatasetCreationProvenance`).
+    pub fn creation_provenance(&self) -> &DatasetCreationProvenance {
+        &self.creation_provenance
     }
 
     pub fn schema(&self) -> &TableSchema {

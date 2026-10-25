@@ -38,7 +38,7 @@ pub use analysis_ruleset::{
     DefaultScope, DependencyType, DetailLevel, OnMissingDependency, OutputOptions, ProcedureDependency, SampleMode,
     SamplePolicy, TargetContract, VariableRole,
 };
-pub use dataset::{Dataset, DatasetError, DatasetSnapshot};
+pub use dataset::{Dataset, DatasetCreationProvenance, DatasetError, DatasetSnapshot};
 pub use definition_diagnostics::{DefinitionStatus, Diagnosable, Diagnostic, DiagnosticSeverity, DiagnosticType};
 pub use pending_transformation_plan::PendingTransformationPlan;
 pub use project::Project;
@@ -50,7 +50,7 @@ pub use report_analysis::AnalysisReport;
 pub use report_audit::{AuditContent, AuditReport, AuditStep};
 pub use report_inspection::InspectionReport;
 pub use report_comparison::{structural_diff, ComparisonContent, ComparisonOutcome, ComparisonReport, DiffEntry};
-pub use report_lineage::{LineageContent, LineageEdge, LineageNode, LineageReport};
+pub use report_lineage::{LineageContent, LineageEdge, LineageNode, LineageReport, ProvenanceInconsistency};
 pub use report_registration::{
     RegistrationError, RegistrationOutcome, ReportRegistrationRequest, ReportState, SourceContext,
     SourceContextKind, SourceEventRef, ValidationReportRegistrationRequest,

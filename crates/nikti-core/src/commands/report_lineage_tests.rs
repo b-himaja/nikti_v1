@@ -130,6 +130,19 @@ mod tests {
             "the real transformation step, tagged with the real output Dataset: {:?}",
             content.edges
         );
+        // Phase 3 item 2: found while fixing the absence-inference bug —
+        // the OLD check (`dataset.source_table_id()` being set) also
+        // false-positived here, since `source_table_id` is carried
+        // forward across a transformation to preserve the dataset's
+        // ultimate imported-Table origin. `transformed` was NOT loaded
+        // directly from `table1` — it was produced by a transformation —
+        // so it must never get its own LoadIntoProject edge, even though
+        // `transformed.source_table_id() == Some(table1.id())`.
+        assert!(
+            !content.edges.iter().any(|e| matches!(e, LineageEdge::LoadIntoProject { dataset_id, .. } if *dataset_id == transformed.id())),
+            "a transformation output must not also be labelled LoadIntoProject just because source_table_id was carried forward: {:?}",
+            content.edges
+        );
         // Phase 2 item 1 fix: a transformation-produced Dataset must
         // NEVER also surface as DatasetDuplicated — that edge asserts
         // "this came from duplicate_dataset," which is false here. Only
@@ -201,6 +214,73 @@ mod tests {
             "the real upstream transformation must still be found: {:?}",
             content.edges
         );
+    }
+
+    /// Phase 3 item 2's actual target case: a Dataset whose
+    /// `creation_provenance` genuinely says `TransformationOutput`, but
+    /// whose claimed Project Operation Log entry does not exist — a
+    /// missing or failed log write. Simulated directly (bypassing the
+    /// real command flow, which always keeps these in sync) by inserting
+    /// a hand-built Dataset and adding it to the project without ever
+    /// appending the log entry its own provenance names. The edge type
+    /// must stay `TransformationRun` — never silently reclassified as a
+    /// duplicate just because the log lookup fails — and the specific
+    /// missing reference must be surfaced in `provenance_inconsistencies`,
+    /// not hidden.
+    #[tokio::test]
+    async fn a_transformation_output_with_a_missing_log_entry_stays_transformation_run_and_flags_the_gap() {
+        use crate::repositories::{DatasetRepository, ProjectRepository};
+        use crate::types::{Dataset, DatasetCreationProvenance};
+
+        let h = Harness::new();
+        let scratch = TempDir::new();
+        let uri = write_csv(scratch.path(), "orders.csv", "id,amount\n1,10.5\n2,20.0\n");
+        let table1 = commands::import_table(&h.table_repo, &h.report_repo, &h.content_store, ImportSource { uri }, 1_000, "tester".to_string()).await.unwrap();
+        let project = project_workspace::create_project(&h.project_repo, "P".to_string(), 1_000).await.unwrap();
+        let dataset = project_workspace::load_table_as_dataset(&h.table_repo, &h.dataset_repo, &h.project_repo, project.id(), table1.id(), "orders".to_string(), 1_500).await.unwrap();
+
+        let missing_log_entry_id = Uuid::new_v4();
+        let broken_output = Dataset::new(
+            Uuid::new_v4(),
+            project.id(),
+            "orders_broken".to_string(),
+            dataset.source_table_id(),
+            Some(dataset.id()),
+            dataset.schema().clone(),
+            dataset.row_count(),
+            dataset.content_ref().to_string(),
+            dataset.content_fingerprint().to_string(),
+            2_000,
+            DatasetCreationProvenance::TransformationOutput { input_dataset_id: dataset.id(), operation_log_entry_ids: vec![missing_log_entry_id] },
+        );
+        h.dataset_repo.insert(broken_output.clone()).await.unwrap();
+        let mut proj = h.project_repo.get(project.id()).await.unwrap().unwrap();
+        proj.add_dataset(broken_output.id());
+        // Deliberately NOT appended: no ProjectOperationLogEntry for
+        // missing_log_entry_id anywhere — this IS the simulated failure.
+        h.project_repo.save(proj).await.unwrap();
+
+        let outcome = commands::generate_lineage_report(&h.table_repo, &h.dataset_repo, &h.project_repo, &h.report_repo, LineageQueryObject::Dataset(broken_output.id()), 3_000, "tester".to_string())
+            .await
+            .unwrap();
+        let content = extract_content(&h, outcome).await;
+
+        assert!(
+            content.edges.iter().any(|e| matches!(e, LineageEdge::TransformationRun { dataset_id, operation_log_entry_id, .. } if *dataset_id == broken_output.id() && *operation_log_entry_id == missing_log_entry_id)),
+            "creation_provenance is authoritative for the edge TYPE — must stay TransformationRun even though the log entry can't be found: {:?}",
+            content.edges
+        );
+        assert!(
+            !content.edges.iter().any(|e| matches!(e, LineageEdge::DatasetDuplicated { to_dataset_id, .. } if *to_dataset_id == broken_output.id())),
+            "must never be silently reclassified as a duplicate just because the log lookup failed: {:?}",
+            content.edges
+        );
+        assert!(
+            content.provenance_inconsistencies.iter().any(|i| i.dataset_id == broken_output.id() && i.detail.contains(&missing_log_entry_id.to_string())),
+            "the specific missing log entry must be surfaced, not hidden: {:?}",
+            content.provenance_inconsistencies
+        );
+        assert!(!content.reproducible, "an unresolved provenance reference means the graph is not fully verifiable");
     }
 
     /// Part C: an archived node stops traversal past it, and

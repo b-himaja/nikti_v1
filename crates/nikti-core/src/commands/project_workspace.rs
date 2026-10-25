@@ -29,7 +29,7 @@ use crate::repositories::{DatasetRepository, KnowledgeRepository, PendingPlanRep
 use crate::types::common::{AnalysisRulesetId, DatasetId, ProjectId, ReportId, Timestamp, ValidationRulesetId};
 use crate::types::report_registration::SourceContext;
 use crate::types::{
-    CreationSource, CreationSourceType, Dataset, DefinitionStatus, PendingTransformationPlan, Project, ProjectOperationLogEntry, Recipe,
+    CreationSource, CreationSourceType, Dataset, DatasetCreationProvenance, DefinitionStatus, PendingTransformationPlan, Project, ProjectOperationLogEntry, Recipe,
     RegistrationOutcome, ReportRegistrationRequest, SourceProvenance, SourceType, TransformationOperation, VersionState,
 };
 use crate::types::AnalysisVersionState;
@@ -122,6 +122,7 @@ pub async fn load_table_as_dataset(
         table.table_data_ref().content_ref.clone(),
         table.table_data_ref().data_fingerprint.clone(),
         created_at,
+        DatasetCreationProvenance::Imported { table_id: table.id() },
     );
     dataset_repo.insert(dataset.clone()).await?;
 
@@ -147,6 +148,7 @@ pub async fn duplicate_dataset(dataset_repo: &impl DatasetRepository, project_re
         source.content_ref().to_string(),
         source.content_fingerprint().to_string(),
         created_at,
+        DatasetCreationProvenance::Duplicate { source_dataset_id: source.id() },
     );
     dataset_repo.insert(duplicate.clone()).await?;
 
@@ -349,6 +351,11 @@ async fn run_transformation_steps(
         current_content_ref,
         current_fingerprint,
         created_at,
+        // Phase 3 item 2: the real list of every log entry this output's
+        // creation is actually backed by — Lineage reads this directly,
+        // never re-derives it later by scanning the log for entries that
+        // happen to share this Dataset's id.
+        DatasetCreationProvenance::TransformationOutput { input_dataset_id: input_dataset.id(), operation_log_entry_ids: operation_log_entry_ids.clone() },
     );
     dataset_repo.insert(output_dataset.clone()).await?;
     project.add_dataset(output_dataset.id());
