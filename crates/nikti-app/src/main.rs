@@ -13,6 +13,12 @@ use tauri::Manager;
 
 fn main() {
     tauri::Builder::default()
+        // Stage 2A item 1: the real file picker for `table.import`/
+        // `table.reimport_as_new` needs the dialog plugin's own ACL
+        // permission (see `capabilities/default.json`) — unlike the
+        // app's own `#[tauri::command]`s, a plugin command is gated by
+        // Tauri's capability system even in dev.
+        .plugin(tauri_plugin_dialog::init())
         // Table Repository Workspace DI: one shared instance per
         // repository, managed by Tauri and handed to command wrappers as
         // `tauri::State<..>`. Still the `testing::InMemory*` reference

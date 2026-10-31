@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Default capability for the main window. The app's own #[tauri::command]s need no ACL entry (Tauri only gates plugin commands this way); this file exists solely to grant the dialog plugin's file-open permission for Stage 2A item 1's real import picker.",
+  "windows": ["main"],
+  "permissions": ["core:default", "dialog:allow-open"]
+}

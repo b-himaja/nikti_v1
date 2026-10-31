@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 
+import { open } from "@tauri-apps/plugin-dialog";
+
 import {
   archiveTable,
   copyTableId,
@@ -69,12 +71,55 @@ export function Toolbar({ tableId, allowed, onAfterAction }: Props) {
 
   const noSelection = !tableId;
 
+  // Stage 2A item 1: the dialog shows both CSV and Excel files (so a
+  // user who picks an Excel file gets an honest, specific message
+  // rather than the picker silently hiding that option), but only a
+  // .csv path is ever handed to the backend — `read_csv` is the only
+  // parser that exists (Stage 1 audit, Part 1).
+  async function pickDataFilePath(): Promise<string | null> {
+    const selected = await open({
+      multiple: false,
+      directory: false,
+      filters: [{ name: "Data files", extensions: ["csv", "xlsx", "xls"] }],
+    });
+    if (!selected || Array.isArray(selected)) return null;
+    return selected;
+  }
+
+  function isCsvPath(path: string): boolean {
+    return path.toLowerCase().endsWith(".csv");
+  }
+
   return (
     <div role="toolbar" aria-label="Table Repository Workspace toolbar">
-      <button type="button" onClick={() => run("table.import", () => importTableWorkspace(""))}>
+      <button
+        type="button"
+        onClick={async () => {
+          const path = await pickDataFilePath();
+          if (!path) return;
+          if (!isCsvPath(path)) {
+            setMessage("table.import: Excel import is not available in this version — choose a .csv file");
+            return;
+          }
+          await run("table.import", () => importTableWorkspace(path));
+        }}
+      >
         table.import
       </button>
-      <button type="button" disabled={noSelection} onClick={() => tableId && run("table.reimport_as_new", () => reimportTableAsNew(tableId, ""))}>
+      <button
+        type="button"
+        disabled={noSelection}
+        onClick={async () => {
+          if (!tableId) return;
+          const path = await pickDataFilePath();
+          if (!path) return;
+          if (!isCsvPath(path)) {
+            setMessage("table.reimport_as_new: Excel import is not available in this version — choose a .csv file");
+            return;
+          }
+          await run("table.reimport_as_new", () => reimportTableAsNew(tableId, path));
+        }}
+      >
         table.reimport_as_new
       </button>
       <button

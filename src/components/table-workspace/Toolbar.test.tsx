@@ -10,6 +10,11 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => invokeMock(...args),
 }));
 
+const openDialogMock = vi.fn();
+vi.mock("@tauri-apps/plugin-dialog", () => ({
+  open: (...args: unknown[]) => openDialogMock(...args),
+}));
+
 // Toolbar's own `useEffect` calls `list_projects` on every mount (to
 // populate the target-project <select> for table.load_into_project) —
 // every test renders the Toolbar, so every test needs a baseline
@@ -33,6 +38,7 @@ beforeEach(() => {
 
 afterEach(() => {
   invokeMock.mockReset();
+  openDialogMock.mockReset();
   useUiStore.setState({ activeWorkspace: "table-repository", activeProjectId: null, handoffDataset: null });
 });
 
@@ -134,6 +140,53 @@ describe("Toolbar", () => {
     expect(useUiStore.getState().activeWorkspace).toBe("project");
     expect(useUiStore.getState().activeProjectId).toBe("p1");
     expect(useUiStore.getState().handoffDataset).toEqual(dataset);
+  });
+
+  describe("Stage 2A item 1: real file picker for table.import/reimport_as_new", () => {
+    it("table.import: picking a real .csv path calls import_table with that exact path, never a hardcoded empty string", async () => {
+      const table = makeTable();
+      openDialogMock.mockResolvedValue("/home/user/orders.csv");
+      mockInvoke({ import_table: table });
+      render(<Toolbar tableId={null} allowed={null} onAfterAction={() => {}} />);
+
+      fireEvent.click(screen.getByRole("button", { name: "table.import" }));
+
+      await screen.findByText(/table\.import/);
+      expect(invokeMock).toHaveBeenCalledWith("import_table", { uri: "/home/user/orders.csv" });
+    });
+
+    it("table.import: picking a non-csv file shows the honest Excel-unavailable message and never calls import_table", async () => {
+      openDialogMock.mockResolvedValue("/home/user/orders.xlsx");
+      render(<Toolbar tableId={null} allowed={null} onAfterAction={() => {}} />);
+
+      fireEvent.click(screen.getByRole("button", { name: "table.import" }));
+
+      await screen.findByText(/Excel import is not available in this version/);
+      expect(invokeMock).not.toHaveBeenCalledWith("import_table", expect.anything());
+    });
+
+    it("table.import: cancelling the picker (null) calls neither the message update nor import_table", async () => {
+      openDialogMock.mockResolvedValue(null);
+      render(<Toolbar tableId={null} allowed={null} onAfterAction={() => {}} />);
+
+      fireEvent.click(screen.getByRole("button", { name: "table.import" }));
+
+      await Promise.resolve();
+      expect(screen.getByRole("status")).toHaveTextContent("(no command run yet)");
+      expect(invokeMock).not.toHaveBeenCalledWith("import_table", expect.anything());
+    });
+
+    it("table.reimport_as_new: picking a real .csv path calls reimport_table_as_new with the selected table id and that exact path", async () => {
+      const table = makeTable();
+      openDialogMock.mockResolvedValue("/home/user/orders_v2.csv");
+      mockInvoke({ reimport_table_as_new: table });
+      render(<Toolbar tableId="t1" allowed={makeAllowedActions()} onAfterAction={() => {}} />);
+
+      fireEvent.click(screen.getByRole("button", { name: "table.reimport_as_new" }));
+
+      await screen.findByText(/table\.reimport_as_new/);
+      expect(invokeMock).toHaveBeenCalledWith("reimport_table_as_new", { originalTableId: "t1", uri: "/home/user/orders_v2.csv" });
+    });
   });
 
   it("table.create_project_from_table: confirming closes the hand-off loop with the real returned Project and Dataset, no project selection required", async () => {
