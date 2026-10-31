@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { duplicateDataset, listValidationRulesetVersions, listValidationRulesets, runAnalysisOnDataset, runValidationOnDataset, transformDataset } from "../../utils/ipc";
+import { duplicateDataset, generateLineageReport, listValidationRulesetVersions, listValidationRulesets, runAnalysisOnDataset, runValidationOnDataset, transformDataset } from "../../utils/ipc";
 import type { Dataset, RegistrationOutcome, ValidationRulesetSummary, ValidationRulesetVersionSummary } from "../../utils/ipc";
 
 interface Props {
@@ -154,6 +154,21 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
 
         <button type="button" onClick={onOpenExportDialog}>
           dataset.export_as_table
+        </button>
+
+        {/* Stage 2A item 5: the generator was already fully real and
+           correctly wired (Stage 1 audit confirmed) but had zero UI
+           callers anywhere — this is that first caller. Reuses the same
+           onReportRegistered hand-off as run_validation/run_analysis so
+           the result opens in the Report Viewer the same way. */}
+        <button
+          type="button"
+          onClick={async () => {
+            const outcome = await run("dataset.generate_lineage_report", () => generateLineageReport(null, dataset.id));
+            if (outcome) onReportRegistered(reportIdFromOutcome(outcome as RegistrationOutcome));
+          }}
+        >
+          dataset.generate_lineage_report
         </button>
       </div>
 

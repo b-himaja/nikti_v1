@@ -82,6 +82,19 @@ describe("DatasetWorkspace", () => {
     expect(onDatasetChange).not.toHaveBeenCalled();
   });
 
+  it("Stage 2A item 5: dataset.generate_lineage_report dispatches generate_lineage_report with the real Dataset id (never a Table id) and opens the real returned report via onReportRegistered", async () => {
+    const dataset = makeDataset();
+    const outcome = makeRegistrationOutcome({ report_id: "lineage-report-1" });
+    mockInvoke({ generate_lineage_report: outcome });
+    const onReportRegistered = vi.fn();
+
+    render(<DatasetWorkspace dataset={dataset} onDatasetChange={() => {}} onOpenExportDialog={() => {}} onReportRegistered={onReportRegistered} />);
+    fireEvent.click(screen.getByRole("button", { name: "dataset.generate_lineage_report" }));
+
+    expect(invokeMock).toHaveBeenCalledWith("generate_lineage_report", { tableId: null, datasetId: dataset.id });
+    await waitFor(() => expect(onReportRegistered).toHaveBeenCalledWith("lineage-report-1"));
+  });
+
   it("dataset.export_as_table opens the export dialog rather than exporting inline — no direct export_dataset_as_table call from this toolbar", () => {
     const onOpenExportDialog = vi.fn();
     render(<DatasetWorkspace dataset={makeDataset()} onDatasetChange={() => {}} onOpenExportDialog={onOpenExportDialog} onReportRegistered={() => {}} />);
