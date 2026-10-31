@@ -88,4 +88,17 @@ pub enum CommandError {
     /// is built (tracked prerequisite, not implemented in this task).
     #[error("report {report_id} cannot be archived/restored yet: REPORT_REPOSITORY_DESIGN_SPEC.md §7's governance audit-event system (the §7.8 atomic audit-plus-state-change rule) is not implemented — this is a tracked prerequisite, not a permanent restriction")]
     ReportGovernanceAuditNotImplemented { report_id: ReportId },
+    /// Stage 2A item 2: replaces every `todo!()` previously reachable from
+    /// a registered Tauri command (`commands_delegation_tests.rs`'s
+    /// `none_of_the_nineteen_table_commands_contain_todo_any_more` and
+    /// `sweep_wiring_tests.rs`'s `ALLOWED_TODO_COMMANDS` both already
+    /// named these 8 as genuine, deliberate gaps — this is Rule 9's "not
+    /// executed, with a reason" discipline applied to that same list at
+    /// the command layer, not new discovery). `feature` is the
+    /// human-readable action that was attempted; `reason` explains why it
+    /// doesn't exist yet and, where one exists, cites the spec section
+    /// the real implementation would need to satisfy. Never a panic — an
+    /// unmet precondition is always a typed, reported outcome.
+    #[error("{feature} is not available yet: {reason}")]
+    NotImplemented { feature: String, reason: String },
 }

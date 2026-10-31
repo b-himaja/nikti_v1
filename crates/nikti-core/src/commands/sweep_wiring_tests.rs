@@ -250,37 +250,21 @@ mod tests {
     // ---- 3. Completeness: no undocumented todo!()/unimplemented!() ------
 
     /// Every command in `commands.rs` must be free of `todo!()`/
-    /// `unimplemented!()` UNLESS its name appears in this exact allow-list
-    /// — the genuine gaps this task's Output names (plus the one
-    /// ambiguous case, `open_table`, listed alongside them since it is
-    /// likewise intentionally left unresolved rather than guessed).
-    /// Fixing any of these in a future task means deleting it from this
-    /// list, not leaving a stale exemption around — the same discipline
-    /// `commands_delegation_tests::none_of_the_nineteen_table_commands_contain_todo_any_more`
+    /// `unimplemented!()` UNLESS its name appears in this exact allow-list.
+    /// Stage 2A item 2 removed the last 8 entries that used to live here
+    /// (`create_dataset`, `transform_dataset_many`, `promote_recipe`,
+    /// `open_table`, `inspect_table`, `validate_table`, `analyse_native`,
+    /// `analyse_python`) — each now returns `CommandError::NotImplemented`
+    /// instead of panicking (see `not_implemented_tests.rs`), so the list
+    /// is empty rather than deleted outright: a future genuine gap still
+    /// has a place to be named explicitly instead of silently panicking
+    /// again. Fixing (or re-stubbing) anything in `commands.rs` means
+    /// updating this list deliberately, not leaving it stale — the same
+    /// discipline `commands_delegation_tests::none_of_the_nineteen_table_commands_contain_todo_any_more`
     /// already applies to the 19-command Table Repository set.
-    ///
-    /// `generate_lineage`/`generate_comparison` were removed here by the
-    /// Audit #3 cleanup task: confirmed directly (real, non-stub
-    /// `generate_lineage_report`/`generate_comparison_report` functions
-    /// exist in this file, extensively tested) that both are fully
-    /// wired — these two entries never matched any real function name
-    /// anyway (this loop matches on exact function name, and no
-    /// function here is literally named `generate_lineage` or
-    /// `generate_comparison`), so removing them changes nothing this
-    /// test checks; they were purely stale bookkeeping left behind once
-    /// `_report` was appended to both real names.
     #[test]
     fn no_command_in_commands_rs_contains_todo_unless_explicitly_listed_as_a_genuine_gap() {
-        const ALLOWED_TODO_COMMANDS: &[&str] = &[
-            "create_dataset",
-            "transform_dataset_many",
-            "promote_recipe",
-            "open_table",
-            "inspect_table",
-            "validate_table",
-            "analyse_native",
-            "analyse_python",
-        ];
+        const ALLOWED_TODO_COMMANDS: &[&str] = &[];
 
         let raw = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/commands/commands.rs")).unwrap();
         // Strip doc-comment lines first — several legitimately narrate

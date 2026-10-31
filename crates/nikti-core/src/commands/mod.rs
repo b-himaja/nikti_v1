@@ -26,6 +26,8 @@ mod report_lineage_tests;
 mod report_comparison_tests;
 #[cfg(test)]
 mod report_audit_tests;
+#[cfg(test)]
+mod not_implemented_tests;
 
 pub use commands::*;
 pub use errors::CommandError;

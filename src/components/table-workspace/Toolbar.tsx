@@ -14,7 +14,6 @@ import {
   restoreTable,
   retryTableAvailabilityCheck,
   routeTableAnalysis,
-  routeTableInspection,
   routeTableValidation,
 } from "../../utils/ipc";
 import { importTableWorkspace } from "../../utils/ipc";
@@ -172,12 +171,16 @@ export function Toolbar({ tableId, allowed, onAfterAction }: Props) {
       >
         table.create_project_from_table
       </button>
-      <button
-        type="button"
-        disabled={noSelection || !allowed?.route_inspection}
-        title={allowed && !allowed.route_inspection ? "Not allowed for this Table's current state" : undefined}
-        onClick={() => tableId && run("table.route_inspection", () => routeTableInspection(tableId))}
-      >
+      {/* Stage 2A item 2: unconditionally disabled, not state-gated — this
+         used to be a live crash risk (an enabled button wired straight to
+         a `todo!()`, the Stage 1 audit's top stability finding). Manual
+         re-inspection is now a deliberate non-goal, not a missing
+         feature: CLAUDE.md INV-011 ("Inspection Is Fixed and
+         Non-Configurable") plus the fact that every Table already gets
+         its one Inspection Report automatically at import time — the
+         same honest "not yet available" pattern already used for
+         Promote-to-Recipe and the Data Dictionary action. */}
+      <button type="button" disabled title="Manual re-inspection is not available — Inspection is automatic and non-configurable (CLAUDE.md INV-011); every Table already received its Inspection Report at import time">
         table.route_inspection
       </button>
       <button

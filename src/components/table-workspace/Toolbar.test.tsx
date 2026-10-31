@@ -69,7 +69,6 @@ describe("Toolbar", () => {
       ["table.open_readonly", "open_readonly"],
       ["table.load_into_project", "load_into_project"],
       ["table.create_project_from_table", "load_into_project"],
-      ["table.route_inspection", "route_inspection"],
       ["table.route_validation", "route_validation"],
       ["table.route_analysis", "route_analysis"],
       ["table.archive", "archive"],
@@ -140,6 +139,13 @@ describe("Toolbar", () => {
     expect(useUiStore.getState().activeWorkspace).toBe("project");
     expect(useUiStore.getState().activeProjectId).toBe("p1");
     expect(useUiStore.getState().handoffDataset).toEqual(dataset);
+  });
+
+  it("Stage 2A item 2: table.route_inspection is always disabled with an honest tooltip, regardless of AllowedActions — manual re-inspection is a deliberate non-goal (CLAUDE.md INV-011), not a gated-by-state feature", () => {
+    render(<Toolbar tableId="t1" allowed={makeAllowedActions({ route_inspection: true })} onAfterAction={() => {}} />);
+    const button = screen.getByRole("button", { name: "table.route_inspection" });
+    expect(button).toHaveProperty("disabled", true);
+    expect(button).toHaveAttribute("title", expect.stringContaining("Inspection is automatic and non-configurable"));
   });
 
   describe("Stage 2A item 1: real file picker for table.import/reimport_as_new", () => {

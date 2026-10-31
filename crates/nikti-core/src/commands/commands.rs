@@ -79,6 +79,7 @@ async fn run_import_pipeline(
 /// Rule 9 / frozen sidecar contract: `analyse_python` cannot always produce
 /// a report — a down/timed-out/crashed/unimplemented sidecar resolves to
 /// `NotExecuted` with a reason, never a partial `AnalysisReport`.
+#[derive(Debug)]
 pub enum AnalysisCommandOutcome {
     Completed(AnalysisReport),
     NotExecuted { reason: String },
@@ -545,18 +546,24 @@ pub async fn table_allowed_actions(table_repo: &impl TableRepository, table_id: 
 /// only ever call the two specific successors). Left as `todo!()` rather
 /// than arbitrarily picking one.
 pub async fn open_table(_table_id: TableId) -> Result<Table, CommandError> {
-    todo!()
+    Err(CommandError::NotImplemented {
+        feature: "table.open_table".to_string(),
+        reason: "superseded by two more precise commands before it was ever wired to a caller — TABLE_REPOSITORY_DESIGN_SPEC.md's Part A naming correction split this into open_table_readonly (data view) and open_table_information (metadata view); use one of those instead".to_string(),
+    })
 }
 
-/// GENUINE GAP — see this task's Output. The Inspection Engine and
-/// automatic import-time trigger are both real
-/// (`table_workspace::register_content_as_table`), but there is no
-/// standalone "re-run Inspection on an already-registered Table"
-/// orchestration anywhere — that sequence (load the Table's real content
-/// via `ParquetContentStore`, call `NativeInspectionEngine::inspect`,
-/// register the report) was never built as its own callable unit.
+/// Stage 2A item 2: Inspection is automatic and non-configurable
+/// (CLAUDE.md INV-011; the real, unconditional import-time trigger is
+/// `table_workspace::register_content_as_table`) — a standalone "re-run
+/// Inspection on demand" command is a deliberate non-goal, not a missing
+/// feature, so this returns `NotImplemented` rather than ever being built
+/// out. `table.route_inspection`'s UI button is disabled for the same
+/// reason (see Toolbar.tsx).
 pub async fn inspect_table(_table_id: TableId) -> Result<InspectionReport, CommandError> {
-    todo!()
+    Err(CommandError::NotImplemented {
+        feature: "table.route_inspection".to_string(),
+        reason: "manual re-inspection is intentionally unsupported — CLAUDE.md INV-011 (\"Inspection Is Fixed and Non-Configurable\"); every Table already receives its one Inspection Report automatically at import time".to_string(),
+    })
 }
 
 /// GENUINE GAP — see this task's Output. `validate_standard`/
@@ -570,7 +577,10 @@ pub async fn validate_table(
     _table_id: TableId,
     _ruleset_id: ValidationRulesetId,
 ) -> Result<ValidationReport, CommandError> {
-    todo!()
+    Err(CommandError::NotImplemented {
+        feature: "validate_table (Run Validation against a Table target)".to_string(),
+        reason: "VALIDATION_DESIGN_SPEC.md §4 (Run Validation) specifies both Table and Dataset targets, but only the Dataset-target orchestration was ever built (project_workspace::run_validation_on_dataset) — run validation against a Dataset instead".to_string(),
+    })
 }
 
 /// GENUINE GAP — see this task's Output. Same shape as `validate_table`:
@@ -583,7 +593,10 @@ pub async fn analyse_native(
     _table_id: TableId,
     _ruleset_id: AnalysisRulesetId,
 ) -> Result<AnalysisReport, CommandError> {
-    todo!()
+    Err(CommandError::NotImplemented {
+        feature: "analyse_native (Run Analysis against a Table target)".to_string(),
+        reason: "ANALYSIS_DESIGN_SPEC.md §4 (Run Analysis) specifies both Table and Dataset targets, but only the Dataset-target orchestration was ever built (project_workspace::run_analysis_on_dataset) — run analysis against a Dataset instead".to_string(),
+    })
 }
 
 /// GENUINE GAP — see this task's Output. Same Table-target orchestration
@@ -598,7 +611,10 @@ pub async fn analyse_python(
     _ruleset_id: AnalysisRulesetId,
     _backend: ComputeBackend,
 ) -> Result<AnalysisCommandOutcome, CommandError> {
-    todo!()
+    Err(CommandError::NotImplemented {
+        feature: "analyse_python (Python-sidecar-backed Analysis)".to_string(),
+        reason: "two independent gaps, not one: the Table-target orchestration this command would need is the same missing piece as analyse_native, and ADR 0007 separately concluded the Python-backed exception list is empty for all 19 frozen V1 procedures (no PythonAnalysisClient implementation exists to call) — native Analysis is the only real path today".to_string(),
+    })
 }
 
 /// INV-013: Dataset targets only — there is no Table-accepting overload,
@@ -636,7 +652,10 @@ pub async fn transform_dataset_many(
     operation: TransformationOperation,
 ) -> Result<Dataset, CommandError> {
     let _ = (dataset_ids, operation);
-    todo!()
+    Err(CommandError::NotImplemented {
+        feature: "transform_dataset_many (multi-Dataset transformation operations, e.g. join/append)".to_string(),
+        reason: "PROJECT_WORKSPACE_DESIGN_SPEC.md §1.7 (Project Dataset Rule) covers single-Dataset transformation; the engine-level multi-Dataset operation itself is real and tested (TransformationEngine::transform_many), but the command-layer orchestration that fetches several Datasets, calls it, and logs the result was never built — single-Dataset transform_dataset is the only wired path today".to_string(),
+    })
 }
 
 /// Wired to `project_workspace::apply_recipe_to_dataset` — the thin part
@@ -678,7 +697,10 @@ pub async fn apply_recipe(
 /// its selection mechanism itself has a separate, deeper divergence from
 /// the spec's Promotion design; see SPEC_DIVERGENCES.md#R-1.
 pub async fn promote_recipe(_source_operation_log_entry: LogEntryId) -> Result<Recipe, CommandError> {
-    todo!()
+    Err(CommandError::NotImplemented {
+        feature: "project_operation_log.promote_to_recipe".to_string(),
+        reason: "RECIPE_SYSTEM_DESIGN_SPEC.md §10.16's own cross-reference note names this exact gap: this command's signature is incompatible with the real, tested project_workspace::promote_operation_log_to_recipe (it needs a project-owning-this-log-entry reverse lookup that exists nowhere in this codebase) — a known implementation gap, not a deviation from the design".to_string(),
+    })
 }
 
 /// The starting point for a lineage query — either a Table or a Dataset,
@@ -1096,7 +1118,10 @@ pub async fn create_dataset(
     _source_table_id: Option<TableId>,
     _name: String,
 ) -> Result<Dataset, CommandError> {
-    todo!()
+    Err(CommandError::NotImplemented {
+        feature: "create_dataset (a blank Dataset with no Table ancestor)".to_string(),
+        reason: "PROJECT_WORKSPACE_DESIGN_SPEC.md §1.7 (Project Dataset Rule) describes Datasets as derived from an imported Table; no real implementation exists for the source_table_id: None case — project_workspace::load_table_as_dataset only covers Datasets created from an existing Table".to_string(),
+    })
 }
 
 /// Project Workspace UI wiring task, Part A: `open_project`,
