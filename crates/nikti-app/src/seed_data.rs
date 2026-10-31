@@ -12,10 +12,13 @@
 
 use nikti_core::repositories::knowledge_repository::testing::InMemoryKnowledgeRepository;
 use nikti_core::repositories::KnowledgeRepository;
+use nikti_core::types::analysis_procedure_params::{AnalysisProcedureParams, BoundaryMethod};
 use nikti_core::types::validation_function_params::ValidationFunctionParams;
 use nikti_core::types::{
-    BindingMode, RuleNullPolicy, RuleTarget, RulesetMissingValuePolicy, ScalarValue, Severity,
-    ValidationRule, ValidationRuleset, ValidationRulesetVersion, ValidationTargetType,
+    AggFunc, AnalysisProcedure, AnalysisProcedureTarget, AnalysisRuleset, AnalysisRulesetVersion,
+    BindingMode, DefaultScope, OutputOptions, RuleNullPolicy, RuleTarget, RulesetMissingValuePolicy,
+    ScalarValue, Severity, TargetContract, ValidationRule, ValidationRuleset, ValidationRulesetVersion,
+    ValidationTargetType,
 };
 use uuid::Uuid;
 
@@ -82,6 +85,55 @@ pub async fn seed_demo_validation_ruleset(repo: &InMemoryKnowledgeRepository, cr
     repo.store_validation_ruleset(ruleset).await.expect("seeding the in-memory Knowledge Repository cannot fail");
 }
 
+fn procedure(name: &str, params: AnalysisProcedureParams, display_order: u32, column: &str) -> AnalysisProcedure {
+    AnalysisProcedure::new(Uuid::new_v4(), name.to_string(), params, true, display_order, AnalysisProcedureTarget::columns(&[column]), OutputOptions::default(), vec![], String::new(), vec![])
+}
+
+/// Stage 2B item 3: Analysis parity with item 4's Validation seeding —
+/// same reasoning (no Ruleset Manager exists to author one through the
+/// UI, INV-009 keeps Analysis authoring Table-Repository-only regardless),
+/// same real authoring + definition-validation path
+/// (`AnalysisRulesetVersion::new` runs real diagnostics at construction,
+/// `activate_version` is the same gate Validation's seed goes through).
+/// AP-001 (Scope & Variable Role Setup) is auto-inserted by
+/// `AnalysisRulesetVersion::new` — never constructed by hand here.
+/// 3 real procedures against `demo/orders_messy.csv`'s `amount`/`status`
+/// columns: a distribution/outlier explorer (the task's own example) plus
+/// two summary procedures.
+pub async fn seed_demo_analysis_ruleset(repo: &InMemoryKnowledgeRepository, created_at: i64) {
+    let procedures = vec![
+        procedure("Amount distribution & outliers", AnalysisProcedureParams::DistributionBoundaryExplorer { column: "amount".to_string(), method: BoundaryMethod::Iqr }, 1, "amount"),
+        procedure("Amount column properties", AnalysisProcedureParams::ColumnPropertyExplorer { columns: vec!["amount".to_string()] }, 2, "amount"),
+        procedure("Average amount by status", AnalysisProcedureParams::GroupedSummary { group_by: vec!["status".to_string()], measure_column: "amount".to_string(), agg: AggFunc::Mean }, 3, "status"),
+    ];
+
+    let version = AnalysisRulesetVersion::new(
+        Uuid::new_v4(),
+        1,
+        created_at,
+        "nikti-app (seeded demo content)".to_string(),
+        "Initial demo release".to_string(),
+        None,
+        "1.0".to_string(),
+        "1.0.0".to_string(),
+        "0.1.0".to_string(),
+        "seed-demo-analysis-v1".to_string(),
+        TargetContract::new(vec![], None, vec![]),
+        DefaultScope::default(),
+        procedures,
+    )
+    .expect("seeded demo analysis ruleset must pass real definition validation");
+    let version_id = version.analysis_ruleset_version_id();
+
+    let mut ruleset = AnalysisRuleset::new(Uuid::new_v4(), "Orders Distribution Ruleset".to_string(), created_at, "nikti-app (seeded demo content)".to_string(), vec!["demo".to_string()], "Seeded at app startup for the Stage 2B demo — matches demo/orders_messy.csv's columns.".to_string(), version);
+
+    ruleset
+        .activate_version(version_id, created_at, "nikti-app (seeded demo content)".to_string())
+        .expect("seeded demo analysis ruleset must pass the same activation gate a real author would face");
+
+    repo.store_analysis_ruleset(ruleset).await.expect("seeding the in-memory Knowledge Repository cannot fail");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,5 +183,39 @@ mod tests {
 
         let result = ruleset.activate_version(version_id, 2_000, "test".to_string());
         assert!(result.is_err(), "a target with zero columns must be rejected by the real validation gate, exactly as it would be for a UI-authored ruleset");
+    }
+
+    // ---- Stage 2B item 3: Analysis parity ------------------------------
+
+    #[tokio::test]
+    async fn seeded_analysis_ruleset_is_active_with_four_procedures_including_the_auto_inserted_ap001_and_is_listable() {
+        let repo = InMemoryKnowledgeRepository::new();
+        seed_demo_analysis_ruleset(&repo, 1_000).await;
+
+        let summaries = commands::list_analysis_rulesets(&repo).await.unwrap();
+        assert_eq!(summaries.len(), 1);
+        assert_eq!(summaries[0].name, "Orders Distribution Ruleset");
+
+        let versions = commands::list_analysis_ruleset_versions(&repo, summaries[0].ruleset_id).await.unwrap();
+        assert_eq!(versions.len(), 1);
+        assert_eq!(versions[0].state, nikti_core::types::AnalysisVersionState::Active, "must be Active, not left Draft");
+        assert_eq!(versions[0].procedure_count, 4, "the 3 real procedures plus the auto-inserted AP-001");
+    }
+
+    /// Same proof as Validation's, for Analysis: `activate_version`'s real
+    /// gate genuinely runs rather than being bypassed. Two procedures
+    /// sharing the same `procedure_id` is a real error-severity
+    /// diagnostic (duplicate_procedure_id — the same shared diagnostic
+    /// check both engines use).
+    #[test]
+    fn analysis_activate_version_genuinely_rejects_a_duplicate_procedure_id_rather_than_being_bypassed() {
+        let shared_id = Uuid::new_v4();
+        let make = || AnalysisProcedure::new(shared_id, "dup".to_string(), AnalysisProcedureParams::ColumnPropertyExplorer { columns: vec!["x".to_string()] }, true, 1, AnalysisProcedureTarget::columns(&["x"]), OutputOptions::default(), vec![], "".to_string(), vec![]);
+        let version = AnalysisRulesetVersion::new(Uuid::new_v4(), 1, 1_000, "test".to_string(), "".to_string(), None, "1.0".to_string(), "1.0.0".to_string(), "0.1.0".to_string(), "hash".to_string(), TargetContract::new(vec![], None, vec![]), DefaultScope::default(), vec![make(), make()]).unwrap();
+        let version_id = version.analysis_ruleset_version_id();
+        let mut ruleset = AnalysisRuleset::new(Uuid::new_v4(), "Broken".to_string(), 1_000, "test".to_string(), vec![], "".to_string(), version);
+
+        let result = ruleset.activate_version(version_id, 2_000, "test".to_string());
+        assert!(result.is_err(), "two procedures sharing a procedure_id must be rejected by the real validation gate");
     }
 }

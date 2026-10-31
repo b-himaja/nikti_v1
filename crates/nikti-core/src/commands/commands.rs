@@ -1288,3 +1288,37 @@ pub async fn list_validation_ruleset_versions(knowledge_repo: &impl KnowledgeRep
         .map(|v| ValidationRulesetVersionSummary { ruleset_version_id: v.ruleset_version_id(), version_number: v.version_number(), state: v.version_state(), rule_count: v.rules().len() })
         .collect())
 }
+
+/// Stage 2B item 3: same pattern as `ValidationRulesetSummary`, mirrored
+/// for Analysis — the Runtime Manager's Analysis side had no listing
+/// command either (Stage 1 audit, Part 9). INV-009: Analysis Ruleset
+/// *authoring* stays Table-Repository-only; this is read-only listing,
+/// which is not authoring.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnalysisRulesetSummary {
+    pub ruleset_id: AnalysisRulesetId,
+    pub name: String,
+    pub state: crate::types::AnalysisRulesetState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AnalysisRulesetVersionSummary {
+    pub ruleset_version_id: Uuid,
+    pub version_number: u32,
+    pub state: crate::types::AnalysisVersionState,
+    pub procedure_count: usize,
+}
+
+pub async fn list_analysis_rulesets(knowledge_repo: &impl KnowledgeRepository) -> Result<Vec<AnalysisRulesetSummary>, CommandError> {
+    let rulesets = knowledge_repo.list_analysis_rulesets().await?;
+    Ok(rulesets.into_iter().map(|r| AnalysisRulesetSummary { ruleset_id: r.analysis_ruleset_id(), name: r.analysis_ruleset_name().to_string(), state: r.state() }).collect())
+}
+
+pub async fn list_analysis_ruleset_versions(knowledge_repo: &impl KnowledgeRepository, ruleset_id: AnalysisRulesetId) -> Result<Vec<AnalysisRulesetVersionSummary>, CommandError> {
+    let ruleset = knowledge_repo.get_analysis_ruleset(ruleset_id).await?.ok_or(CommandError::NotFound)?;
+    Ok(ruleset
+        .versions()
+        .iter()
+        .map(|v| AnalysisRulesetVersionSummary { ruleset_version_id: v.analysis_ruleset_version_id(), version_number: v.version_number(), state: v.version_state(), procedure_count: v.procedures().len() })
+        .collect())
+}

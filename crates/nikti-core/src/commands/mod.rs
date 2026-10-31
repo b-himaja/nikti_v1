@@ -30,6 +30,8 @@ mod report_audit_tests;
 mod not_implemented_tests;
 #[cfg(test)]
 mod validation_ruleset_listing_tests;
+#[cfg(test)]
+mod analysis_ruleset_listing_tests;
 
 pub use commands::*;
 pub use errors::CommandError;

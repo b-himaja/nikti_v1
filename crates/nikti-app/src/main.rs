@@ -38,6 +38,8 @@ fn main() {
             // Ruleset Manager exists yet to author one through the UI.
             let knowledge_repo = InMemoryKnowledgeRepository::new();
             tauri::async_runtime::block_on(seed_data::seed_demo_validation_ruleset(&knowledge_repo, 1_000));
+            // Stage 2B item 3: same reasoning, mirrored for Analysis.
+            tauri::async_runtime::block_on(seed_data::seed_demo_analysis_ruleset(&knowledge_repo, 1_000));
             knowledge_repo
         })
         // Project Workspace UI wiring: pending Transformation Plans have
@@ -109,6 +111,8 @@ fn main() {
             ipc_commands::run_analysis_on_dataset,
             ipc_commands::list_validation_rulesets,
             ipc_commands::list_validation_ruleset_versions,
+            ipc_commands::list_analysis_rulesets,
+            ipc_commands::list_analysis_ruleset_versions,
         ])
         .run(tauri::generate_context!())
         .expect("error while running nikti-app");

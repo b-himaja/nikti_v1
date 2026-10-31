@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
-import { duplicateDataset, generateLineageReport, listValidationRulesetVersions, listValidationRulesets, runAnalysisOnDataset, runValidationOnDataset, transformDataset } from "../../utils/ipc";
-import type { Dataset, RegistrationOutcome, ValidationRulesetSummary, ValidationRulesetVersionSummary } from "../../utils/ipc";
+import { duplicateDataset, generateLineageReport, listAnalysisRulesetVersions, listAnalysisRulesets, listValidationRulesetVersions, listValidationRulesets, runAnalysisOnDataset, runValidationOnDataset, transformDataset } from "../../utils/ipc";
+import type { AnalysisRulesetSummary, AnalysisRulesetVersionSummary, Dataset, RegistrationOutcome, ValidationRulesetSummary, ValidationRulesetVersionSummary } from "../../utils/ipc";
 
 interface Props {
   dataset: Dataset | null;
@@ -28,12 +28,9 @@ function reportIdFromOutcome(outcome: RegistrationOutcome): string {
 // Every transform button dispatches exactly one canonical command, per
 // INV-013: transformations target this Dataset's id, never a Table.
 // Validation/Analysis need a ruleset id + a specific ruleset version id
-// (never "the latest" — same discipline as Recipe versions). Stage 2A
-// item 4: Validation now has real listing commands
-// (list_validation_rulesets/list_validation_ruleset_versions), so its
-// picker is real, not invented options — Analysis still has no such
-// command (item 5, time-permitting), so it stays a plain text input,
-// honestly, rather than a dropdown with nothing real to populate it.
+// (never "the latest" — same discipline as Recipe versions). Both now
+// have real listing commands (Stage 2A item 4 for Validation, Stage 2B
+// item 3 for Analysis), so both pickers are real, not invented options.
 export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog, onReportRegistered }: Props) {
   const [message, setMessage] = useState("(no command run yet)");
   const [duplicateName, setDuplicateName] = useState("");
@@ -42,11 +39,14 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
   const [validationRulesetId, setValidationRulesetId] = useState("");
   const [validationVersions, setValidationVersions] = useState<ValidationRulesetVersionSummary[]>([]);
   const [validationVersionId, setValidationVersionId] = useState("");
+  const [analysisRulesets, setAnalysisRulesets] = useState<AnalysisRulesetSummary[]>([]);
   const [analysisRulesetId, setAnalysisRulesetId] = useState("");
+  const [analysisVersions, setAnalysisVersions] = useState<AnalysisRulesetVersionSummary[]>([]);
   const [analysisVersionId, setAnalysisVersionId] = useState("");
 
   useEffect(() => {
     listValidationRulesets().then(setValidationRulesets);
+    listAnalysisRulesets().then(setAnalysisRulesets);
   }, []);
 
   useEffect(() => {
@@ -63,6 +63,19 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
       setValidationVersionId(active ? active.ruleset_version_id : "");
     });
   }, [validationRulesetId]);
+
+  useEffect(() => {
+    if (!analysisRulesetId) {
+      setAnalysisVersions([]);
+      setAnalysisVersionId("");
+      return;
+    }
+    listAnalysisRulesetVersions(analysisRulesetId).then((versions) => {
+      setAnalysisVersions(versions);
+      const active = versions.find((v) => v.state === "Active");
+      setAnalysisVersionId(active ? active.ruleset_version_id : "");
+    });
+  }, [analysisRulesetId]);
 
   async function run(label: string, fn: () => Promise<unknown>) {
     try {
@@ -224,12 +237,26 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
         <fieldset>
           <legend>dataset.run_analysis</legend>
           <label>
-            ruleset_id
-            <input aria-label="ruleset_id for dataset.run_analysis" value={analysisRulesetId} onChange={(e) => setAnalysisRulesetId(e.target.value)} />
+            Analysis Ruleset
+            <select aria-label="Analysis Ruleset for dataset.run_analysis" value={analysisRulesetId} onChange={(e) => setAnalysisRulesetId(e.target.value)}>
+              <option value="">(select a ruleset)</option>
+              {analysisRulesets.map((r) => (
+                <option key={r.ruleset_id} value={r.ruleset_id}>
+                  {r.name} ({r.state})
+                </option>
+              ))}
+            </select>
           </label>
           <label>
-            ruleset_version_id
-            <input aria-label="ruleset_version_id for dataset.run_analysis" value={analysisVersionId} onChange={(e) => setAnalysisVersionId(e.target.value)} />
+            Version
+            <select aria-label="Analysis Ruleset Version for dataset.run_analysis" value={analysisVersionId} onChange={(e) => setAnalysisVersionId(e.target.value)} disabled={!analysisRulesetId}>
+              <option value="">(select a version)</option>
+              {analysisVersions.map((v) => (
+                <option key={v.ruleset_version_id} value={v.ruleset_version_id}>
+                  v{v.version_number} — {v.state} — {v.procedure_count} procedures
+                </option>
+              ))}
+            </select>
           </label>
           <button
             type="button"

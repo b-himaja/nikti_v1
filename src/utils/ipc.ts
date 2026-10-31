@@ -663,3 +663,29 @@ export function listValidationRulesets(): Promise<ValidationRulesetSummary[]> {
 export function listValidationRulesetVersions(rulesetId: string): Promise<ValidationRulesetVersionSummary[]> {
   return invoke("list_validation_ruleset_versions", { rulesetId });
 }
+
+// Stage 2B item 3: Analysis parity — mirrors
+// nikti_core::commands::{AnalysisRulesetSummary, AnalysisRulesetVersionSummary}
+// field-for-field, same shape as Validation's above (AnalysisRulesetState/
+// AnalysisVersionState happen to have identical variants to RulesetState/
+// VersionState, so reused rather than redeclared).
+export interface AnalysisRulesetSummary {
+  ruleset_id: string;
+  name: string;
+  state: RulesetState;
+}
+
+export interface AnalysisRulesetVersionSummary {
+  ruleset_version_id: string;
+  version_number: number;
+  state: VersionState;
+  procedure_count: number;
+}
+
+export function listAnalysisRulesets(): Promise<AnalysisRulesetSummary[]> {
+  return invoke("list_analysis_rulesets", {});
+}
+
+export function listAnalysisRulesetVersions(rulesetId: string): Promise<AnalysisRulesetVersionSummary[]> {
+  return invoke("list_analysis_ruleset_versions", { rulesetId });
+}

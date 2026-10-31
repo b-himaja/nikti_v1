@@ -1,6 +1,6 @@
 # Nikti Demo Script
 
-For the investor demo (target: Nov 9). Updated through Stage 2B item 2 —
+For the investor demo (target: Nov 9). Updated through Stage 2B item 3 —
 read `docs/PROTOTYPE_READINESS.md` (Stage 1) first if you want the full
 picture of what's real versus not yet built.
 
@@ -54,16 +54,22 @@ picture of what's real versus not yet built.
    CSV has 6 deliberate exact-duplicate rows; this removes them, keeping
    the first occurrence of each and preserving row order, producing a new
    output Dataset (the original is never mutated in place — INV-003).
-7. Click `dataset.generate_lineage_report` on the transformed Dataset,
+7. In the `dataset.run_analysis` panel, the **Analysis Ruleset** dropdown
+   lists "Orders Distribution Ruleset (Active)" (seeded the same way as
+   Validation's, v1, 3 procedures + the always-present AP-001). Select
+   it, the Version dropdown auto-fills, click `dataset.run_analysis`, open
+   the **Analysis Report**. It shows a real distribution/outlier read on
+   `amount`, column properties, and the average amount by `status`.
+8. Click `dataset.generate_lineage_report` on the transformed Dataset,
    then open the **Lineage Report** from the Dataset Reports tab.
    *Proves:* the full provenance chain — Table → Dataset → Transformation
    → Report — is real and traceable end to end.
 
 ## What this demo does not show (say so plainly if asked)
 
-- **Ruleset/Recipe authoring UI** — the Validation Ruleset shown was
-  pre-seeded through the real authoring API at startup, not created live
-  in a Manager screen (none exists yet).
+- **Ruleset/Recipe authoring UI** — both the Validation and Analysis
+  Rulesets shown were pre-seeded through their real authoring APIs at
+  startup, not created live in a Manager screen (neither exists yet).
 - **Excel import** — CSV only.
 - **Persistence** — everything is in-memory; a restart loses all data
   (the app says so in its banner).
@@ -73,9 +79,6 @@ picture of what's real versus not yet built.
   audit-event system (a deliberate design decision, not a bug).
 - **Recipe promotion** — a known signature gap; returns an honest "not
   available yet" error if attempted, never a crash.
-- **Analysis's Runtime Manager** — still raw UUID text boxes (only
-  Validation got the real picker this stage; Analysis parity was
-  time-boxed out of Stage 2A).
 
 ## Rehearsal status
 
