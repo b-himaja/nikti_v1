@@ -80,29 +80,77 @@ pub fn data_fingerprint(df: &DataFrame) -> Result<String, ImportError> {
     Ok(hex::encode(hasher.finalize()))
 }
 
-/// Part A's malformed-row accounting. Deliberately independent of
-/// Polars' own CSV-parsing error handling (which nulls/coerces bad
-/// values rather than reporting a row count) — this does its own raw
-/// pass over the file, comparing each data row's field count against the
-/// header's. A simple, honest definition of "malformed" (ragged field
-/// count), not a full RFC4180 validator — quoted commas are not
-/// accounted for, since polars' own reader handles real quoting for the
-/// data it actually loads; this pass only produces the diagnostic count.
-fn count_malformed_rows(path: &Path) -> Result<u64, ImportError> {
-    let text = fs::read_to_string(path).map_err(|e| ImportError::Io { path: path.display().to_string(), source: e })?;
-    let mut lines = text.lines();
-    let Some(header) = lines.next() else { return Ok(0) };
-    let expected_fields = header.split(',').count();
-    let mut malformed = 0u64;
-    for line in lines {
-        if line.trim().is_empty() {
-            continue;
-        }
-        if line.split(',').count() != expected_fields {
-            malformed += 1;
+const UTF8_BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
+
+/// Strips a leading UTF-8 BOM if present — the `csv` crate does not do
+/// this itself, and a BOM left attached to the header line's first byte
+/// would otherwise glue itself onto the first column's name
+/// (`"\u{FEFF}order_id"` instead of `"order_id"`), corrupting the schema
+/// silently rather than failing loudly either way.
+fn strip_bom(bytes: &[u8]) -> &[u8] {
+    bytes.strip_prefix(&UTF8_BOM).unwrap_or(bytes)
+}
+
+/// Stage 2B item 1 (Stage 2A's rehearsal found the real bug this fixes):
+/// INSPECTION_REPORT_DESIGN_SPEC.md §2.2 (Import Health) lists "Rows
+/// skipped", "Parse errors", and "Unreadable records" as V1 Essential,
+/// and "Truncated / malformed record count" as V1 Signature — the spec's
+/// own vocabulary states plainly that individual unreadable/malformed
+/// rows are expected to be skipped and counted, never to fail the whole
+/// import. A genuinely unreadable *file* (no rows at all) is a different,
+/// already-handled case (`ImportError::EmptyFile`, via the real
+/// `ImportFlow failure` rule in TABLE_REPOSITORY_DESIGN_SPEC.md §6.8:
+/// "failed import must not create an available Table").
+///
+/// Uses the real `csv` crate in `.flexible(true)` mode — genuinely quote-
+/// aware, unlike the previous naive `line.split(',')` pass this replaces
+/// (which miscounted any row containing a quoted comma, e.g. `"42,50"`,
+/// as malformed when it is valid CSV). A row is excluded, not truncated
+/// or partially kept, whenever its real field count disagrees with the
+/// header's, or whenever the `csv` crate itself cannot resolve it (e.g.
+/// an unterminated quote that consumes the rest of the file) — never
+/// silently misattributing a shifted field to the wrong column. Writes
+/// only the clean rows to a filtered temp file so the existing
+/// `LazyCsvReader`/streaming pipeline below never sees a ragged row at
+/// all. Never includes raw row content in what it returns or logs — row
+/// numbers and counts only (no-source-data-in-logs discipline).
+fn scan_and_filter_csv(path: &Path) -> Result<(PathBuf, u64), ImportError> {
+    let io_err = |e: std::io::Error| ImportError::Io { path: path.display().to_string(), source: e };
+    let raw = fs::read(path).map_err(io_err)?;
+    let content = strip_bom(&raw);
+
+    let mut reader = csv::ReaderBuilder::new().flexible(true).from_reader(content);
+    let headers = reader
+        .headers()
+        .map_err(|e| io_err(std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string())))?
+        .clone();
+    let expected_fields = headers.len();
+
+    // A sibling of the source file's own directory would be wrong here —
+    // that directory may not be writable at all (a read-only mount, a
+    // Downloads folder with odd permissions, ...); the OS temp directory
+    // is always writable and has nothing to do with where the source
+    // file happens to live.
+    let filtered_path = std::env::temp_dir().join(format!("nikti-import-filtered-{}.csv", uuid::Uuid::new_v4()));
+    let mut writer = csv::WriterBuilder::new().from_path(&filtered_path).map_err(|e| io_err(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+    writer.write_record(&headers).map_err(|e| io_err(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+
+    let mut malformed_row_count = 0u64;
+    for result in reader.into_records() {
+        match result {
+            Ok(record) if record.len() == expected_fields => {
+                writer.write_record(&record).map_err(|e| io_err(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+            }
+            // Either a genuine field-count mismatch, or a row the `csv`
+            // crate itself could not resolve (unterminated quote, bad
+            // UTF-8, ...) — both are "unreadable records" per §2.2, both
+            // excluded the same way, neither a reason to abort the import.
+            _ => malformed_row_count += 1,
         }
     }
-    Ok(malformed)
+    writer.flush().map_err(io_err)?;
+
+    Ok((filtered_path, malformed_row_count))
 }
 
 pub struct CsvReadOutcome {
@@ -116,18 +164,42 @@ pub struct CsvReadOutcome {
 
 /// Part A: lazy scan (never eagerly materializing before it's necessary)
 /// via `LazyCsvReader`, tolerant of bad cell values (`ignore_errors` —
-/// they become null rather than aborting the whole import; ragged *rows*
-/// are separately counted by `count_malformed_rows`, decoupled from
-/// what Polars itself loads) — a CSV with unreadable rows is recorded,
-/// never silently dropped or coerced away, and never a reason to fail
-/// the whole import.
+/// they become null rather than aborting the whole import). Ragged/
+/// unreadable *rows* are filtered out before Polars ever sees them (see
+/// `scan_and_filter_csv`) and counted separately — a CSV with unreadable
+/// rows is recorded, never silently dropped-without-a-trace or coerced
+/// into a fabricated value, and never a reason to fail the whole import.
 pub fn read_csv(path: &Path) -> Result<CsvReadOutcome, ImportError> {
-    let metadata = fs::metadata(path).map_err(|e| ImportError::Io { path: path.display().to_string(), source: e })?;
+    let (filtered_path, malformed_row_count) = scan_and_filter_csv(path)?;
+    let cleanup = || {
+        let _ = fs::remove_file(&filtered_path);
+    };
 
-    let lf = LazyCsvReader::new(path).with_ignore_errors(true).finish()?;
-    let malformed_row_count = count_malformed_rows(path)?;
+    let metadata = match fs::metadata(&filtered_path) {
+        Ok(m) => m,
+        Err(e) => {
+            cleanup();
+            return Err(ImportError::Io { path: path.display().to_string(), source: e });
+        }
+    };
 
-    let df = collect_frame(lf, metadata.len())?;
+    let lf = match LazyCsvReader::new(&filtered_path).with_ignore_errors(true).finish() {
+        Ok(lf) => lf,
+        Err(e) => {
+            cleanup();
+            return Err(e.into());
+        }
+    };
+
+    let df = match collect_frame(lf, metadata.len()) {
+        Ok(df) => df,
+        Err(e) => {
+            cleanup();
+            return Err(e);
+        }
+    };
+    cleanup();
+
     if df.height() == 0 {
         return Err(ImportError::EmptyFile);
     }

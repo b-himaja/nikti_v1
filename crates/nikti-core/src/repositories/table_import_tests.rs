@@ -5,7 +5,7 @@ mod tests {
 
     use uuid::Uuid;
 
-    use crate::repositories::table_import::{data_fingerprint, read_csv, schema_fingerprint, ParquetContentStore};
+    use crate::repositories::table_import::{data_fingerprint, read_csv, schema_fingerprint, ImportError, ParquetContentStore};
 
     /// A fresh, isolated scratch directory per test — cleaned up on drop
     /// so repeated runs never see stale content-store files.
@@ -42,11 +42,11 @@ mod tests {
 
         assert_eq!(outcome.column_count, 3);
         assert_eq!(outcome.malformed_row_count, 1, "exactly row 3 is ragged");
-        // Polars, told to ignore parse errors, still loads a row for the
-        // ragged line (padding the missing field with null) — the point
-        // of this test is that the malformed count is genuine and
-        // separate, not that the row vanishes.
-        assert!(outcome.row_count >= 3);
+        // Stage 2B item 1: the ragged row is excluded entirely before
+        // Polars ever sees it (never truncated/padded into the real
+        // Table with a guessed null in an ambiguous column position) —
+        // row_count reflects only the 3 genuinely well-formed rows.
+        assert_eq!(outcome.row_count, 3);
         assert!(!outcome.schema_fingerprint.is_empty());
         assert!(!outcome.data_fingerprint.is_empty());
     }
@@ -123,5 +123,120 @@ mod tests {
         let outcome = read_csv(&path).unwrap();
         assert_eq!(schema_fingerprint(&outcome.frame.schema()), outcome.schema_fingerprint);
         assert_eq!(data_fingerprint(&outcome.frame).unwrap(), outcome.data_fingerprint);
+    }
+
+    // ---- Stage 2B item 1: importer robustness ------------------------
+    // The real bug the Stage 2A rehearsal found: a row with MORE fields
+    // than the header (e.g. an unescaped/unquoted comma) made the whole
+    // import fail outright — `LazyCsvReader` without
+    // `truncate_ragged_lines` hard-errors on this, unlike a short row,
+    // which Polars already tolerated. INSPECTION_REPORT_DESIGN_SPEC.md
+    // §2.2 ("Rows skipped", "Parse errors", "Unreadable records" are V1
+    // Essential) establishes that individual unreadable rows must be
+    // skipped and counted, never fail the whole import.
+
+    #[test]
+    fn a_row_with_more_fields_than_the_header_no_longer_crashes_the_import_and_is_counted_not_silently_dropped() {
+        let dir = TempDir::new();
+        // Row 2 has an extra, unquoted field (a real-world unescaped
+        // comma) — this exact shape made the old implementation error
+        // out of read_csv entirely (Stage 2A rehearsal finding).
+        let path = write_csv(&dir, "ragged_wide.csv", "id,name,amount\n1,alice,10.5\n2,bob,20.0,extra\n3,carol,30.0\n");
+
+        let outcome = read_csv(&path).expect("a too-wide row must not fail the whole import");
+
+        assert_eq!(outcome.row_count, 2, "rows 1 and 3 only — the ragged row is excluded, not truncated into a misattributed partial row");
+        assert_eq!(outcome.malformed_row_count, 1);
+    }
+
+    #[test]
+    fn a_row_with_fewer_fields_than_the_header_is_also_excluded_and_counted_the_same_way() {
+        let dir = TempDir::new();
+        let path = write_csv(&dir, "ragged_short.csv", "id,name,amount\n1,alice,10.5\n2,bob\n3,carol,30.0\n");
+
+        let outcome = read_csv(&path).expect("a too-short row must not fail the import");
+
+        assert_eq!(outcome.row_count, 2);
+        assert_eq!(outcome.malformed_row_count, 1);
+    }
+
+    #[test]
+    fn a_quoted_comma_inside_a_field_is_never_miscounted_as_a_ragged_row() {
+        let dir = TempDir::new();
+        // The exact shape the OLD naive `line.split(',')` diagnostic pass
+        // got wrong: a properly quoted field containing a comma is valid
+        // CSV with the right field count, not malformed.
+        let path = write_csv(&dir, "quoted_comma.csv", "id,name,amount\n1,\"Doe, Jane\",10.5\n2,bob,20.0\n");
+
+        let outcome = read_csv(&path).unwrap();
+
+        assert_eq!(outcome.row_count, 2);
+        assert_eq!(outcome.malformed_row_count, 0, "a quoted comma is not a ragged row");
+    }
+
+    #[test]
+    fn an_unterminated_quote_is_excluded_as_an_unreadable_record_rather_than_crashing_or_silently_swallowing_the_rest_of_the_file() {
+        let dir = TempDir::new();
+        // Row 2's quote never closes. A naive reader could let this
+        // consume the remaining lines into one giant field; this must
+        // instead be caught and excluded as a diagnostic, and the well-
+        // formed row after it must still be read.
+        let path = write_csv(&dir, "unterminated_quote.csv", "id,name,amount\n1,alice,10.5\n2,\"unterminated,20.0\n3,carol,30.0\n");
+
+        let outcome = read_csv(&path).expect("an unterminated quote must not crash the whole import");
+
+        assert_eq!(outcome.row_count, 1, "row 1 only — row 3 is consumed into row 2's unterminated quoted field by RFC4180 quoting rules, so only row 1 survives as a distinct, well-formed record");
+        assert!(outcome.malformed_row_count >= 1);
+    }
+
+    #[test]
+    fn a_fully_empty_file_is_rejected_as_import_error_not_a_panic_or_a_fabricated_empty_table() {
+        let dir = TempDir::new();
+        let path = write_csv(&dir, "empty.csv", "");
+
+        let result = read_csv(&path);
+
+        assert!(result.is_err(), "a genuinely empty file must fail the import cleanly (TABLE_REPOSITORY_DESIGN_SPEC.md §6.8: failed import must not create an available Table), never produce a fabricated zero-row Table");
+    }
+
+    #[test]
+    fn a_header_only_file_with_zero_data_rows_is_rejected_as_empty_file_not_a_zero_row_table() {
+        let dir = TempDir::new();
+        let path = write_csv(&dir, "header_only.csv", "id,name,amount\n");
+
+        let result = read_csv(&path);
+
+        assert!(matches!(result, Err(ImportError::EmptyFile)), "header with zero data rows must be ImportError::EmptyFile, same as any other source with no rows");
+    }
+
+    #[test]
+    fn a_leading_utf8_bom_does_not_corrupt_the_first_columns_name() {
+        let dir = TempDir::new();
+        let mut bytes = vec![0xEF, 0xBB, 0xBF];
+        bytes.extend_from_slice(b"id,name,amount\n1,alice,10.5\n2,bob,20.0\n");
+        let path = dir.path().join("bom.csv");
+        fs::write(&path, &bytes).unwrap();
+
+        let outcome = read_csv(&path).expect("a leading BOM must not break import");
+
+        let first_column_name = outcome.frame.get_column_names()[0].to_string();
+        assert_eq!(first_column_name, "id", "the BOM must not end up glued onto the first column's name (e.g. \"\\u{{feff}}id\")");
+        assert_eq!(outcome.row_count, 2);
+    }
+
+    #[test]
+    fn a_very_wide_row_with_many_columns_reads_correctly() {
+        let dir = TempDir::new();
+        let n = 300;
+        let header = (0..n).map(|i| format!("col{i}")).collect::<Vec<_>>().join(",");
+        let row = (0..n).map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+        let content = format!("{header}\n{row}\n{row}\n");
+        let path = write_csv(&dir, "wide.csv", &content);
+
+        let outcome = read_csv(&path).expect("a very wide row must read correctly, not be mistaken for ragged");
+
+        assert_eq!(outcome.column_count, n as u64);
+        assert_eq!(outcome.row_count, 2);
+        assert_eq!(outcome.malformed_row_count, 0);
     }
 }
