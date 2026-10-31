@@ -153,8 +153,14 @@ export function generateLineageReport(tableId: string | null, datasetId: string 
   return invoke("generate_lineage_report", { tableId, datasetId });
 }
 
-export function generateComparison(a: string, b: string): Promise<unknown> {
-  return invoke("generate_comparison", { a, b });
+// Stage 2A item 3: was calling the wrong command name ("generate_comparison"
+// — the registered command is "generate_comparison_report", see
+// crates/nikti-app/src/main.rs's invoke_handler list) and would have
+// failed every call with a Tauri "command not found" error. Fixed; see
+// `ipc_command_names.test.ts` for the regression test that now guards
+// every invoke() name in this file against the real registered list.
+export function generateComparison(a: string, b: string): Promise<RegistrationOutcome> {
+  return invoke("generate_comparison_report", { a, b });
 }
 
 export function purgeTable(tableId: string, reason: string): Promise<unknown> {
