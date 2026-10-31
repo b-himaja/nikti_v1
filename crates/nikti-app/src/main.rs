@@ -2,6 +2,8 @@
 
 mod ipc_commands;
 mod seed_data;
+#[cfg(test)]
+mod golden_path_rehearsal_tests;
 
 use nikti_core::repositories::dataset_repository::testing::InMemoryDatasetRepository;
 use nikti_core::repositories::knowledge_repository::testing::InMemoryKnowledgeRepository;

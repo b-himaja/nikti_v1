@@ -9,5 +9,18 @@ import { TableRepositoryWorkspace } from "./workspaces/TableRepositoryWorkspace"
 // connected, not just individually reachable.
 export function App() {
   const activeWorkspace = useUiStore((s) => s.activeWorkspace);
-  return activeWorkspace === "project" ? <ProjectWorkspace /> : <TableRepositoryWorkspace />;
+  return (
+    <>
+      {/* Stage 2A context: Phase 4 persistence stays deferred for this
+         prototype — every repository here is the real `testing::InMemory*`
+         implementation, not the frozen embedded-relational-store. This is
+         a true, load-bearing fact about the running app, not decoration,
+         so it is said plainly rather than left for a demo operator to
+         discover the hard way. */}
+      <div role="status" aria-label="Prototype data notice" style={{ background: "#fff3cd", color: "#664d03", padding: "0.5rem 1rem", fontSize: "0.9rem" }}>
+        Prototype: all data is in-memory and resets when the app restarts. Nothing here is persisted to disk yet.
+      </div>
+      {activeWorkspace === "project" ? <ProjectWorkspace /> : <TableRepositoryWorkspace />}
+    </>
+  );
 }
