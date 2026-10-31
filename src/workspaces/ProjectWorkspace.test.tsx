@@ -41,6 +41,10 @@ describe("ProjectWorkspace — Part B hand-off", () => {
     invokeMock.mockImplementation((command: string) => {
       if (command === "open_project") return Promise.resolve(project);
       if (command === "list_projects") return Promise.resolve([]);
+      // DatasetWorkspace (mounted inside here once the hand-off Dataset
+      // renders) populates its Validation Ruleset picker on mount too —
+      // not under test here, just needs a real array, not undefined.
+      if (command === "list_validation_rulesets") return Promise.resolve([]);
       return Promise.resolve(undefined);
     });
 

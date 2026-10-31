@@ -28,6 +28,8 @@ mod report_comparison_tests;
 mod report_audit_tests;
 #[cfg(test)]
 mod not_implemented_tests;
+#[cfg(test)]
+mod validation_ruleset_listing_tests;
 
 pub use commands::*;
 pub use errors::CommandError;

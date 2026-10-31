@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeDataset, makeRegistrationOutcome } from "../../test/fixtures";
 import { DatasetWorkspace } from "./DatasetWorkspace";
@@ -8,6 +8,27 @@ const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => invokeMock(...args),
 }));
+
+// Stage 2A item 4 added a mount-time `list_validation_rulesets` call (the
+// new picker populates itself on render, not just on click) — every test
+// now renders this component at least once, so every test needs a
+// baseline response for that call regardless of which action it actually
+// exercises. Command-name-keyed, not call-order-keyed, for the same
+// reason Toolbar.test.tsx's `mockInvoke` helper is: a bare
+// `mockResolvedValueOnce` would get silently consumed by whichever
+// invoke() call happens to fire first (the mount-time list call), not by
+// the command under test.
+function mockInvoke(responses: Record<string, unknown>) {
+  invokeMock.mockImplementation((command: string) => {
+    if (command in responses) return Promise.resolve(responses[command]);
+    if (command === "list_validation_rulesets") return Promise.resolve([]);
+    return Promise.resolve(undefined);
+  });
+}
+
+beforeEach(() => {
+  mockInvoke({});
+});
 
 afterEach(() => {
   invokeMock.mockReset();
@@ -22,7 +43,7 @@ describe("DatasetWorkspace", () => {
   it("dataset.transform.drop_column dispatches transform_dataset with the real command name/args and calls onDatasetChange with the real returned Dataset", async () => {
     const dataset = makeDataset({ schema: { columns: [{ name: "id", data_type: "Int64" }, { name: "amount", data_type: "Float64" }] } });
     const updated = makeDataset({ id: dataset.id, schema: { columns: [{ name: "id", data_type: "Int64" }] } });
-    invokeMock.mockResolvedValueOnce(updated);
+    mockInvoke({ transform_dataset: updated });
     const onDatasetChange = vi.fn();
 
     render(<DatasetWorkspace dataset={dataset} onDatasetChange={onDatasetChange} onOpenExportDialog={() => {}} onReportRegistered={() => {}} />);
@@ -34,19 +55,29 @@ describe("DatasetWorkspace", () => {
     expect(onDatasetChange).toHaveBeenCalledWith(updated);
   });
 
-  it("dataset.run_validation dispatches run_validation_on_dataset with the entered ruleset id/version and reports the real returned report id, never applying a transform", async () => {
+  it("dataset.run_validation: the picker lists real rulesets/versions (Stage 2A item 4, no more blind UUID boxes), pre-selects the Active version, dispatches run_validation_on_dataset with the real ids, and reports the real returned report id without applying a transform", async () => {
     const dataset = makeDataset();
     const outcome = makeRegistrationOutcome({ report_id: "report-1" });
-    invokeMock.mockResolvedValueOnce(outcome);
+    const rulesets = [{ ruleset_id: "r1", name: "Orders Quality Ruleset", state: "Active" }];
+    const versions = [
+      { ruleset_version_id: "v1-draft", version_number: 1, state: "Superseded", rule_count: 3 },
+      { ruleset_version_id: "v1-active", version_number: 2, state: "Active", rule_count: 5 },
+    ];
+    mockInvoke({ list_validation_rulesets: rulesets, list_validation_ruleset_versions: versions, run_validation_on_dataset: outcome });
     const onReportRegistered = vi.fn();
     const onDatasetChange = vi.fn();
 
     render(<DatasetWorkspace dataset={dataset} onDatasetChange={onDatasetChange} onOpenExportDialog={() => {}} onReportRegistered={onReportRegistered} />);
-    fireEvent.change(screen.getByLabelText("ruleset_id for dataset.run_validation"), { target: { value: "r1" } });
-    fireEvent.change(screen.getByLabelText("ruleset_version_id for dataset.run_validation"), { target: { value: "v1" } });
+
+    expect(await screen.findByRole("option", { name: "Orders Quality Ruleset (Active)" })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Validation Ruleset for dataset.run_validation"), { target: { value: "r1" } });
+
+    expect(invokeMock).toHaveBeenCalledWith("list_validation_ruleset_versions", { rulesetId: "r1" });
+    await waitFor(() => expect((screen.getByLabelText("Validation Ruleset Version for dataset.run_validation") as HTMLSelectElement).value).toBe("v1-active"));
+
     fireEvent.click(screen.getByRole("button", { name: "dataset.run_validation" }));
 
-    expect(invokeMock).toHaveBeenCalledWith("run_validation_on_dataset", { datasetId: dataset.id, rulesetId: "r1", rulesetVersionId: "v1" });
+    expect(invokeMock).toHaveBeenCalledWith("run_validation_on_dataset", { datasetId: dataset.id, rulesetId: "r1", rulesetVersionId: "v1-active" });
     await waitFor(() => expect(onReportRegistered).toHaveBeenCalledWith("report-1"));
     expect(onDatasetChange).not.toHaveBeenCalled();
   });
@@ -59,7 +90,7 @@ describe("DatasetWorkspace", () => {
     expect(invokeMock).not.toHaveBeenCalledWith("export_dataset_as_table", expect.anything());
   });
 
-  it("run_validation/run_analysis buttons are disabled until both a ruleset id and version id are entered — never dispatchable with empty identifiers", () => {
+  it("dataset.run_validation is disabled until a ruleset AND a version are selected; dataset.run_analysis is disabled until its (still text-input) ruleset id and version id are both entered", () => {
     render(<DatasetWorkspace dataset={makeDataset()} onDatasetChange={() => {}} onOpenExportDialog={() => {}} onReportRegistered={() => {}} />);
     expect(screen.getByRole("button", { name: "dataset.run_validation" })).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "dataset.run_analysis" })).toHaveProperty("disabled", true);

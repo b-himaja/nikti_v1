@@ -634,3 +634,30 @@ export function runValidationOnDataset(datasetId: string, rulesetId: string, rul
 export function runAnalysisOnDataset(datasetId: string, rulesetId: string, rulesetVersionId: string): Promise<RegistrationOutcome> {
   return invoke("run_analysis_on_dataset", { datasetId, rulesetId, rulesetVersionId });
 }
+
+// Stage 2A item 4: mirrors nikti_core::commands::{ValidationRulesetSummary,
+// ValidationRulesetVersionSummary} field-for-field — real commands
+// replacing the Runtime Manager's former blind UUID text boxes.
+export type RulesetState = "Draft" | "Active" | "Archived";
+export type VersionState = "Draft" | "Active" | "Superseded" | "Archived";
+
+export interface ValidationRulesetSummary {
+  ruleset_id: string;
+  name: string;
+  state: RulesetState;
+}
+
+export interface ValidationRulesetVersionSummary {
+  ruleset_version_id: string;
+  version_number: number;
+  state: VersionState;
+  rule_count: number;
+}
+
+export function listValidationRulesets(): Promise<ValidationRulesetSummary[]> {
+  return invoke("list_validation_rulesets", {});
+}
+
+export function listValidationRulesetVersions(rulesetId: string): Promise<ValidationRulesetVersionSummary[]> {
+  return invoke("list_validation_ruleset_versions", { rulesetId });
+}

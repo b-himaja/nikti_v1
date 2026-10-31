@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::commands::{project_workspace, table_workspace};
@@ -1243,4 +1244,47 @@ pub async fn run_analysis_on_dataset(
     created_by: String,
 ) -> Result<RegistrationOutcome, CommandError> {
     project_workspace::run_analysis_on_dataset(dataset_repo, project_repo, knowledge_repo, report_repo, content_store, detail_store, dataset_id, ruleset_id, ruleset_version_id, created_at, created_by).await
+}
+
+/// Stage 2A item 4: `dataset.run_validation`'s Runtime Manager had no way
+/// to list real Validation Rulesets (Stage 1 audit, Part 8) — only blind
+/// text boxes for raw UUIDs. A flattened summary, same discipline as
+/// `ProjectSummary`: every field derived from the canonical
+/// `ValidationRuleset`, never a second competing object model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ValidationRulesetSummary {
+    pub ruleset_id: ValidationRulesetId,
+    pub name: String,
+    pub state: crate::types::RulesetState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ValidationRulesetVersionSummary {
+    pub ruleset_version_id: Uuid,
+    pub version_number: u32,
+    pub state: crate::types::VersionState,
+    pub rule_count: usize,
+}
+
+/// Read-only (INV-018/019: never writes). Lists every Validation Ruleset
+/// in the Knowledge Repository, regardless of state — the Runtime
+/// Manager picker itself is responsible for only allowing a run against
+/// an Active version (see `list_validation_ruleset_versions`), same gate
+/// `run_validation_on_dataset` already enforces server-side.
+pub async fn list_validation_rulesets(knowledge_repo: &impl KnowledgeRepository) -> Result<Vec<ValidationRulesetSummary>, CommandError> {
+    let rulesets = knowledge_repo.list_validation_rulesets().await?;
+    Ok(rulesets.into_iter().map(|r| ValidationRulesetSummary { ruleset_id: r.ruleset_id(), name: r.ruleset_name().to_string(), state: r.state() }).collect())
+}
+
+/// Read-only. Every version of one specific Validation Ruleset, so the
+/// picker can show version number/state/rule count and let the operator
+/// pick the released one — never "the latest" (same discipline
+/// `ValidationRulesetVersion`'s own execution contract already requires).
+pub async fn list_validation_ruleset_versions(knowledge_repo: &impl KnowledgeRepository, ruleset_id: ValidationRulesetId) -> Result<Vec<ValidationRulesetVersionSummary>, CommandError> {
+    let ruleset = knowledge_repo.get_validation_ruleset(ruleset_id).await?.ok_or(CommandError::NotFound)?;
+    Ok(ruleset
+        .versions()
+        .iter()
+        .map(|v| ValidationRulesetVersionSummary { ruleset_version_id: v.ruleset_version_id(), version_number: v.version_number(), state: v.version_state(), rule_count: v.rules().len() })
+        .collect())
 }

@@ -534,3 +534,16 @@ pub async fn run_analysis_on_dataset(
     .await
     .map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub async fn list_validation_rulesets(knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>) -> Result<Vec<commands::ValidationRulesetSummary>, String> {
+    commands::list_validation_rulesets(knowledge_repo.inner()).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn list_validation_ruleset_versions(
+    knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>,
+    ruleset_id: ValidationRulesetId,
+) -> Result<Vec<commands::ValidationRulesetVersionSummary>, String> {
+    commands::list_validation_ruleset_versions(knowledge_repo.inner(), ruleset_id).await.map_err(|e| e.to_string())
+}

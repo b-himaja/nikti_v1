@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod ipc_commands;
+mod seed_data;
 
 use nikti_core::repositories::dataset_repository::testing::InMemoryDatasetRepository;
 use nikti_core::repositories::knowledge_repository::testing::InMemoryKnowledgeRepository;
@@ -29,7 +30,14 @@ fn main() {
         .manage(InMemoryReportRepository::new())
         .manage(InMemoryProjectRepository::new())
         .manage(InMemoryDatasetRepository::new())
-        .manage(InMemoryKnowledgeRepository::new())
+        .manage({
+            // Stage 2A item 4: seeded through real authoring + definition
+            // validation (see seed_data.rs's doc comment) since no
+            // Ruleset Manager exists yet to author one through the UI.
+            let knowledge_repo = InMemoryKnowledgeRepository::new();
+            tauri::async_runtime::block_on(seed_data::seed_demo_validation_ruleset(&knowledge_repo, 1_000));
+            knowledge_repo
+        })
         // Project Workspace UI wiring: pending Transformation Plans have
         // the same in-memory-reference-implementation status as every
         // other repository here — real, stateful for the app's lifetime,
@@ -97,6 +105,8 @@ fn main() {
             ipc_commands::load_recipe_into_project,
             ipc_commands::run_validation_on_dataset,
             ipc_commands::run_analysis_on_dataset,
+            ipc_commands::list_validation_rulesets,
+            ipc_commands::list_validation_ruleset_versions,
         ])
         .run(tauri::generate_context!())
         .expect("error while running nikti-app");
