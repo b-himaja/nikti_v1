@@ -247,6 +247,10 @@ pub enum TransformationOperation {
     RunningTotal { column: String, output_col: Option<String>, group_by: Option<String> },
 
     // -- record_ops.py --
+    // DropDuplicates is NOT a port of anything in record_ops.py — see
+    // record_ops.rs's doc comment on `drop_duplicates` for why it was
+    // added anyway (Stage 2B item 2, a real spec/legacy gap).
+    DropDuplicates { subset: Option<Vec<String>> },
     FilterDataset { condition: String, produce_complement: bool },
     SampleDataset { method: SampleMethod, n: Option<u64>, fraction: Option<f64>, seed: u64, group_by: Option<String> },
     SortDataset { sort_by: Vec<SortKey>, nulls_last: bool },

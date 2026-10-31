@@ -104,13 +104,15 @@ mod tests {
         assert!(content_text.contains("Failed"), "the deliberately messy demo CSV must produce at least one real rule failure, not a clean pass");
         assert!(content_text.contains("failed_row_count"), "a failed rule must carry a real AffectedRowsRef, never a bare pass/fail with no evidence");
 
-        // Step 6: a transformation, producing a new output Dataset (no
-        // single-Dataset "dedupe" operation exists yet — DropColumns is
-        // the demo script's real substitute, see DEMO_SCRIPT.md).
-        let transformed = commands::transform_dataset(&dataset_repo, &project_repo, &report_repo, &content_store, dataset.id(), TransformationOperation::DropColumns { columns: vec!["notes".to_string()] }, 4_000, "demo-rehearsal".to_string())
+        // Step 6: a real transformation — Stage 2B item 2's whole-row
+        // dedupe, removing the demo CSV's 6 deliberate exact-duplicate
+        // rows, producing a new output Dataset.
+        let row_count_before_dedupe = dataset.row_count();
+        let transformed = commands::transform_dataset(&dataset_repo, &project_repo, &report_repo, &content_store, dataset.id(), TransformationOperation::DropDuplicates { subset: None }, 4_000, "demo-rehearsal".to_string())
             .await
             .expect("transform_dataset must succeed");
         assert_ne!(transformed.id(), dataset.id(), "a transformation must produce a new Dataset, never mutate the original in place");
+        assert_eq!(transformed.row_count(), row_count_before_dedupe - 6, "exactly the 6 deliberate exact-duplicate rows in demo/orders_messy.csv must be removed");
 
         // Step 7: Lineage Report on the transformed Dataset — the button
         // item 5 added.

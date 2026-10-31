@@ -1,8 +1,8 @@
 # Nikti Demo Script
 
-For the investor demo (target: Nov 9). Matches the state of the app as of
-Stage 2A — read `docs/PROTOTYPE_READINESS.md` (Stage 1) first if you want
-the full picture of what's real versus not yet built.
+For the investor demo (target: Nov 9). Updated through Stage 2B item 2 —
+read `docs/PROTOTYPE_READINESS.md` (Stage 1) first if you want the full
+picture of what's real versus not yet built.
 
 ## Before the demo
 
@@ -50,11 +50,10 @@ the full picture of what's real versus not yet built.
    — the CSV has a duplicate `order_id`, a non-numeric `amount`, an
    amount far outside the plausible range, and other deliberately messy
    values — each with a real failed-row count, not a clean pass.
-6. Run a transformation: pick a column (e.g. `notes`) in
-   `dataset.transform.drop_column` and click it. **Note:** there is no
-   single-step "remove duplicate rows" operation in this version — drop a
-   column instead to demonstrate a real transformation producing a new
-   output Dataset (never mutating the original in place).
+6. Run a transformation: click `dataset.transform.drop_duplicates`. The
+   CSV has 6 deliberate exact-duplicate rows; this removes them, keeping
+   the first occurrence of each and preserving row order, producing a new
+   output Dataset (the original is never mutated in place — INV-003).
 7. Click `dataset.generate_lineage_report` on the transformed Dataset,
    then open the **Lineage Report** from the Dataset Reports tab.
    *Proves:* the full provenance chain — Table → Dataset → Transformation
@@ -77,8 +76,6 @@ the full picture of what's real versus not yet built.
 - **Analysis's Runtime Manager** — still raw UUID text boxes (only
   Validation got the real picker this stage; Analysis parity was
   time-boxed out of Stage 2A).
-- **A true "remove duplicate rows" transformation** — not a one-step
-  operation yet; the demo substitutes dropping a column.
 
 ## Rehearsal status
 

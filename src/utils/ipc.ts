@@ -57,6 +57,8 @@ export type TransformationOperation =
     }
   | { HashColumn: { column: string; output_col: string | null; algorithm: "Sha256" | "Md5" | "Sha1" } }
   | { Differencing: { column: string; output_col: string | null; periods: number; pct_change: boolean } }
+  // Stage 2B item 2: a real workspace control now dispatches this one.
+  | { DropDuplicates: { subset: string[] | null } }
   // Remaining variants (Discretise/LeadLag/FillMissing/ApplyScaler/StringOp/
   // DatetimeOp/ConditionalFlag/FlagValues/ChangeDtype/Join/Append/Intersect/
   // Subtract/Compare/Unpivot/Aggregate/MovingCalc/RunningTotal/Filter/

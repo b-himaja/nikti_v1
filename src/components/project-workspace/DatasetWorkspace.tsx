@@ -152,6 +152,18 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
           dataset.transform.generate_row_number
         </button>
 
+        {/* Stage 2B item 2: whole-row dedupe — keeps the first occurrence
+           of each exact-duplicate row, preserving row order. */}
+        <button
+          type="button"
+          onClick={async () => {
+            const result = await run("dataset.transform.drop_duplicates", () => transformDataset(dataset.id, { DropDuplicates: { subset: null } }));
+            if (result) onDatasetChange(result as Dataset);
+          }}
+        >
+          dataset.transform.drop_duplicates
+        </button>
+
         <button type="button" onClick={onOpenExportDialog}>
           dataset.export_as_table
         </button>

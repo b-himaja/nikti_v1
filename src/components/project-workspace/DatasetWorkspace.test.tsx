@@ -82,6 +82,20 @@ describe("DatasetWorkspace", () => {
     expect(onDatasetChange).not.toHaveBeenCalled();
   });
 
+  it("Stage 2B item 2: dataset.transform.drop_duplicates dispatches transform_dataset with DropDuplicates and the real command name/args, and calls onDatasetChange with the real returned Dataset", async () => {
+    const dataset = makeDataset();
+    const updated = makeDataset({ id: dataset.id, row_count: dataset.row_count - 2 });
+    mockInvoke({ transform_dataset: updated });
+    const onDatasetChange = vi.fn();
+
+    render(<DatasetWorkspace dataset={dataset} onDatasetChange={onDatasetChange} onOpenExportDialog={() => {}} onReportRegistered={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "dataset.transform.drop_duplicates" }));
+
+    expect(invokeMock).toHaveBeenCalledWith("transform_dataset", { datasetId: dataset.id, operation: { DropDuplicates: { subset: null } } });
+    await screen.findByText(/dataset\.transform\.drop_duplicates/);
+    expect(onDatasetChange).toHaveBeenCalledWith(updated);
+  });
+
   it("Stage 2A item 5: dataset.generate_lineage_report dispatches generate_lineage_report with the real Dataset id (never a Table id) and opens the real returned report via onReportRegistered", async () => {
     const dataset = makeDataset();
     const outcome = makeRegistrationOutcome({ report_id: "lineage-report-1" });

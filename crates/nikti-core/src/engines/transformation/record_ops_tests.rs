@@ -166,4 +166,46 @@ mod tests {
         assert_eq!(col.get(1), Some("New"));
         assert_eq!(col.get(2), Some("Keep"));
     }
+
+    // ── drop_duplicates (Stage 2B item 2) ────────────────────────────────
+
+    #[test]
+    fn drop_duplicates_whole_row_removes_exact_duplicates_and_keeps_the_first_occurrence() {
+        let df = df![
+            "id" => [1i64, 2, 1, 3, 2],
+            "name" => ["alice", "bob", "alice", "carol", "bob"]
+        ]
+        .unwrap()
+        .lazy();
+
+        let out = ops::drop_duplicates(df, None).unwrap();
+
+        assert_eq!(out.row_count(), 3, "two exact-duplicate rows removed, three distinct rows kept");
+        let ids = out.frame.column("id").unwrap().i64().unwrap();
+        assert_eq!(ids.into_no_null_iter().collect::<Vec<_>>(), vec![1, 2, 3], "first occurrence of each, in original row order — never reordered");
+    }
+
+    #[test]
+    fn drop_duplicates_with_a_subset_only_considers_the_named_columns() {
+        // Same `id` twice with a DIFFERENT amount — a whole-row dedupe
+        // would keep both; a subset dedupe on `id` alone must not.
+        let df = df![
+            "id" => [1i64, 1, 2],
+            "amount" => [10.0f64, 99.0, 20.0]
+        ]
+        .unwrap()
+        .lazy();
+
+        let out = ops::drop_duplicates(df, Some(&["id".to_string()])).unwrap();
+
+        assert_eq!(out.row_count(), 2, "id=1 collapses to one row even though amount differs");
+        let amounts = out.frame.column("amount").unwrap().f64().unwrap();
+        assert_eq!(amounts.get(0), Some(10.0), "first occurrence (amount=10.0) is the one kept, not the second (99.0)");
+    }
+
+    #[test]
+    fn drop_duplicates_on_already_distinct_data_is_a_no_op() {
+        let out = ops::drop_duplicates(sample(), None).unwrap();
+        assert_eq!(out.row_count(), 5, "no duplicates to remove");
+    }
 }

@@ -142,6 +142,32 @@ pub fn delete_rows(lf: LazyFrame, indices: &[u64]) -> Result<super::Transformati
     finish(lf, vec![])
 }
 
+// ── Remove duplicate rows ──────────────────────────────────────────────────
+// Stage 2B item 2: genuinely missing before this — no spec chapter
+// enumerates the full Transformation Operation Catalogue (deliberately
+// Out of Scope in PROJECT_WORKSPACE_DESIGN_SPEC.md §9's Out of Scope
+// list), and the legacy Python reference (`record_ops.py`) never had a
+// standalone "remove duplicate rows" operation either — only an adjacent
+// FlagValues "duplicates" method (flags, never removes) and
+// AppendDatasets' `deduplicate` flag (multi-Dataset append-time only).
+// Built anyway, at this task's explicit direction, since
+// TABLE_REPOSITORY_DESIGN_SPEC.md names "Deduplicate rows" as a real
+// operation concept (listed only as forbidden on immutable Tables,
+// which implies — without confirming — that it is legitimate on
+// Datasets). Flagged as a spec question, not silently invented.
+//
+// `unique_stable` (never plain `unique`, which does not promise to
+// preserve row order) — a Dataset's row order is itself real content, not
+// something a cleaning operation should reorder as an unannounced side
+// effect. Keeps the first occurrence of each distinct key, same
+// intuitive default as every other "first wins" convention already in
+// this codebase (e.g. idempotent re-import).
+pub fn drop_duplicates(lf: LazyFrame, subset: Option<&[String]>) -> Result<super::TransformationResults, TransformError> {
+    let subset = subset.map(|cols| cols.iter().map(|c| PlSmallStr::from(c.as_str())).collect::<Vec<_>>());
+    let lf = lf.unique_stable(subset, UniqueKeepStrategy::First);
+    finish(lf, vec![])
+}
+
 // ── Row tagging ───────────────────────────────────────────────────────────
 
 pub fn tag_rows(

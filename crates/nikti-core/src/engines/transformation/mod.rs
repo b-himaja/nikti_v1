@@ -185,6 +185,7 @@ impl TransformationEngine for NativeTransformationEngine {
                 table_ops::running_total(lf, &column, output_col.as_deref(), group_by.as_deref())
             }
 
+            Op::DropDuplicates { subset } => record_ops::drop_duplicates(lf, subset.as_deref()),
             Op::FilterDataset { condition, produce_complement } => {
                 record_ops::filter_dataset(lf, &condition, produce_complement)
             }
