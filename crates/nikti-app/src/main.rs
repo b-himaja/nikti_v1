@@ -120,6 +120,7 @@ fn main() {
             ipc_commands::validate_validation_ruleset_definition,
             ipc_commands::release_validation_ruleset_version,
             ipc_commands::create_new_draft_validation_ruleset_version,
+            ipc_commands::list_recipes,
         ])
         .run(tauri::generate_context!())
         .expect("error while running nikti-app");

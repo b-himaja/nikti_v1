@@ -1,0 +1,112 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { useUiStore } from "../store/uiStore";
+import { KnowledgeRepositoryBrowser } from "./KnowledgeRepositoryBrowser";
+
+const invokeMock = vi.fn();
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (...args: unknown[]) => invokeMock(...args),
+}));
+
+function mockInvoke(responses: Record<string, unknown>) {
+  invokeMock.mockImplementation((command: string) => {
+    if (command in responses) return Promise.resolve(responses[command]);
+    return Promise.resolve([]);
+  });
+}
+
+beforeEach(() => {
+  mockInvoke({});
+});
+
+afterEach(() => {
+  invokeMock.mockReset();
+  useUiStore.setState({ activeWorkspace: "table-repository", previousWorkspace: "table-repository", pendingManagerRulesetId: null, pendingRunRuleset: null });
+});
+
+describe("KnowledgeRepositoryBrowser", () => {
+  it("Back dispatches the real navigateBack action, returning to whichever screen opened it", () => {
+    useUiStore.setState({ activeWorkspace: "knowledge-repository-browser", previousWorkspace: "project" });
+    render(<KnowledgeRepositoryBrowser />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+
+    expect(useUiStore.getState().activeWorkspace).toBe("project");
+  });
+
+  it("lists real Validation rulesets, Analysis rulesets and Recipes from their real list commands, never fabricated rows", async () => {
+    mockInvoke({
+      list_validation_rulesets: [{ ruleset_id: "v1", name: "Orders Quality Ruleset", state: "Active" }],
+      list_analysis_rulesets: [{ ruleset_id: "a1", name: "Orders Distribution Ruleset", state: "Active" }],
+      list_recipes: [{ id: "r1", name: "Drop amount", version: 1, steps: [{ DropColumns: { columns: ["amount"] } }], source_operation_log_entry: "log-1", updated_at: 1000 }],
+    });
+    render(<KnowledgeRepositoryBrowser />);
+
+    expect(await screen.findByRole("button", { name: "Validation Rulesets (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Analysis Rulesets (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Recipes (1)" })).toBeInTheDocument();
+
+    expect(await screen.findByText("Orders Quality Ruleset (Active)")).toBeInTheDocument();
+  });
+
+  it("search filters by name — client-side, over the already-fetched real list, never a fabricated search result", async () => {
+    mockInvoke({
+      list_validation_rulesets: [
+        { ruleset_id: "v1", name: "Orders Quality Ruleset", state: "Active" },
+        { ruleset_id: "v2", name: "Customer Checks", state: "Draft" },
+      ],
+    });
+    render(<KnowledgeRepositoryBrowser />);
+
+    await screen.findByText("Orders Quality Ruleset (Active)");
+    fireEvent.change(screen.getByLabelText("Search Knowledge Repository"), { target: { value: "orders" } });
+
+    expect(screen.getByText("Orders Quality Ruleset (Active)")).toBeInTheDocument();
+    expect(screen.queryByText("Customer Checks (Draft)")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Validation Rulesets (1)" })).toBeInTheDocument();
+  });
+
+  it("selecting a Validation Ruleset shows its real version list and details; knowledge.load_into_manager dispatches the real hand-off", async () => {
+    mockInvoke({
+      list_validation_rulesets: [{ ruleset_id: "v1", name: "Orders Quality Ruleset", state: "Active" }],
+      list_validation_ruleset_versions: [{ ruleset_version_id: "vv1", version_number: 1, state: "Active", rule_count: 5 }],
+    });
+    render(<KnowledgeRepositoryBrowser />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Orders Quality Ruleset (Active)" }));
+    expect(await screen.findByText(/v1 — Active — 5 rules/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "knowledge.load_into_manager" }));
+
+    expect(useUiStore.getState().activeWorkspace).toBe("validation-ruleset-manager");
+    expect(useUiStore.getState().pendingManagerRulesetId).toBe("v1");
+  });
+
+  it("knowledge.load_into_run (Analysis) dispatches the real hand-off without executing anything", async () => {
+    mockInvoke({
+      list_analysis_rulesets: [{ ruleset_id: "a1", name: "Orders Distribution Ruleset", state: "Active" }],
+      list_analysis_ruleset_versions: [{ ruleset_version_id: "av1", version_number: 1, state: "Active", procedure_count: 4 }],
+    });
+    render(<KnowledgeRepositoryBrowser />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Analysis Rulesets (1)" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Orders Distribution Ruleset (Active)" }));
+    fireEvent.click(await screen.findByRole("button", { name: "knowledge.load_into_run" }));
+
+    expect(useUiStore.getState().activeWorkspace).toBe("project");
+    expect(useUiStore.getState().pendingRunRuleset).toEqual({ kind: "analysis", rulesetId: "a1" });
+    expect(invokeMock).not.toHaveBeenCalledWith("run_analysis_on_dataset", expect.anything());
+  });
+
+  it("recipe details show the real recipe shape, never fabricated usage/dependency data", async () => {
+    mockInvoke({ list_recipes: [{ id: "r1", name: "Drop amount", version: 2, steps: [{ DropColumns: { columns: ["amount"] } }], source_operation_log_entry: "log-1", updated_at: 1000 }] });
+    render(<KnowledgeRepositoryBrowser />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Recipes (1)" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Drop amount (v2)" }));
+
+    expect(await screen.findByText("log-1")).toBeInTheDocument();
+    expect(screen.getAllByText("not tracked").length).toBeGreaterThan(0);
+  });
+});

@@ -41,7 +41,8 @@ function ruleOutputToInput(r: ValidationRuleOutput): ValidationRuleInput {
 // not the catalogue's snake_case function_id. A real, known rough edge of
 // this minimal implementation, not a silent gap.
 export function ValidationRulesetManager() {
-  const navigateBack = useUiStore((s) => s.navigateBackFromValidationRulesetManager);
+  const navigateBack = useUiStore((s) => s.navigateBack);
+  const consumePendingManagerRulesetId = useUiStore((s) => s.consumePendingManagerRulesetId);
 
   const [catalogue, setCatalogue] = useState<FunctionCatalogueEntrySummary[]>([]);
   const [rulesets, setRulesets] = useState<ValidationRulesetSummary[]>([]);
@@ -65,6 +66,12 @@ export function ValidationRulesetManager() {
   useEffect(() => {
     listValidationFunctionCatalogue().then(setCatalogue);
     listValidationRulesets().then(setRulesets);
+    // Stage 2B item 5: the Knowledge Repository browser's "Load into
+    // Manager" hand-off — one-shot, consumed exactly once per mount,
+    // same contract as ProjectWorkspace's consumeHandoffDataset.
+    const pendingRulesetId = consumePendingManagerRulesetId();
+    if (pendingRulesetId) setSelectedRulesetId(pendingRulesetId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {

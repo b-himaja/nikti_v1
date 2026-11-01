@@ -1322,3 +1322,12 @@ pub async fn list_analysis_ruleset_versions(knowledge_repo: &impl KnowledgeRepos
         .map(|v| AnalysisRulesetVersionSummary { ruleset_version_id: v.analysis_ruleset_version_id(), version_number: v.version_number(), state: v.version_state(), procedure_count: v.procedures().len() })
         .collect())
 }
+
+/// Stage 2B item 5: the Knowledge Repository browser's Recipes list.
+/// Read-only (INV-018/019). Returns `Recipe` directly — it already
+/// derives Serialize, same reasoning as
+/// `get_validation_ruleset_version_rules` returning `ValidationRule`
+/// directly.
+pub async fn list_recipes(knowledge_repo: &impl KnowledgeRepository) -> Result<Vec<crate::types::Recipe>, CommandError> {
+    Ok(knowledge_repo.list_recipes().await?)
+}

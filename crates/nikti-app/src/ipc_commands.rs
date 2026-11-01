@@ -625,3 +625,8 @@ pub async fn create_new_draft_validation_ruleset_version(
 ) -> Result<Uuid, String> {
     commands::create_new_draft_validation_ruleset_version(knowledge_repo.inner(), ruleset_id, based_on_version_id, now_ms(), CURRENT_USER.to_string()).await.map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub async fn list_recipes(knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>) -> Result<Vec<nikti_core::types::Recipe>, String> {
+    commands::list_recipes(knowledge_repo.inner()).await.map_err(|e| e.to_string())
+}

@@ -36,7 +36,7 @@ interface Toast {
   message: string;
 }
 
-export type ActiveWorkspace = "table-repository" | "project" | "validation-ruleset-manager";
+export type ActiveWorkspace = "table-repository" | "project" | "validation-ruleset-manager" | "knowledge-repository-browser";
 
 interface UiState {
   toasts: Toast[];
@@ -50,14 +50,33 @@ interface UiState {
   previousWorkspace: ActiveWorkspace;
   activeProjectId: string | null;
   handoffDataset: Dataset | null;
+  // Stage 2B item 5: the Knowledge Repository browser's "Load into
+  // Manager"/"Load into Run" actions (VALIDATION_DESIGN_SPEC.md §7) —
+  // same one-shot hand-off pattern as handoffDataset, for the same
+  // reason: the browser and the Manager/Runtime panel are separately-
+  // mounted trees with no React prop path between them. "Load into Run"
+  // never executes anything — it only preselects a ruleset id on
+  // whichever picker the target screen already has.
+  pendingManagerRulesetId: string | null;
+  pendingRunRuleset: { kind: "validation" | "analysis"; rulesetId: string } | null;
   pushToast: (message: string) => void;
   dismissToast: (id: string) => void;
   setCommandInFlight: (inFlight: boolean) => void;
   navigateToTableRepository: () => void;
   navigateToProject: (projectId: string, dataset: Dataset) => void;
   navigateToValidationRulesetManager: () => void;
-  navigateBackFromValidationRulesetManager: () => void;
+  navigateToKnowledgeRepositoryBrowser: () => void;
+  // Generic "restore whichever screen navigated here" — both the
+  // Validation Ruleset Manager and the Knowledge Repository browser use
+  // this same one-shot-adjacent (but not one-shot: previousWorkspace is
+  // read, not cleared, so returning and leaving again still works) back
+  // target.
+  navigateBack: () => void;
+  loadRulesetIntoManager: (rulesetId: string) => void;
+  loadRulesetIntoRun: (kind: "validation" | "analysis", rulesetId: string) => void;
   consumeHandoffDataset: () => Dataset | null;
+  consumePendingManagerRulesetId: () => string | null;
+  consumePendingRunRuleset: () => { kind: "validation" | "analysis"; rulesetId: string } | null;
 }
 
 export const useUiStore = create<UiState>((set, get) => ({
@@ -67,6 +86,8 @@ export const useUiStore = create<UiState>((set, get) => ({
   previousWorkspace: "table-repository",
   activeProjectId: null,
   handoffDataset: null,
+  pendingManagerRulesetId: null,
+  pendingRunRuleset: null,
   pushToast: (message) =>
     set((state) => ({
       toasts: [...state.toasts, { id: crypto.randomUUID(), message }],
@@ -81,10 +102,23 @@ export const useUiStore = create<UiState>((set, get) => ({
   // never a guessed or default one.
   navigateToProject: (projectId, dataset) => set({ activeWorkspace: "project", activeProjectId: projectId, handoffDataset: dataset }),
   navigateToValidationRulesetManager: () => set((state) => ({ previousWorkspace: state.activeWorkspace, activeWorkspace: "validation-ruleset-manager" })),
-  navigateBackFromValidationRulesetManager: () => set((state) => ({ activeWorkspace: state.previousWorkspace })),
+  navigateToKnowledgeRepositoryBrowser: () => set((state) => ({ previousWorkspace: state.activeWorkspace, activeWorkspace: "knowledge-repository-browser" })),
+  navigateBack: () => set((state) => ({ activeWorkspace: state.previousWorkspace })),
+  loadRulesetIntoManager: (rulesetId) => set((state) => ({ previousWorkspace: state.activeWorkspace, activeWorkspace: "validation-ruleset-manager", pendingManagerRulesetId: rulesetId })),
+  loadRulesetIntoRun: (kind, rulesetId) => set({ activeWorkspace: "project", pendingRunRuleset: { kind, rulesetId } }),
   consumeHandoffDataset: () => {
     const dataset = get().handoffDataset;
     set({ handoffDataset: null });
     return dataset;
+  },
+  consumePendingManagerRulesetId: () => {
+    const id = get().pendingManagerRulesetId;
+    set({ pendingManagerRulesetId: null });
+    return id;
+  },
+  consumePendingRunRuleset: () => {
+    const pending = get().pendingRunRuleset;
+    set({ pendingRunRuleset: null });
+    return pending;
   },
 }));

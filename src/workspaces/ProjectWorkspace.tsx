@@ -21,6 +21,7 @@ export function ProjectWorkspace() {
   const consumeHandoffDataset = useUiStore((s) => s.consumeHandoffDataset);
   const navigateToTableRepository = useUiStore((s) => s.navigateToTableRepository);
   const navigateToValidationRulesetManager = useUiStore((s) => s.navigateToValidationRulesetManager);
+  const navigateToKnowledgeRepositoryBrowser = useUiStore((s) => s.navigateToKnowledgeRepositoryBrowser);
 
   const [project, setProject] = useState<Project | null>(null);
   const [activeDataset, setActiveDataset] = useState<Dataset | null>(null);
@@ -68,6 +69,12 @@ export function ProjectWorkspace() {
          also serves as "the navigation" generic entry. */}
       <button type="button" onClick={navigateToValidationRulesetManager}>
         Open Validation Ruleset Manager
+      </button>
+      {/* Stage 2B item 5: the Knowledge Repository browser's own entry
+         point — another VALIDATION_DESIGN_SPEC.md §2.3 "Project
+         Workspace" location, same reasoning as the Manager button above. */}
+      <button type="button" onClick={navigateToKnowledgeRepositoryBrowser}>
+        Open Knowledge Repository
       </button>
 
       <div style={{ display: "flex", gap: "1rem" }}>

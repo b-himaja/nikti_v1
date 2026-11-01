@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 describe("ValidationRulesetManager", () => {
-  it("Back dispatches the real navigateBackFromValidationRulesetManager action, returning to whichever screen opened it", () => {
+  it("Back dispatches the real navigateBack action, returning to whichever screen opened it", () => {
     useUiStore.setState({ activeWorkspace: "validation-ruleset-manager", previousWorkspace: "project" });
     render(<ValidationRulesetManager />);
 

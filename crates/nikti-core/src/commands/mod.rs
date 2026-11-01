@@ -35,6 +35,8 @@ mod validation_ruleset_listing_tests;
 mod analysis_ruleset_listing_tests;
 #[cfg(test)]
 mod validation_ruleset_manager_tests;
+#[cfg(test)]
+mod knowledge_repository_browser_tests;
 
 pub use commands::*;
 pub use validation_ruleset_manager::*;

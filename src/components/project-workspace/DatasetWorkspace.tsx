@@ -45,10 +45,18 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
   const [analysisVersions, setAnalysisVersions] = useState<AnalysisRulesetVersionSummary[]>([]);
   const [analysisVersionId, setAnalysisVersionId] = useState("");
   const navigateToValidationRulesetManager = useUiStore((s) => s.navigateToValidationRulesetManager);
+  const consumePendingRunRuleset = useUiStore((s) => s.consumePendingRunRuleset);
 
   useEffect(() => {
     listValidationRulesets().then(setValidationRulesets);
     listAnalysisRulesets().then(setAnalysisRulesets);
+    // Stage 2B item 5: the Knowledge Repository browser's "Load into Run"
+    // hand-off — preselects the picker, never executes anything. One-shot,
+    // same contract as consumeHandoffDataset/consumePendingManagerRulesetId.
+    const pending = consumePendingRunRuleset();
+    if (pending?.kind === "validation") setValidationRulesetId(pending.rulesetId);
+    if (pending?.kind === "analysis") setAnalysisRulesetId(pending.rulesetId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {

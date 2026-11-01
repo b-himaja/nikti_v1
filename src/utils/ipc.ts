@@ -783,3 +783,18 @@ export function releaseValidationRulesetVersion(rulesetId: string, rulesetVersio
 export function createNewDraftValidationRulesetVersion(rulesetId: string, basedOnVersionId: string): Promise<string> {
   return invoke("create_new_draft_validation_ruleset_version", { rulesetId, basedOnVersionId });
 }
+
+// Stage 2B item 5: Knowledge Repository browser's Recipes list — mirrors
+// nikti_core::types::Recipe field-for-field.
+export interface RecipeSummary {
+  id: string;
+  name: string;
+  version: number;
+  steps: TransformationOperation[];
+  source_operation_log_entry: string;
+  updated_at: number;
+}
+
+export function listRecipes(): Promise<RecipeSummary[]> {
+  return invoke("list_recipes", {});
+}
