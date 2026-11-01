@@ -1,0 +1,140 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { useUiStore } from "../store/uiStore";
+import { ValidationRulesetManager } from "./ValidationRulesetManager";
+
+const invokeMock = vi.fn();
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (...args: unknown[]) => invokeMock(...args),
+}));
+
+function mockInvoke(responses: Record<string, unknown>) {
+  invokeMock.mockImplementation((command: string) => {
+    if (command in responses) return Promise.resolve(responses[command]);
+    if (command === "list_validation_function_catalogue" || command === "list_validation_rulesets") return Promise.resolve([]);
+    return Promise.resolve(undefined);
+  });
+}
+
+beforeEach(() => {
+  mockInvoke({});
+});
+
+afterEach(() => {
+  invokeMock.mockReset();
+  useUiStore.setState({ activeWorkspace: "table-repository", previousWorkspace: "table-repository" });
+});
+
+describe("ValidationRulesetManager", () => {
+  it("Back dispatches the real navigateBackFromValidationRulesetManager action, returning to whichever screen opened it", () => {
+    useUiStore.setState({ activeWorkspace: "validation-ruleset-manager", previousWorkspace: "project" });
+    render(<ValidationRulesetManager />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+
+    expect(useUiStore.getState().activeWorkspace).toBe("project");
+  });
+
+  it("lists the real function catalogue (shown once a Draft version is open, in the add-rule form)", async () => {
+    mockInvoke({
+      list_validation_function_catalogue: [{ function_id: "not_missing", display_name: "Not Missing", category: "Completeness", default_null_policy: "FailIfMissing" }],
+      list_validation_rulesets: [{ ruleset_id: "r1", name: "R", state: "Draft" }],
+      list_validation_ruleset_versions: [{ ruleset_version_id: "v1", version_number: 1, state: "Draft", rule_count: 0 }],
+      get_validation_ruleset_version_rules: [],
+    });
+    render(<ValidationRulesetManager />);
+
+    fireEvent.change(await screen.findByLabelText("Open existing ruleset"), { target: { value: "r1" } });
+    fireEvent.change(await screen.findByLabelText("Ruleset version"), { target: { value: "v1" } });
+
+    expect(await screen.findByRole("option", { name: "Not Missing (Completeness)" })).toBeInTheDocument();
+  });
+
+  it("ruleset.create dispatches create_validation_ruleset with the real name/description and selects the newly created ruleset", async () => {
+    const created = { ruleset_id: "r1", name: "New Ruleset", state: "Draft" };
+    mockInvoke({ create_validation_ruleset: created, list_validation_ruleset_versions: [] });
+    render(<ValidationRulesetManager />);
+
+    fireEvent.change(screen.getByLabelText("New ruleset name"), { target: { value: "New Ruleset" } });
+    fireEvent.change(screen.getByLabelText("New ruleset description"), { target: { value: "a desc" } });
+    fireEvent.click(screen.getByRole("button", { name: "ruleset.create" }));
+
+    expect(invokeMock).toHaveBeenCalledWith("create_validation_ruleset", { name: "New Ruleset", description: "a desc", tags: [] });
+    await waitFor(() => expect((screen.getByLabelText("Open existing ruleset") as HTMLSelectElement).value).toBe("r1"));
+  });
+
+  it("selecting a ruleset then a version lists its real rules, and ruleset.add_rule dispatches save_validation_ruleset_draft with the new rule appended, rendering returned diagnostics", async () => {
+    const rulesets = [{ ruleset_id: "r1", name: "R", state: "Draft" }];
+    const versions = [{ ruleset_version_id: "v1", version_number: 1, state: "Draft", rule_count: 0 }];
+    const existingRules = [{ rule_id: "rule-1", rule_instance_id: "ri-1", rule_name: "Existing rule", function: "NotMissing", enabled: true, severity: "Error", target: { target_type: "Column", binding_mode: "FixedColumnName", target_columns: ["order_id"] }, null_policy: "FailIfMissing", failure_message_template: "missing" }];
+    const diagnostics = [{ diagnostic_type: "MissingRequiredColumn", severity: "Error", subject_id: "rule-2", message: "amount rule needs a target column" }];
+
+    mockInvoke({
+      list_validation_rulesets: rulesets,
+      list_validation_ruleset_versions: versions,
+      get_validation_ruleset_version_rules: existingRules,
+      save_validation_ruleset_draft: diagnostics,
+    });
+
+    render(<ValidationRulesetManager />);
+
+    fireEvent.change(await screen.findByLabelText("Open existing ruleset"), { target: { value: "r1" } });
+    fireEvent.change(await screen.findByLabelText("Ruleset version"), { target: { value: "v1" } });
+
+    expect(await screen.findByText("Existing rule")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("New rule name"), { target: { value: "New rule" } });
+    fireEvent.change(screen.getByLabelText("Rule parameters JSON"), { target: { value: '"NotMissing"' } });
+    fireEvent.change(screen.getByLabelText("Rule target columns"), { target: { value: "amount" } });
+    fireEvent.change(screen.getByLabelText("Rule failure message"), { target: { value: "amount missing" } });
+    fireEvent.click(screen.getByRole("button", { name: "ruleset.add_rule" }));
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("save_validation_ruleset_draft", {
+        rulesetId: "r1",
+        rulesetVersionId: "v1",
+        rules: [
+          { rule_name: "Existing rule", parameters: "NotMissing", enabled: true, severity: "Error", target_columns: ["order_id"], null_policy: "FailIfMissing", failure_message: "missing" },
+          { rule_name: "New rule", parameters: "NotMissing", enabled: true, severity: "Error", target_columns: ["amount"], null_policy: "FailIfMissing", failure_message: "amount missing" },
+        ],
+      }),
+    );
+    expect(await screen.findByText("amount rule needs a target column")).toBeInTheDocument();
+  });
+
+  it("ruleset.add_rule with invalid JSON parameters shows an honest error and never calls save_validation_ruleset_draft", async () => {
+    mockInvoke({
+      list_validation_rulesets: [{ ruleset_id: "r1", name: "R", state: "Draft" }],
+      list_validation_ruleset_versions: [{ ruleset_version_id: "v1", version_number: 1, state: "Draft", rule_count: 0 }],
+      get_validation_ruleset_version_rules: [],
+    });
+    render(<ValidationRulesetManager />);
+
+    fireEvent.change(await screen.findByLabelText("Open existing ruleset"), { target: { value: "r1" } });
+    fireEvent.change(await screen.findByLabelText("Ruleset version"), { target: { value: "v1" } });
+    await screen.findByText("No definition errors detected.");
+
+    fireEvent.change(screen.getByLabelText("New rule name"), { target: { value: "Bad rule" } });
+    fireEvent.change(screen.getByLabelText("Rule parameters JSON"), { target: { value: "not valid json" } });
+    fireEvent.click(screen.getByRole("button", { name: "ruleset.add_rule" }));
+
+    expect(await screen.findByText(/parameters must be valid JSON/)).toBeInTheDocument();
+    expect(invokeMock).not.toHaveBeenCalledWith("save_validation_ruleset_draft", expect.anything());
+  });
+
+  it("ruleset.release is disabled once the version is Active, and ruleset.new_draft_from_version is disabled while it's still Draft", async () => {
+    mockInvoke({
+      list_validation_rulesets: [{ ruleset_id: "r1", name: "R", state: "Active" }],
+      list_validation_ruleset_versions: [{ ruleset_version_id: "v1", version_number: 1, state: "Active", rule_count: 1 }],
+      get_validation_ruleset_version_rules: [],
+    });
+    render(<ValidationRulesetManager />);
+
+    fireEvent.change(await screen.findByLabelText("Open existing ruleset"), { target: { value: "r1" } });
+    fireEvent.change(await screen.findByLabelText("Ruleset version"), { target: { value: "v1" } });
+
+    expect(await screen.findByRole("button", { name: "ruleset.release" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "ruleset.new_draft_from_version" })).toHaveProperty("disabled", false);
+  });
+});

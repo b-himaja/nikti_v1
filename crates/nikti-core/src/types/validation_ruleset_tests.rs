@@ -111,4 +111,41 @@ mod tests {
         }
         assert_signature(|v: &ValidationRulesetVersion| v.ruleset_version_id());
     }
+
+    // ---- Stage 2B item 4: set_draft_rules (the Manager's "Save Draft") ----
+
+    #[test]
+    fn set_draft_rules_routes_to_the_matching_version_and_recomputes_its_diagnostics() {
+        let v1 = draft_version(vec![]);
+        let v1_id = v1.ruleset_version_id();
+        let mut ruleset = ValidationRuleset::new(Uuid::new_v4(), "R".to_string(), 1_000, "author".to_string(), vec![], "".to_string(), v1);
+
+        ruleset.set_draft_rules(v1_id, vec![rule("r1")], 2_000, "author".to_string()).unwrap();
+
+        assert_eq!(ruleset.version(v1_id).unwrap().rules().len(), 1);
+        assert_eq!(ruleset.last_modified_at(), 2_000);
+    }
+
+    #[test]
+    fn set_draft_rules_refuses_an_active_version_the_same_way_set_rules_itself_does() {
+        let v1 = draft_version(vec![rule("r1")]);
+        let v1_id = v1.ruleset_version_id();
+        let mut ruleset = ValidationRuleset::new(Uuid::new_v4(), "R".to_string(), 1_000, "author".to_string(), vec![], "".to_string(), v1);
+        ruleset.activate_version(v1_id, 2_000, "author".to_string()).unwrap();
+
+        let err = ruleset.set_draft_rules(v1_id, vec![rule("sneaky")], 3_000, "author".to_string()).unwrap_err();
+
+        assert!(matches!(err, crate::types::ValidationRulesetError::VersionNotEditable(_)));
+        assert_eq!(ruleset.version(v1_id).unwrap().rules().len(), 1, "the Active version's real rule, untouched");
+    }
+
+    #[test]
+    fn set_draft_rules_errors_not_found_for_an_unknown_version_id() {
+        let v1 = draft_version(vec![]);
+        let mut ruleset = ValidationRuleset::new(Uuid::new_v4(), "R".to_string(), 1_000, "author".to_string(), vec![], "".to_string(), v1);
+
+        let err = ruleset.set_draft_rules(Uuid::new_v4(), vec![], 2_000, "author".to_string()).unwrap_err();
+
+        assert!(matches!(err, crate::types::ValidationRulesetError::VersionNotFound(_)));
+    }
 }

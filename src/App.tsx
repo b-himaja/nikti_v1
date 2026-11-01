@@ -1,6 +1,7 @@
 import { useUiStore } from "./store/uiStore";
 import { ProjectWorkspace } from "./workspaces/ProjectWorkspace";
 import { TableRepositoryWorkspace } from "./workspaces/TableRepositoryWorkspace";
+import { ValidationRulesetManager } from "./workspaces/ValidationRulesetManager";
 
 // Part B of the Project Workspace UI wiring task: Table Repository's
 // "Load into Project"/"Create Project from Table" actions now navigate
@@ -20,7 +21,7 @@ export function App() {
       <div role="status" aria-label="Prototype data notice" style={{ background: "#fff3cd", color: "#664d03", padding: "0.5rem 1rem", fontSize: "0.9rem" }}>
         Prototype: all data is in-memory and resets when the app restarts. Nothing here is persisted to disk yet.
       </div>
-      {activeWorkspace === "project" ? <ProjectWorkspace /> : <TableRepositoryWorkspace />}
+      {activeWorkspace === "validation-ruleset-manager" ? <ValidationRulesetManager /> : activeWorkspace === "project" ? <ProjectWorkspace /> : <TableRepositoryWorkspace />}
     </>
   );
 }

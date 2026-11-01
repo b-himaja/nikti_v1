@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeDataset, makeRegistrationOutcome } from "../../test/fixtures";
+import { useUiStore } from "../../store/uiStore";
 import { DatasetWorkspace } from "./DatasetWorkspace";
 
 const invokeMock = vi.fn();
@@ -33,6 +34,7 @@ beforeEach(() => {
 
 afterEach(() => {
   invokeMock.mockReset();
+  useUiStore.setState({ activeWorkspace: "table-repository", previousWorkspace: "table-repository" });
 });
 
 describe("DatasetWorkspace", () => {
@@ -81,6 +83,16 @@ describe("DatasetWorkspace", () => {
     expect(invokeMock).toHaveBeenCalledWith("run_validation_on_dataset", { datasetId: dataset.id, rulesetId: "r1", rulesetVersionId: "v1-active" });
     await waitFor(() => expect(onReportRegistered).toHaveBeenCalledWith("report-1"));
     expect(onDatasetChange).not.toHaveBeenCalled();
+  });
+
+  it("Stage 2B item 4: dataset.open_validation_ruleset_manager navigates to the real Validation Ruleset Manager, remembering this screen to return to", () => {
+    useUiStore.setState({ activeWorkspace: "project", previousWorkspace: "table-repository" });
+    render(<DatasetWorkspace dataset={makeDataset()} onDatasetChange={() => {}} onOpenExportDialog={() => {}} onReportRegistered={() => {}} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "dataset.open_validation_ruleset_manager" }));
+
+    expect(useUiStore.getState().activeWorkspace).toBe("validation-ruleset-manager");
+    expect(useUiStore.getState().previousWorkspace).toBe("project");
   });
 
   it("Stage 2B item 3: dataset.run_analysis: the picker lists real rulesets/versions (no more blind UUID boxes), pre-selects the Active version, dispatches run_analysis_on_dataset with the real ids, and reports the real returned report id without applying a transform", async () => {

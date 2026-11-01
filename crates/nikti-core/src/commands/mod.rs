@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod validation_ruleset_manager;
 #[cfg(test)]
 mod commands_delegation_tests;
 pub mod errors;
@@ -32,8 +33,11 @@ mod not_implemented_tests;
 mod validation_ruleset_listing_tests;
 #[cfg(test)]
 mod analysis_ruleset_listing_tests;
+#[cfg(test)]
+mod validation_ruleset_manager_tests;
 
 pub use commands::*;
+pub use validation_ruleset_manager::*;
 pub use errors::CommandError;
 pub use table_workspace::{
     create_project_from_table, dictionary_action_allowed, load_into_project, reimport_as_new, rename_table,

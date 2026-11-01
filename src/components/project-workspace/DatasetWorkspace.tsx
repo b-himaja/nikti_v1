@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { duplicateDataset, generateLineageReport, listAnalysisRulesetVersions, listAnalysisRulesets, listValidationRulesetVersions, listValidationRulesets, runAnalysisOnDataset, runValidationOnDataset, transformDataset } from "../../utils/ipc";
 import type { AnalysisRulesetSummary, AnalysisRulesetVersionSummary, Dataset, RegistrationOutcome, ValidationRulesetSummary, ValidationRulesetVersionSummary } from "../../utils/ipc";
+import { useUiStore } from "../../store/uiStore";
 
 interface Props {
   dataset: Dataset | null;
@@ -43,6 +44,7 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
   const [analysisRulesetId, setAnalysisRulesetId] = useState("");
   const [analysisVersions, setAnalysisVersions] = useState<AnalysisRulesetVersionSummary[]>([]);
   const [analysisVersionId, setAnalysisVersionId] = useState("");
+  const navigateToValidationRulesetManager = useUiStore((s) => s.navigateToValidationRulesetManager);
 
   useEffect(() => {
     listValidationRulesets().then(setValidationRulesets);
@@ -231,6 +233,14 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
             }}
           >
             dataset.run_validation
+          </button>
+          {/* Stage 2B item 4: VALIDATION_DESIGN_SPEC.md §2.3's "Dataset
+             context menu (opens Manager with Dataset context)" entry
+             point — opens the Manager itself; it does not pre-select a
+             ruleset for this Dataset (§2.12's context preview is
+             explicitly non-authoritative and out of this item's scope). */}
+          <button type="button" onClick={navigateToValidationRulesetManager}>
+            dataset.open_validation_ruleset_manager
           </button>
         </fieldset>
 

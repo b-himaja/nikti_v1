@@ -16,6 +16,8 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use uuid::Uuid;
+
 use nikti_core::commands;
 use nikti_core::repositories::dataset_repository::testing::InMemoryDatasetRepository;
 use nikti_core::repositories::knowledge_repository::testing::InMemoryKnowledgeRepository;
@@ -559,4 +561,67 @@ pub async fn list_analysis_ruleset_versions(
     ruleset_id: AnalysisRulesetId,
 ) -> Result<Vec<commands::AnalysisRulesetVersionSummary>, String> {
     commands::list_analysis_ruleset_versions(knowledge_repo.inner(), ruleset_id).await.map_err(|e| e.to_string())
+}
+
+// --- Stage 2B item 4: Validation Ruleset Manager ---
+
+#[tauri::command]
+pub async fn list_validation_function_catalogue() -> Vec<commands::FunctionCatalogueEntrySummary> {
+    commands::list_validation_function_catalogue().await
+}
+
+#[tauri::command]
+pub async fn create_validation_ruleset(
+    knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>,
+    name: String,
+    description: String,
+    tags: Vec<String>,
+) -> Result<commands::ValidationRulesetSummary, String> {
+    commands::create_validation_ruleset(knowledge_repo.inner(), name, description, tags, now_ms(), CURRENT_USER.to_string()).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_validation_ruleset_version_rules(
+    knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>,
+    ruleset_id: ValidationRulesetId,
+    ruleset_version_id: Uuid,
+) -> Result<Vec<nikti_core::types::ValidationRule>, String> {
+    commands::get_validation_ruleset_version_rules(knowledge_repo.inner(), ruleset_id, ruleset_version_id).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn save_validation_ruleset_draft(
+    knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>,
+    ruleset_id: ValidationRulesetId,
+    ruleset_version_id: Uuid,
+    rules: Vec<commands::ValidationRuleInput>,
+) -> Result<Vec<nikti_core::types::Diagnostic>, String> {
+    commands::save_validation_ruleset_draft(knowledge_repo.inner(), ruleset_id, ruleset_version_id, rules, now_ms(), CURRENT_USER.to_string()).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn validate_validation_ruleset_definition(
+    knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>,
+    ruleset_id: ValidationRulesetId,
+    ruleset_version_id: Uuid,
+) -> Result<Vec<nikti_core::types::Diagnostic>, String> {
+    commands::validate_validation_ruleset_definition(knowledge_repo.inner(), ruleset_id, ruleset_version_id).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn release_validation_ruleset_version(
+    knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>,
+    ruleset_id: ValidationRulesetId,
+    ruleset_version_id: Uuid,
+) -> Result<(), String> {
+    commands::release_validation_ruleset_version(knowledge_repo.inner(), ruleset_id, ruleset_version_id, now_ms(), CURRENT_USER.to_string()).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn create_new_draft_validation_ruleset_version(
+    knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>,
+    ruleset_id: ValidationRulesetId,
+    based_on_version_id: Uuid,
+) -> Result<Uuid, String> {
+    commands::create_new_draft_validation_ruleset_version(knowledge_repo.inner(), ruleset_id, based_on_version_id, now_ms(), CURRENT_USER.to_string()).await.map_err(|e| e.to_string())
 }

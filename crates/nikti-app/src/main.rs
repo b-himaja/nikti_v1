@@ -113,6 +113,13 @@ fn main() {
             ipc_commands::list_validation_ruleset_versions,
             ipc_commands::list_analysis_rulesets,
             ipc_commands::list_analysis_ruleset_versions,
+            ipc_commands::list_validation_function_catalogue,
+            ipc_commands::create_validation_ruleset,
+            ipc_commands::get_validation_ruleset_version_rules,
+            ipc_commands::save_validation_ruleset_draft,
+            ipc_commands::validate_validation_ruleset_definition,
+            ipc_commands::release_validation_ruleset_version,
+            ipc_commands::create_new_draft_validation_ruleset_version,
         ])
         .run(tauri::generate_context!())
         .expect("error while running nikti-app");

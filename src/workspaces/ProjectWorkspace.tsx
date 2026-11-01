@@ -20,6 +20,7 @@ export function ProjectWorkspace() {
   const activeProjectId = useUiStore((s) => s.activeProjectId);
   const consumeHandoffDataset = useUiStore((s) => s.consumeHandoffDataset);
   const navigateToTableRepository = useUiStore((s) => s.navigateToTableRepository);
+  const navigateToValidationRulesetManager = useUiStore((s) => s.navigateToValidationRulesetManager);
 
   const [project, setProject] = useState<Project | null>(null);
   const [activeDataset, setActiveDataset] = useState<Dataset | null>(null);
@@ -61,6 +62,12 @@ export function ProjectWorkspace() {
       <h1>Project Workspace</h1>
       <button type="button" onClick={navigateToTableRepository}>
         Back to Table Repository
+      </button>
+      {/* Stage 2B item 4: VALIDATION_DESIGN_SPEC.md §2.3's "Project
+         Workspace" entry point — visible from the main screen, so this
+         also serves as "the navigation" generic entry. */}
+      <button type="button" onClick={navigateToValidationRulesetManager}>
+        Open Validation Ruleset Manager
       </button>
 
       <div style={{ display: "flex", gap: "1rem" }}>

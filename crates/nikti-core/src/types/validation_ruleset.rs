@@ -703,6 +703,22 @@ impl ValidationRuleset {
         self.last_modified_by = modified_by;
     }
 
+    /// Stage 2B item 4: the Manager's "Save Draft" — routes to the
+    /// matching version's own `set_rules` (which already refuses anything
+    /// but Draft, and already recomputes definition diagnostics on every
+    /// call), the only way `ValidationRuleset` exposes mutating a
+    /// version's rule list from outside this module. A whole-list
+    /// replace, not granular per-rule add/edit/delete endpoints — the
+    /// Manager command layer is what turns "add one rule"/"delete one
+    /// rule" into "here is the resulting full list."
+    pub fn set_draft_rules(&mut self, ruleset_version_id: Uuid, rules: Vec<ValidationRule>, modified_at: Timestamp, modified_by: String) -> Result<(), ValidationRulesetError> {
+        let version = self.versions.iter_mut().find(|v| v.ruleset_version_id() == ruleset_version_id).ok_or(ValidationRulesetError::VersionNotFound(ruleset_version_id))?;
+        version.set_rules(rules)?;
+        self.last_modified_at = modified_at;
+        self.last_modified_by = modified_by;
+        Ok(())
+    }
+
     /// Promotes a Draft version to Active. Whatever version was
     /// previously Active on this ruleset (if any) becomes `Superseded` —
     /// a version-level transition only; `self.state` becomes/stays

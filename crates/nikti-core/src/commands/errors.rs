@@ -6,7 +6,7 @@ use crate::engines::{ReportEngineError, TransformError};
 use crate::repositories::RepositoryError;
 use crate::types::common::ReportId;
 use crate::types::report_registration::{RegistrationError, ReportState};
-use crate::types::{AnalysisVersionState, DatasetError, VersionState};
+use crate::types::{AnalysisVersionState, DatasetError, ValidationRulesetError, VersionState};
 
 #[derive(Debug, Error)]
 pub enum CommandError {
@@ -101,4 +101,19 @@ pub enum CommandError {
     /// unmet precondition is always a typed, reported outcome.
     #[error("{feature} is not available yet: {reason}")]
     NotImplemented { feature: String, reason: String },
+    /// Stage 2B item 4: every `ValidationRuleset`-level error the
+    /// Manager's own methods (`set_draft_rules`, `activate_version`) can
+    /// raise — "editing a released version in place is forbidden",
+    /// "version not found", "only Draft may be activated", "release
+    /// blocked by definition-diagnostic errors". Surfaced as-is, never
+    /// collapsed into a generic failure.
+    #[error(transparent)]
+    ValidationRuleset(#[from] ValidationRulesetError),
+    /// Stage 2B item 4: a rule's submitted `parameters` JSON did not
+    /// deserialize into a real `ValidationFunctionParams` — an
+    /// unsupported `function_id`-equivalent shape or a genuinely
+    /// malformed parameter value. A real, specific rejection, never a
+    /// silent fallback to a different function or a no-op save.
+    #[error("rule parameters are invalid: {0}")]
+    InvalidRuleParameters(String),
 }

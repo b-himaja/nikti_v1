@@ -36,12 +36,18 @@ interface Toast {
   message: string;
 }
 
-export type ActiveWorkspace = "table-repository" | "project";
+export type ActiveWorkspace = "table-repository" | "project" | "validation-ruleset-manager";
 
 interface UiState {
   toasts: Toast[];
   commandInFlight: boolean;
   activeWorkspace: ActiveWorkspace;
+  // Stage 2B item 4: the Validation Ruleset Manager is reachable from
+  // both Project Workspace's Dataset context and a standalone entry
+  // point (VALIDATION_DESIGN_SPEC.md §2.3's Entry Points) — remembering
+  // which screen opened it is the simplest real "Back" target, same
+  // narrow UI-only-state exception handoffDataset already establishes.
+  previousWorkspace: ActiveWorkspace;
   activeProjectId: string | null;
   handoffDataset: Dataset | null;
   pushToast: (message: string) => void;
@@ -49,6 +55,8 @@ interface UiState {
   setCommandInFlight: (inFlight: boolean) => void;
   navigateToTableRepository: () => void;
   navigateToProject: (projectId: string, dataset: Dataset) => void;
+  navigateToValidationRulesetManager: () => void;
+  navigateBackFromValidationRulesetManager: () => void;
   consumeHandoffDataset: () => Dataset | null;
 }
 
@@ -56,6 +64,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   toasts: [],
   commandInFlight: false,
   activeWorkspace: "table-repository",
+  previousWorkspace: "table-repository",
   activeProjectId: null,
   handoffDataset: null,
   pushToast: (message) =>
@@ -71,6 +80,8 @@ export const useUiStore = create<UiState>((set, get) => ({
   // the real Project id and the real, freshly-returned Dataset object,
   // never a guessed or default one.
   navigateToProject: (projectId, dataset) => set({ activeWorkspace: "project", activeProjectId: projectId, handoffDataset: dataset }),
+  navigateToValidationRulesetManager: () => set((state) => ({ previousWorkspace: state.activeWorkspace, activeWorkspace: "validation-ruleset-manager" })),
+  navigateBackFromValidationRulesetManager: () => set((state) => ({ activeWorkspace: state.previousWorkspace })),
   consumeHandoffDataset: () => {
     const dataset = get().handoffDataset;
     set({ handoffDataset: null });

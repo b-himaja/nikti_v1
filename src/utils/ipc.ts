@@ -689,3 +689,97 @@ export function listAnalysisRulesets(): Promise<AnalysisRulesetSummary[]> {
 export function listAnalysisRulesetVersions(rulesetId: string): Promise<AnalysisRulesetVersionSummary[]> {
   return invoke("list_analysis_ruleset_versions", { rulesetId });
 }
+
+// Stage 2B item 4: the Validation Ruleset Manager — mirrors
+// nikti_core::types::{Diagnostic, DiagnosticType, DiagnosticSeverity} and
+// nikti_core::commands::{FunctionCatalogueEntrySummary, ValidationRuleInput}
+// field-for-field.
+export type DiagnosticSeverity = "Error" | "Warning" | "Information";
+export type DiagnosticType =
+  | "MissingRequiredField"
+  | "DuplicateRuleId"
+  | "DuplicateProcedureId"
+  | "UnsupportedRuleType"
+  | "UnsupportedProcedureType"
+  | "InvalidParameter"
+  | "MissingRequiredColumn"
+  | "MissingRequiredRole"
+  | "InvalidExpression"
+  | "UnresolvedDependency"
+  | "CircularDependency"
+  | "IncompatibleTargetType"
+  | "UnsupportedCatalogueVersion";
+
+export interface Diagnostic {
+  diagnostic_type: DiagnosticType;
+  severity: DiagnosticSeverity;
+  subject_id: string | null;
+  message: string;
+}
+
+export interface FunctionCatalogueEntrySummary {
+  function_id: string;
+  display_name: string;
+  category: string;
+  default_null_policy: string;
+}
+
+// The rule's real `ValidationFunctionParams` shape, as JSON — see
+// validation_ruleset_manager.rs's doc comment for why this is JSON
+// rather than per-function typed fields. `severity`/`null_policy` are
+// passed as their real Rust enum variant name strings (e.g. "Error",
+// "FailIfMissing") — serde's default externally-tagged unit-variant
+// representation.
+export interface ValidationRuleInput {
+  rule_name: string;
+  parameters: unknown;
+  enabled: boolean;
+  severity: "Critical" | "Error" | "Warning" | "Information";
+  target_columns: string[];
+  null_policy: "FailIfMissing" | "IgnoreMissing" | "PassIfMissing" | "EvaluateMissingAsValue" | "InheritRulesetDefault";
+  failure_message: string;
+}
+
+export function listValidationFunctionCatalogue(): Promise<FunctionCatalogueEntrySummary[]> {
+  return invoke("list_validation_function_catalogue", {});
+}
+
+export function createValidationRuleset(name: string, description: string, tags: string[]): Promise<ValidationRulesetSummary> {
+  return invoke("create_validation_ruleset", { name, description, tags });
+}
+
+// The real current rules of a version — `ValidationRule`'s own serde
+// shape (field names match the Rust struct's accessors exactly:
+// rule_id, rule_name, function (the real ValidationFunctionParams JSON),
+// enabled, severity, target, null_policy, failure_message_template).
+export interface ValidationRuleOutput {
+  rule_id: string;
+  rule_instance_id: string;
+  rule_name: string;
+  function: unknown;
+  enabled: boolean;
+  severity: "Critical" | "Error" | "Warning" | "Information";
+  target: { target_type: string; binding_mode: string; target_columns: string[] };
+  null_policy: "FailIfMissing" | "IgnoreMissing" | "PassIfMissing" | "EvaluateMissingAsValue" | "InheritRulesetDefault";
+  failure_message_template: string;
+}
+
+export function getValidationRulesetVersionRules(rulesetId: string, rulesetVersionId: string): Promise<ValidationRuleOutput[]> {
+  return invoke("get_validation_ruleset_version_rules", { rulesetId, rulesetVersionId });
+}
+
+export function saveValidationRulesetDraft(rulesetId: string, rulesetVersionId: string, rules: ValidationRuleInput[]): Promise<Diagnostic[]> {
+  return invoke("save_validation_ruleset_draft", { rulesetId, rulesetVersionId, rules });
+}
+
+export function validateValidationRulesetDefinition(rulesetId: string, rulesetVersionId: string): Promise<Diagnostic[]> {
+  return invoke("validate_validation_ruleset_definition", { rulesetId, rulesetVersionId });
+}
+
+export function releaseValidationRulesetVersion(rulesetId: string, rulesetVersionId: string): Promise<void> {
+  return invoke("release_validation_ruleset_version", { rulesetId, rulesetVersionId });
+}
+
+export function createNewDraftValidationRulesetVersion(rulesetId: string, basedOnVersionId: string): Promise<string> {
+  return invoke("create_new_draft_validation_ruleset_version", { rulesetId, basedOnVersionId });
+}
