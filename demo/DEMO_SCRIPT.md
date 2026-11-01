@@ -1,6 +1,6 @@
 # Nikti Demo Script
 
-For the investor demo (target: Nov 9). Updated through Stage 2B item 3 —
+For the investor demo (target: Nov 9). Updated through Stage 2B item 8 —
 read `docs/PROTOTYPE_READINESS.md` (Stage 1) first if you want the full
 picture of what's real versus not yet built.
 
@@ -64,6 +64,19 @@ picture of what's real versus not yet built.
    then open the **Lineage Report** from the Dataset Reports tab.
    *Proves:* the full provenance chain — Table → Dataset → Transformation
    → Report — is real and traceable end to end.
+9. Back on the original Table's **Reports** tab, run `dataset.run_analysis`
+   a second time — once on the Dataset from before step 6's dedupe, once
+   after — so two real **Analysis Reports** of the same kind exist. Tick
+   both in the Reports list and click **Compare Selected Reports**. A real
+   **Comparison Report** is generated and opens in the Report Viewer,
+   showing the structural diff between the two (e.g. the average `amount`
+   by `status` shifting once duplicates are removed). With only one report
+   of a kind present, the button is disabled with an explicit message
+   instead of silently doing nothing.
+   *Proves:* INV-016 (same-type-only comparison) is enforced server-side,
+   not just by the picker — and the whole Comparison Report flow, which
+   previously had a real backend command with zero UI caller, is now
+   reachable end to end.
 
 ## What this demo does not show (say so plainly if asked)
 
@@ -77,8 +90,13 @@ picture of what's real versus not yet built.
   natively today.
 - **Archive/restore on Reports** — intentionally gated pending a real
   audit-event system (a deliberate design decision, not a bug).
-- **Recipe promotion** — a known signature gap; returns an honest "not
-  available yet" error if attempted, never a crash.
+- **Recipe promotion/Apply Recipe** — the frozen spec (ch. 2-5, 10-11)
+  defines a full two-object model (immutable Project Recipe Snapshot +
+  versioned, binding-based Reusable Recipe) that the current `Recipe`
+  type does not implement at all (it's a single flat, directly-editable
+  object with raw steps). This is a real object-model build, not a
+  signature fix; `promote_recipe` still returns an honest "not available
+  yet" error if attempted, never a crash.
 
 ## Rehearsal status
 

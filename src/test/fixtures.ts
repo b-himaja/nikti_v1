@@ -48,10 +48,10 @@ export function makeEventLog(): TableEventLog {
   };
 }
 
-export function makeInspectionReport(): AnyReport {
+export function makeInspectionReport(reportId = "44444444-4444-4444-8444-444444444444"): AnyReport {
   return {
     Inspection: {
-      report_id: "44444444-4444-4444-8444-444444444444",
+      report_id: reportId,
       report_type: "Inspection",
       report_title: "Inspection Report",
       report_state: "Available",
