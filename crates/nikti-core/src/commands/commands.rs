@@ -73,6 +73,7 @@ async fn run_import_pipeline(
         created_at,
         created_by,
         outcome.malformed_row_count,
+        outcome.excluded_row_numbers,
     )
     .await
 }

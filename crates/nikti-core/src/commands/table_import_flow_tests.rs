@@ -81,6 +81,42 @@ mod tests {
         assert_eq!(table.table_state(), TableState::Available);
     }
 
+    /// Stage 3 item 2: INSPECTION_REPORT_DESIGN_SPEC.md §2.2 governs the
+    /// Inspection Report's own Import Health counts, but a user browsing
+    /// the Table Event Log (not the Report) must also be able to see that
+    /// rows were excluded — this is the real append-only (INV-005) log
+    /// entry `register_content_as_table` now writes for that, counts and
+    /// row numbers only, never raw row content.
+    #[tokio::test]
+    async fn importing_a_csv_with_malformed_rows_appends_a_real_table_event_log_entry_naming_the_count_and_row_numbers() {
+        let harness = Harness::new();
+        let dir = TempDir::new();
+        let uri = write_csv(&dir, "orders.csv", "id,name,amount\n1,alice,10.5\n2,bob,20.0\n3,carol\n4,dave,40.0\n");
+
+        let table = commands::import_table(&harness.table_repo, &harness.report_repo, &harness.content_store, ImportSource { uri }, 1_000, "tester".to_string()).await.unwrap();
+
+        let log = harness.table_repo.event_log(table.id()).await.unwrap();
+        assert_eq!(log.entries().len(), 2, "the \"imported\" entry plus the new rows-excluded entry — an append, never an edit of the first");
+        assert_eq!(log.entries()[0].event(), "imported");
+        assert!(log.entries()[1].event().contains("rows_excluded_at_import"), "got: {}", log.entries()[1].event());
+        assert!(log.entries()[1].event().contains('1'), "must name the real count (1 malformed row): {}", log.entries()[1].event());
+        assert!(log.entries()[1].event().contains('3'), "must name the real excluded row number (row 3): {}", log.entries()[1].event());
+    }
+
+    /// The mirror case — nothing malformed, so no second entry at all.
+    #[tokio::test]
+    async fn importing_a_clean_csv_appends_only_the_imported_entry_never_a_spurious_rows_excluded_entry() {
+        let harness = Harness::new();
+        let dir = TempDir::new();
+        let uri = write_csv(&dir, "orders.csv", "id,name\n1,alice\n2,bob\n");
+
+        let table = commands::import_table(&harness.table_repo, &harness.report_repo, &harness.content_store, ImportSource { uri }, 1_000, "tester".to_string()).await.unwrap();
+
+        let log = harness.table_repo.event_log(table.id()).await.unwrap();
+        assert_eq!(log.entries().len(), 1);
+        assert_eq!(log.entries()[0].event(), "imported");
+    }
+
     #[tokio::test]
     async fn reimporting_the_identical_file_twice_hits_idempotency_not_duplication() {
         let harness = Harness::new();

@@ -102,6 +102,10 @@ pub struct ImportSummary {
     pub rows_rejected: u64,
     pub parse_error_count: u64,
     pub encoding: Option<String>,
+    /// Stage 3 item 2: the first few excluded rows' 1-based positions
+    /// (never the full list, never raw row content) — so a report reader
+    /// sees more than just a count when `rows_rejected > 0`.
+    pub excluded_row_numbers: Vec<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -110,6 +114,7 @@ pub struct ImportHealth {
     pub rows_rejected: u64,
     pub parse_error_count: u64,
     pub encoding: Option<String>,
+    pub excluded_row_numbers: Vec<u64>,
 }
 
 pub fn import_health(summary: &ImportSummary, sink: &mut MetricSink) -> ImportHealth {
@@ -117,11 +122,13 @@ pub fn import_health(summary: &ImportSummary, sink: &mut MetricSink) -> ImportHe
     sink.emit("import_health.rows_rejected", TrustLabel::Metadata, summary.rows_rejected);
     sink.emit("import_health.parse_error_count", TrustLabel::Metadata, summary.parse_error_count);
     sink.emit("import_health.encoding", TrustLabel::Metadata, &summary.encoding);
+    sink.emit("import_health.excluded_row_numbers", TrustLabel::Metadata, &summary.excluded_row_numbers);
     ImportHealth {
         rows_read: summary.rows_read,
         rows_rejected: summary.rows_rejected,
         parse_error_count: summary.parse_error_count,
         encoding: summary.encoding.clone(),
+        excluded_row_numbers: summary.excluded_row_numbers.clone(),
     }
 }
 

@@ -49,6 +49,39 @@ mod tests {
         assert_eq!(outcome.row_count, 3);
         assert!(!outcome.schema_fingerprint.is_empty());
         assert!(!outcome.data_fingerprint.is_empty());
+        // Stage 3 item 2: the 3rd data row (1-based, header excluded) is
+        // the ragged one — a real row number, not just a count.
+        assert_eq!(outcome.excluded_row_numbers, vec![3]);
+    }
+
+    #[test]
+    fn excluded_row_numbers_is_capped_at_the_first_ten_even_when_many_more_rows_are_malformed() {
+        let dir = TempDir::new();
+        let mut csv = "id,name\n".to_string();
+        for i in 1..=15 {
+            csv.push_str(&format!("{i}\n")); // every data row is missing the "name" field
+        }
+        let path = write_csv(&dir, "all_ragged.csv", &csv);
+
+        let outcome = read_csv(&path);
+
+        // All 15 rows are malformed, so nothing well-formed survives —
+        // this is the real EmptyFile case, not a reason to special-case
+        // the cap. Use a mix instead so some rows do survive.
+        assert!(matches!(outcome, Err(ImportError::EmptyFile)));
+
+        let mut csv = "id,name\n".to_string();
+        for i in 1..=15 {
+            csv.push_str(&format!("{i}\n")); // malformed
+            csv.push_str(&format!("{i},ok{i}\n")); // well-formed, keeps the file non-empty
+        }
+        let path = write_csv(&dir, "mixed_ragged.csv", &csv);
+
+        let outcome = read_csv(&path).unwrap();
+
+        assert_eq!(outcome.malformed_row_count, 15, "the real count is never truncated");
+        assert_eq!(outcome.excluded_row_numbers.len(), 10, "only the first 10 row numbers are retained for display");
+        assert_eq!(outcome.excluded_row_numbers, vec![1, 3, 5, 7, 9, 11, 13, 15, 17, 19], "1-based data-row positions, header excluded");
     }
 
     #[test]

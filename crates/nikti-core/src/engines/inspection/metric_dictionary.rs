@@ -47,6 +47,7 @@ pub const METRIC_DICTIONARY: &[MetricDictionaryEntry] = &[
     metric!("import_health.rows_rejected", "Rows rejected during import.", "import event record", "n/a", "any", Exactness::Exact, None, "integer", "Import Health"),
     metric!("import_health.parse_error_count", "Parse errors encountered during import.", "import event record", "n/a", "any", Exactness::Exact, None, "integer", "Import Health"),
     metric!("import_health.encoding", "Detected/declared source encoding.", "import event record", "n/a", "any", Exactness::Exact, None, "string", "Import Health"),
+    metric!("import_health.excluded_row_numbers", "1-based positions of the first few excluded (malformed/unreadable) data rows, header excluded — never the full list on a badly-formed file, and never row content.", "import event record", "n/a", "any", Exactness::Exact, None, "list of integers", "Import Health"),
     metric!("shape.row_count", "Row count.", "full table", "count(rows)", "any", Exactness::Exact, None, "integer", "Dataset Shape"),
     metric!("shape.column_count", "Column count.", "table schema", "count(columns)", "any", Exactness::Exact, None, "integer", "Dataset Shape"),
     metric!("shape.estimated_memory_bytes", "Estimated in-memory size.", "table schema + row count", "sum(per-column estimated width) * row_count", "any", Exactness::Exact, None, "integer (bytes)", "Dataset Shape"),

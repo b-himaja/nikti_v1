@@ -39,6 +39,26 @@ function GenericContentView({ contentObj }: { contentObj: Record<string, unknown
   );
 }
 
+// Stage 3 item 2: INSPECTION_REPORT_DESIGN_SPEC.md §2.2 (Import Health)
+// lists "Rows skipped"/"Parse errors"/"Unreadable records" as V1
+// Essential — the count was already present inside the generic JSON
+// dump below, but a user should not have to read raw JSON to notice
+// rows were excluded. This is the smallest honest addition: a plain-
+// language notice, shown only when there is something to report,
+// naming the real count and the first few real row numbers (never row
+// content) straight from `nikti_core::engines::inspection::sections::ImportHealth`.
+function ImportHealthNotice({ contentObj }: { contentObj: Record<string, unknown> }) {
+  const importHealth = contentObj.import_health as { rows_rejected?: number; excluded_row_numbers?: number[] } | undefined;
+  if (!importHealth || !importHealth.rows_rejected) return null;
+  const rowNumbers = importHealth.excluded_row_numbers ?? [];
+  return (
+    <p role="status" aria-label="Rows excluded at import notice">
+      {importHealth.rows_rejected} row(s) were excluded as malformed/unreadable during import.
+      {rowNumbers.length > 0 && ` First affected row number(s): ${rowNumbers.join(", ")}.`}
+    </p>
+  );
+}
+
 // Mirrors `nikti_core::types::report_comparison::{ComparisonContent,
 // ComparisonOutcome, DiffEntry}` exactly (read directly, not invented) —
 // serde's default externally-tagged representation for both enums.
@@ -227,6 +247,12 @@ function renderReportContent(kind: AnyReportKind, contentObj: Record<string, unk
     case "Lineage":
       return <LineageContentView contentObj={contentObj} />;
     case "Inspection":
+      return (
+        <>
+          <ImportHealthNotice contentObj={contentObj} />
+          <GenericContentView contentObj={contentObj} />
+        </>
+      );
     case "Validation":
     case "Analysis":
     case "Audit":

@@ -109,6 +109,31 @@ describe("ReportViewer", () => {
     expect(screen.queryByText(/"DatasetDuplicated"/)).not.toBeInTheDocument();
   });
 
+  // Stage 3 item 2: INSPECTION_REPORT_DESIGN_SPEC.md §2.2 — a user must
+  // be able to see that rows were excluded without reading raw JSON.
+  it("shows a plain-language notice naming the count and row numbers when an Inspection Report's import_health has rejected rows", async () => {
+    const result = makeReportWithContent({
+      content: { measurements: { row_count: 3, column_count: 2 }, import_health: { rows_read: 3, rows_rejected: 2, parse_error_count: 2, encoding: "utf-8", excluded_row_numbers: [3, 7] } },
+    });
+    invokeMock.mockResolvedValueOnce(result);
+
+    render(<ReportViewer reportId="report-1" onClose={() => {}} />);
+
+    expect(await screen.findByRole("status", { name: "Rows excluded at import notice" })).toHaveTextContent("2 row(s) were excluded as malformed/unreadable during import. First affected row number(s): 3, 7.");
+  });
+
+  it("shows no rows-excluded notice when import_health.rows_rejected is zero", async () => {
+    const result = makeReportWithContent({
+      content: { measurements: { row_count: 3, column_count: 2 }, import_health: { rows_read: 3, rows_rejected: 0, parse_error_count: 0, encoding: "utf-8", excluded_row_numbers: [] } },
+    });
+    invokeMock.mockResolvedValueOnce(result);
+
+    render(<ReportViewer reportId="report-1" onClose={() => {}} />);
+
+    await screen.findByText("Inspection Report");
+    expect(screen.queryByRole("status", { name: "Rows excluded at import notice" })).not.toBeInTheDocument();
+  });
+
   it("shows the real error, not a fabricated fallback, when open_report rejects", async () => {
     invokeMock.mockRejectedValueOnce(new Error("not found"));
     render(<ReportViewer reportId="missing" onClose={() => {}} />);

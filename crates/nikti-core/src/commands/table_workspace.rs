@@ -371,6 +371,7 @@ pub async fn register_content_as_table(
     created_at: Timestamp,
     created_by: String,
     malformed_row_count: u64,
+    excluded_row_numbers: Vec<u64>,
 ) -> Result<Table, CommandError> {
     // Part B: both fingerprints are genuinely content-derived.
     let schema_fingerprint = crate::repositories::table_import::schema_fingerprint(&frame.schema());
@@ -422,13 +423,27 @@ pub async fn register_content_as_table(
     table_repo.set_admin_state(registered_table_id, admin_state).await?;
     let table = table_repo.get(registered_table_id).await?.ok_or(CommandError::NotFound)?;
 
+    // Stage 3 item 2: a second, append-only log entry (INV-005 — never an
+    // edit of the "imported" entry above) recording that rows were
+    // excluded as malformed during import. Counts and row numbers only —
+    // never raw row content (Rule 9's evidence-gap discipline extended to
+    // logging). Only appended when there is something to report; its own
+    // success/failure never affects Table availability, which is already
+    // decided above from the "imported" entry alone.
+    if malformed_row_count > 0 {
+        let row_list = if excluded_row_numbers.is_empty() { String::new() } else { format!(" (first affected rows: {})", excluded_row_numbers.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ")) };
+        let _ = table_repo
+            .append_event(registered_table_id, TableEventLogEntry::new(Uuid::new_v4(), registered_table_id, created_at, format!("rows_excluded_at_import: {malformed_row_count} malformed row(s) skipped{row_list}")))
+            .await;
+    }
+
     // Part E: Inspection + Report still fire unconditionally (INV-011) —
     // their failure never undoes the Table/log above (degraded but
     // recoverable).
     // The exact same fingerprint just registered on `table` — not a
     // separate re-derivation that could theoretically drift from it.
     let content = TableContent { table_id: registered_table_id, content_fingerprint: table.table_data_ref().data_fingerprint.clone(), frame: frame.lazy() };
-    let import_summary = ImportSummary { rows_read: row_count, rows_rejected: malformed_row_count, parse_error_count: malformed_row_count, encoding: Some("utf-8".to_string()) };
+    let import_summary = ImportSummary { rows_read: row_count, rows_rejected: malformed_row_count, parse_error_count: malformed_row_count, encoding: Some("utf-8".to_string()), excluded_row_numbers: excluded_row_numbers.clone() };
     let inspection_engine = NativeInspectionEngine;
     if let Ok(results) = inspection_engine.inspect(content, import_summary) {
         let report_engine = NativeReportEngine;

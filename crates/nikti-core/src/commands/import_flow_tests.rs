@@ -98,7 +98,7 @@ mod tests {
         // this test documents — never an unrelated placeholder.
         let content = TableContent { table_id, content_fingerprint: table.table_data_ref().data_fingerprint.clone(), frame: sample_frame() };
         let inspection_engine = NativeInspectionEngine;
-        let import_summary = ImportSummary { rows_read: 3, rows_rejected: 0, parse_error_count: 0, encoding: Some("utf-8".to_string()) };
+        let import_summary = ImportSummary { rows_read: 3, rows_rejected: 0, parse_error_count: 0, encoding: Some("utf-8".to_string()), excluded_row_numbers: vec![] };
         let results = inspection_engine.inspect(content, import_summary).unwrap();
 
         // 5. Build and register the Inspection Report.

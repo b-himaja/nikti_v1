@@ -81,12 +81,13 @@ fn content_fingerprint_is_never_fabricated_and_differs_per_input() {
 // 2. Import Health
 #[test]
 fn import_health_reports_the_supplied_import_summary_verbatim() {
-    let summary = ImportSummary { rows_read: 5, rows_rejected: 1, parse_error_count: 2, encoding: Some("utf-8".to_string()) };
+    let summary = ImportSummary { rows_read: 5, rows_rejected: 1, parse_error_count: 2, encoding: Some("utf-8".to_string()), excluded_row_numbers: vec![3] };
     let out = inspect_standard(content(base_fixture()), summary, &ThresholdRegistry::v1(), "0.1.0", 1_000).unwrap();
     assert_eq!(out.import_health.rows_read, 5);
     assert_eq!(out.import_health.rows_rejected, 1);
     assert_eq!(out.import_health.parse_error_count, 2);
     assert_eq!(out.import_health.encoding.as_deref(), Some("utf-8"));
+    assert_eq!(out.import_health.excluded_row_numbers, vec![3]);
 }
 
 // 3. Dataset Shape

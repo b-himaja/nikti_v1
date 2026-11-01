@@ -114,7 +114,13 @@ fn strip_bom(bytes: &[u8]) -> &[u8] {
 /// `LazyCsvReader`/streaming pipeline below never sees a ragged row at
 /// all. Never includes raw row content in what it returns or logs — row
 /// numbers and counts only (no-source-data-in-logs discipline).
-fn scan_and_filter_csv(path: &Path) -> Result<(PathBuf, u64), ImportError> {
+/// How many excluded row numbers to retain for display/logging — Stage 3
+/// item 2's "a notice naming the count and first few row numbers," never
+/// the full list (which could be unbounded on a badly-formed file). The
+/// real count (`malformed_row_count`) is never truncated, only this list.
+const MAX_REPORTED_EXCLUDED_ROWS: usize = 10;
+
+fn scan_and_filter_csv(path: &Path) -> Result<(PathBuf, u64, Vec<u64>), ImportError> {
     let io_err = |e: std::io::Error| ImportError::Io { path: path.display().to_string(), source: e };
     let raw = fs::read(path).map_err(io_err)?;
     let content = strip_bom(&raw);
@@ -136,7 +142,17 @@ fn scan_and_filter_csv(path: &Path) -> Result<(PathBuf, u64), ImportError> {
     writer.write_record(&headers).map_err(|e| io_err(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
 
     let mut malformed_row_count = 0u64;
+    // 1-based ordinal position within the data section (header excluded,
+    // so the first data row is row 1) — a running counter rather than the
+    // `csv` crate's own byte/line position, since a row the crate itself
+    // cannot resolve (e.g. an unterminated quote) may carry no usable
+    // position on its `Err` variant. Never raw row content — counts and
+    // row numbers only (no-source-data-in-logs discipline, same as this
+    // function's own count).
+    let mut data_row_number = 0u64;
+    let mut excluded_row_numbers: Vec<u64> = Vec::new();
     for result in reader.into_records() {
+        data_row_number += 1;
         match result {
             Ok(record) if record.len() == expected_fields => {
                 writer.write_record(&record).map_err(|e| io_err(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
@@ -145,12 +161,17 @@ fn scan_and_filter_csv(path: &Path) -> Result<(PathBuf, u64), ImportError> {
             // crate itself could not resolve (unterminated quote, bad
             // UTF-8, ...) — both are "unreadable records" per §2.2, both
             // excluded the same way, neither a reason to abort the import.
-            _ => malformed_row_count += 1,
+            _ => {
+                malformed_row_count += 1;
+                if excluded_row_numbers.len() < MAX_REPORTED_EXCLUDED_ROWS {
+                    excluded_row_numbers.push(data_row_number);
+                }
+            }
         }
     }
     writer.flush().map_err(io_err)?;
 
-    Ok((filtered_path, malformed_row_count))
+    Ok((filtered_path, malformed_row_count, excluded_row_numbers))
 }
 
 pub struct CsvReadOutcome {
@@ -160,6 +181,10 @@ pub struct CsvReadOutcome {
     pub row_count: u64,
     pub column_count: u64,
     pub malformed_row_count: u64,
+    /// First `MAX_REPORTED_EXCLUDED_ROWS` 1-based data-row positions that
+    /// were excluded — never the full list on a badly-formed file, and
+    /// never the row's own content (Stage 3 item 2).
+    pub excluded_row_numbers: Vec<u64>,
 }
 
 /// Part A: lazy scan (never eagerly materializing before it's necessary)
@@ -170,7 +195,7 @@ pub struct CsvReadOutcome {
 /// rows is recorded, never silently dropped-without-a-trace or coerced
 /// into a fabricated value, and never a reason to fail the whole import.
 pub fn read_csv(path: &Path) -> Result<CsvReadOutcome, ImportError> {
-    let (filtered_path, malformed_row_count) = scan_and_filter_csv(path)?;
+    let (filtered_path, malformed_row_count, excluded_row_numbers) = scan_and_filter_csv(path)?;
     let cleanup = || {
         let _ = fs::remove_file(&filtered_path);
     };
@@ -210,7 +235,7 @@ pub fn read_csv(path: &Path) -> Result<CsvReadOutcome, ImportError> {
     let row_count = df.height() as u64;
     let column_count = schema.len() as u64;
 
-    Ok(CsvReadOutcome { frame: df, schema_fingerprint: schema_fp, data_fingerprint: data_fp, row_count, column_count, malformed_row_count })
+    Ok(CsvReadOutcome { frame: df, schema_fingerprint: schema_fp, data_fingerprint: data_fp, row_count, column_count, malformed_row_count, excluded_row_numbers })
 }
 
 /// Part C: content-addressed Parquet storage, keyed by `data_fingerprint`
