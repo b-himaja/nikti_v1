@@ -849,6 +849,18 @@ impl AnalysisRuleset {
         self.last_modified_by = modified_by;
     }
 
+    /// Mirrors `ValidationRuleset::set_draft_rules` — the only way to
+    /// route a procedure-list edit from outside this module to a
+    /// specific owned version's `set_procedures` (which itself enforces
+    /// Draft-only editing and recomputes diagnostics).
+    pub fn set_draft_procedures(&mut self, analysis_ruleset_version_id: Uuid, procedures: Vec<AnalysisProcedure>, modified_at: Timestamp, modified_by: String) -> Result<(), AnalysisRulesetError> {
+        let version = self.versions.iter_mut().find(|v| v.analysis_ruleset_version_id() == analysis_ruleset_version_id).ok_or(AnalysisRulesetError::VersionNotFound(analysis_ruleset_version_id))?;
+        version.set_procedures(procedures)?;
+        self.last_modified_at = modified_at;
+        self.last_modified_by = modified_by;
+        Ok(())
+    }
+
     pub fn activate_version(&mut self, analysis_ruleset_version_id: Uuid, at: Timestamp, by: String) -> Result<(), AnalysisRulesetError> {
         let target = self.versions.iter().find(|v| v.analysis_ruleset_version_id() == analysis_ruleset_version_id).ok_or(AnalysisRulesetError::VersionNotFound(analysis_ruleset_version_id))?;
         if target.version_state != AnalysisVersionState::Draft {

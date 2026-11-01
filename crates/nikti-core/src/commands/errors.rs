@@ -6,7 +6,7 @@ use crate::engines::{ReportEngineError, TransformError};
 use crate::repositories::RepositoryError;
 use crate::types::common::ReportId;
 use crate::types::report_registration::{RegistrationError, ReportState};
-use crate::types::{AnalysisVersionState, DatasetError, ValidationRulesetError, VersionState};
+use crate::types::{AnalysisRulesetError, AnalysisVersionState, DatasetError, ValidationRulesetError, VersionState};
 
 #[derive(Debug, Error)]
 pub enum CommandError {
@@ -132,4 +132,16 @@ pub enum CommandError {
     /// this is checked again here rather than trusted blindly.
     #[error("invalid import mode: {0}")]
     InvalidImportMode(String),
+    /// Stage 2B item 9: mirrors `ValidationRuleset` above, for every
+    /// `AnalysisRuleset`-level error the Analysis Ruleset Manager's own
+    /// methods (`set_draft_procedures`, `activate_version`) can raise —
+    /// AP-001 cannot be disabled/duplicated, version not found/not
+    /// editable, release blocked by definition-diagnostic errors.
+    #[error(transparent)]
+    AnalysisRuleset(#[from] AnalysisRulesetError),
+    /// Stage 2B item 9: mirrors `InvalidRuleParameters` above — a
+    /// procedure's submitted `parameters` JSON did not deserialize into a
+    /// real `AnalysisProcedureParams` shape.
+    #[error("procedure parameters are invalid: {0}")]
+    InvalidProcedureParameters(String),
 }

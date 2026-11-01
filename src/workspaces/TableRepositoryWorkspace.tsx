@@ -5,6 +5,7 @@ import { TableInformationInspector } from "../components/table-workspace/TableIn
 import { TableNavigator } from "../components/table-workspace/TableNavigator";
 import { TableSummary } from "../components/table-workspace/TableSummary";
 import { Toolbar } from "../components/table-workspace/Toolbar";
+import { useUiStore } from "../store/uiStore";
 import { refreshTableRepository, tableAllowedActions } from "../utils/ipc";
 import type { AllowedActions, Table } from "../utils/ipc";
 
@@ -14,6 +15,7 @@ import type { AllowedActions, Table } from "../utils/ipc";
 // (or the read-only `table_allowed_actions` query) via utils/ipc.ts;
 // no component decides whether an action is allowed on its own.
 export function TableRepositoryWorkspace() {
+  const navigateToAnalysisRulesetManager = useUiStore((s) => s.navigateToAnalysisRulesetManager);
   const [tables, setTables] = useState<Table[]>([]);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   const [allowed, setAllowed] = useState<AllowedActions | null>(null);
@@ -52,6 +54,14 @@ export function TableRepositoryWorkspace() {
   return (
     <div>
       <h1>Table Repository Workspace</h1>
+      {/* Stage 2B item 9: ANALYSIS_DESIGN_SPEC.md §3.4's Entry Points list
+         puts the Analysis Ruleset Manager here, in the Table Repository —
+         deliberately never in Project/Dataset context (INV-009's
+         amendment log records this as a checked difference from
+         Validation, not an oversight). */}
+      <button type="button" onClick={navigateToAnalysisRulesetManager}>
+        Open Analysis Ruleset Manager
+      </button>
       <Toolbar tableId={selectedTableId} allowed={allowed} onAfterAction={handleAfterAction} />
       <div style={{ display: "flex", gap: "1rem" }}>
         <TableNavigator tables={tables} selectedTableId={selectedTableId} onSelect={setSelectedTableId} onTablesChanged={setTables} />

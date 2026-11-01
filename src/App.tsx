@@ -1,4 +1,5 @@
 import { useUiStore } from "./store/uiStore";
+import { AnalysisRulesetManager } from "./workspaces/AnalysisRulesetManager";
 import { KnowledgeRepositoryBrowser } from "./workspaces/KnowledgeRepositoryBrowser";
 import { ProjectWorkspace } from "./workspaces/ProjectWorkspace";
 import { TableRepositoryWorkspace } from "./workspaces/TableRepositoryWorkspace";
@@ -24,6 +25,8 @@ export function App() {
       </div>
       {activeWorkspace === "validation-ruleset-manager" ? (
         <ValidationRulesetManager />
+      ) : activeWorkspace === "analysis-ruleset-manager" ? (
+        <AnalysisRulesetManager />
       ) : activeWorkspace === "knowledge-repository-browser" ? (
         <KnowledgeRepositoryBrowser />
       ) : activeWorkspace === "project" ? (

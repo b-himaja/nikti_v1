@@ -631,6 +631,70 @@ pub async fn list_recipes(knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepo
     commands::list_recipes(knowledge_repo.inner()).await.map_err(|e| e.to_string())
 }
 
+// --- Stage 2B item 9: Analysis Ruleset Manager (mirrors item 4 exactly;
+// ANALYSIS_DESIGN_SPEC.md §3.19's own "Developer Reuse Note") ---
+
+#[tauri::command]
+pub async fn list_analysis_procedure_catalogue() -> Vec<commands::AnalysisProcedureCatalogueEntrySummary> {
+    commands::list_analysis_procedure_catalogue().await
+}
+
+#[tauri::command]
+pub async fn create_analysis_ruleset(
+    knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>,
+    name: String,
+    description: String,
+    tags: Vec<String>,
+) -> Result<commands::AnalysisRulesetSummary, String> {
+    commands::create_analysis_ruleset(knowledge_repo.inner(), name, description, tags, now_ms(), CURRENT_USER.to_string()).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_analysis_ruleset_version_procedures(
+    knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>,
+    ruleset_id: AnalysisRulesetId,
+    ruleset_version_id: Uuid,
+) -> Result<Vec<nikti_core::types::AnalysisProcedure>, String> {
+    commands::get_analysis_ruleset_version_procedures(knowledge_repo.inner(), ruleset_id, ruleset_version_id).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn save_analysis_ruleset_draft(
+    knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>,
+    ruleset_id: AnalysisRulesetId,
+    ruleset_version_id: Uuid,
+    procedures: Vec<commands::AnalysisProcedureInput>,
+) -> Result<Vec<nikti_core::types::Diagnostic>, String> {
+    commands::save_analysis_ruleset_draft(knowledge_repo.inner(), ruleset_id, ruleset_version_id, procedures, now_ms(), CURRENT_USER.to_string()).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn validate_analysis_ruleset_definition(
+    knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>,
+    ruleset_id: AnalysisRulesetId,
+    ruleset_version_id: Uuid,
+) -> Result<Vec<nikti_core::types::Diagnostic>, String> {
+    commands::validate_analysis_ruleset_definition(knowledge_repo.inner(), ruleset_id, ruleset_version_id).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn release_analysis_ruleset_version(
+    knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>,
+    ruleset_id: AnalysisRulesetId,
+    ruleset_version_id: Uuid,
+) -> Result<(), String> {
+    commands::release_analysis_ruleset_version(knowledge_repo.inner(), ruleset_id, ruleset_version_id, now_ms(), CURRENT_USER.to_string()).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn create_new_draft_analysis_ruleset_version(
+    knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>,
+    ruleset_id: AnalysisRulesetId,
+    based_on_version_id: Uuid,
+) -> Result<Uuid, String> {
+    commands::create_new_draft_analysis_ruleset_version(knowledge_repo.inner(), ruleset_id, based_on_version_id, now_ms(), CURRENT_USER.to_string()).await.map_err(|e| e.to_string())
+}
+
 // --- Stage 2B item 6: Validation Ruleset export/import ---
 
 #[tauri::command]

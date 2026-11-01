@@ -131,6 +131,13 @@ fn main() {
             ipc_commands::export_validation_ruleset,
             ipc_commands::preview_validation_ruleset_package_import,
             ipc_commands::import_validation_ruleset_package,
+            ipc_commands::list_analysis_procedure_catalogue,
+            ipc_commands::create_analysis_ruleset,
+            ipc_commands::get_analysis_ruleset_version_procedures,
+            ipc_commands::save_analysis_ruleset_draft,
+            ipc_commands::validate_analysis_ruleset_definition,
+            ipc_commands::release_analysis_ruleset_version,
+            ipc_commands::create_new_draft_analysis_ruleset_version,
         ])
         .run(tauri::generate_context!())
         .expect("error while running nikti-app");

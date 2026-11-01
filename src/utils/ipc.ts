@@ -854,3 +854,64 @@ export function previewValidationRulesetPackageImport(pkg: ValidationRulesetPack
 export function importValidationRulesetPackage(pkg: ValidationRulesetPackage, mode: ImportMode): Promise<ValidationRulesetImportOutcome> {
   return invoke("import_validation_ruleset_package", { package: pkg, mode });
 }
+
+// Stage 2B item 9: the Analysis Ruleset Manager — mirrors item 4's
+// Validation Ruleset Manager wrappers field-for-field (same reuse the
+// Rust side documents: ANALYSIS_DESIGN_SPEC.md §3.19). `parameters` is
+// the real `AnalysisProcedureParams` JSON shape, same reasoning as
+// `ValidationRuleInput.parameters`.
+export interface AnalysisProcedureCatalogueEntrySummary {
+  procedure_type: string;
+  display_name: string;
+}
+
+export interface AnalysisProcedureInput {
+  procedure_name: string;
+  parameters: unknown;
+  enabled: boolean;
+  target_columns: string[];
+  description: string;
+}
+
+// The real current procedures of a version — `AnalysisProcedure`'s own
+// serde shape (field names match the Rust struct's accessors exactly).
+export interface AnalysisProcedureOutput {
+  procedure_id: string;
+  procedure_name: string;
+  params: unknown;
+  enabled: boolean;
+  display_order: number;
+  target: { target_type: string; binding_mode: string; target_columns: string[]; target_roles: string[]; target_expression: string | null };
+  output_options: { detail_level: string; include_visual_outputs: boolean; include_detail_refs: boolean };
+  dependency_refs: unknown[];
+  description: string;
+  tags: string[];
+}
+
+export function listAnalysisProcedureCatalogue(): Promise<AnalysisProcedureCatalogueEntrySummary[]> {
+  return invoke("list_analysis_procedure_catalogue", {});
+}
+
+export function createAnalysisRuleset(name: string, description: string, tags: string[]): Promise<AnalysisRulesetSummary> {
+  return invoke("create_analysis_ruleset", { name, description, tags });
+}
+
+export function getAnalysisRulesetVersionProcedures(rulesetId: string, rulesetVersionId: string): Promise<AnalysisProcedureOutput[]> {
+  return invoke("get_analysis_ruleset_version_procedures", { rulesetId, rulesetVersionId });
+}
+
+export function saveAnalysisRulesetDraft(rulesetId: string, rulesetVersionId: string, procedures: AnalysisProcedureInput[]): Promise<Diagnostic[]> {
+  return invoke("save_analysis_ruleset_draft", { rulesetId, rulesetVersionId, procedures });
+}
+
+export function validateAnalysisRulesetDefinition(rulesetId: string, rulesetVersionId: string): Promise<Diagnostic[]> {
+  return invoke("validate_analysis_ruleset_definition", { rulesetId, rulesetVersionId });
+}
+
+export function releaseAnalysisRulesetVersion(rulesetId: string, rulesetVersionId: string): Promise<void> {
+  return invoke("release_analysis_ruleset_version", { rulesetId, rulesetVersionId });
+}
+
+export function createNewDraftAnalysisRulesetVersion(rulesetId: string, basedOnVersionId: string): Promise<string> {
+  return invoke("create_new_draft_analysis_ruleset_version", { rulesetId, basedOnVersionId });
+}

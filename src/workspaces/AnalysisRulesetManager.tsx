@@ -1,0 +1,361 @@
+import { useEffect, useState } from "react";
+
+import {
+  createAnalysisRuleset,
+  createNewDraftAnalysisRulesetVersion,
+  getAnalysisRulesetVersionProcedures,
+  listAnalysisProcedureCatalogue,
+  listAnalysisRulesetVersions,
+  listAnalysisRulesets,
+  releaseAnalysisRulesetVersion,
+  saveAnalysisRulesetDraft,
+  validateAnalysisRulesetDefinition,
+} from "../utils/ipc";
+import type {
+  AnalysisProcedureCatalogueEntrySummary,
+  AnalysisProcedureInput,
+  AnalysisProcedureOutput,
+  AnalysisRulesetSummary,
+  AnalysisRulesetVersionSummary,
+  Diagnostic,
+} from "../utils/ipc";
+import { useUiStore } from "../store/uiStore";
+
+function procedureOutputToInput(p: AnalysisProcedureOutput): AnalysisProcedureInput {
+  return { procedure_name: p.procedure_name, parameters: p.params, enabled: p.enabled, target_columns: p.target.target_columns, description: p.description };
+}
+
+// Stage 2B item 9: the Analysis Ruleset Manager — mirrors item 4's
+// Validation Ruleset Manager exactly, per ANALYSIS_DESIGN_SPEC.md §3.19's
+// own "Developer Reuse Note" ("reuse the Validation Ruleset Manager
+// shell... change only the edited child object"). Groups, shared
+// parameters, and the full Scope & Role editor are omitted, same minimal
+// scoping as item 4 allowed for Validation's rule groups. Unlike
+// Validation (which CLAUDE.md's amendment log records as deliberately
+// widened to several entry points), Analysis Ruleset authoring stays
+// Table-Repository-only (ANALYSIS_DESIGN_SPEC.md §3.3/§3.4; INV-009) —
+// this screen has only one real entry point, from the Table Repository
+// Workspace, never from Project/Dataset context.
+//
+// AP-001 (Scope & Variable Role Setup) is always present and can never
+// be disabled or deleted (§3.9/§3.10, Amendment 5) — enforced server-side
+// by `AnalysisRulesetVersion::set_procedures`/`normalize_procedures`
+// regardless of this UI, but the enable/delete controls are also
+// disabled here for it specifically so the UI doesn't invite a request
+// that would always be rejected.
+export function AnalysisRulesetManager() {
+  const navigateBack = useUiStore((s) => s.navigateBack);
+  const consumePendingManagerRulesetId = useUiStore((s) => s.consumePendingManagerRulesetId);
+
+  const [catalogue, setCatalogue] = useState<AnalysisProcedureCatalogueEntrySummary[]>([]);
+  const [rulesets, setRulesets] = useState<AnalysisRulesetSummary[]>([]);
+  const [selectedRulesetId, setSelectedRulesetId] = useState("");
+  const [versions, setVersions] = useState<AnalysisRulesetVersionSummary[]>([]);
+  const [selectedVersionId, setSelectedVersionId] = useState("");
+  const [procedures, setProcedures] = useState<AnalysisProcedureOutput[]>([]);
+  const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
+  const [message, setMessage] = useState("(no command run yet)");
+
+  const [newName, setNewName] = useState("");
+  const [newDescription, setNewDescription] = useState("");
+
+  const [procedureName, setProcedureName] = useState("");
+  const [parametersJson, setParametersJson] = useState("");
+  const [targetColumns, setTargetColumns] = useState("");
+  const [description, setDescription] = useState("");
+
+  useEffect(() => {
+    listAnalysisProcedureCatalogue().then(setCatalogue);
+    listAnalysisRulesets().then(setRulesets);
+    // Stage 2B item 5's Knowledge Repository browser "Load into Manager"
+    // hand-off covers Validation only today — this consumes the same
+    // store field so a future Analysis entry there needs no new wiring,
+    // but nothing currently sends an Analysis ruleset id through it.
+    const pendingRulesetId = consumePendingManagerRulesetId();
+    if (pendingRulesetId) setSelectedRulesetId(pendingRulesetId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!selectedRulesetId) {
+      setVersions([]);
+      setSelectedVersionId("");
+      return;
+    }
+    listAnalysisRulesetVersions(selectedRulesetId).then(setVersions);
+  }, [selectedRulesetId]);
+
+  useEffect(() => {
+    if (!selectedRulesetId || !selectedVersionId) {
+      setProcedures([]);
+      setDiagnostics([]);
+      return;
+    }
+    getAnalysisRulesetVersionProcedures(selectedRulesetId, selectedVersionId).then(setProcedures);
+    setDiagnostics([]);
+  }, [selectedRulesetId, selectedVersionId]);
+
+  const selectedVersion = versions.find((v) => v.ruleset_version_id === selectedVersionId);
+  const isDraft = selectedVersion?.state === "Draft";
+
+  async function run<T>(label: string, fn: () => Promise<T>): Promise<T | null> {
+    try {
+      const result = await fn();
+      setMessage(`${label}: ${JSON.stringify(result)}`);
+      return result;
+    } catch (err) {
+      setMessage(`${label}: ${String(err)}`);
+      return null;
+    }
+  }
+
+  async function saveProcedures(nextProcedures: AnalysisProcedureInput[]) {
+    const result = await run("ruleset.save_draft", () => saveAnalysisRulesetDraft(selectedRulesetId, selectedVersionId, nextProcedures));
+    if (result) {
+      setDiagnostics(result);
+      getAnalysisRulesetVersionProcedures(selectedRulesetId, selectedVersionId).then(setProcedures);
+      const refreshedVersions = await listAnalysisRulesetVersions(selectedRulesetId);
+      setVersions(refreshedVersions);
+    }
+  }
+
+  return (
+    <section aria-label="Analysis Ruleset Manager">
+      <h1>Analysis Ruleset Manager</h1>
+      <button type="button" onClick={navigateBack}>
+        Back
+      </button>
+
+      <label>
+        Open existing ruleset
+        <select aria-label="Open existing ruleset" value={selectedRulesetId} onChange={(e) => setSelectedRulesetId(e.target.value)}>
+          <option value="">(select a ruleset)</option>
+          {rulesets.map((r) => (
+            <option key={r.ruleset_id} value={r.ruleset_id}>
+              {r.name} ({r.state})
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <fieldset>
+        <legend>ruleset.create</legend>
+        <label>
+          Name
+          <input aria-label="New ruleset name" value={newName} onChange={(e) => setNewName(e.target.value)} />
+        </label>
+        <label>
+          Description
+          <input aria-label="New ruleset description" value={newDescription} onChange={(e) => setNewDescription(e.target.value)} />
+        </label>
+        <button
+          type="button"
+          disabled={!newName}
+          onClick={async () => {
+            const created = await run("ruleset.create", () => createAnalysisRuleset(newName, newDescription, []));
+            if (created) {
+              setRulesets((prev) => [...prev, created]);
+              setSelectedRulesetId(created.ruleset_id);
+              setNewName("");
+              setNewDescription("");
+            }
+          }}
+        >
+          ruleset.create
+        </button>
+      </fieldset>
+
+      {selectedRulesetId && (
+        <label>
+          Version
+          <select aria-label="Ruleset version" value={selectedVersionId} onChange={(e) => setSelectedVersionId(e.target.value)}>
+            <option value="">(select a version)</option>
+            {versions.map((v) => (
+              <option key={v.ruleset_version_id} value={v.ruleset_version_id}>
+                v{v.version_number} — {v.state} — {v.procedure_count} procedures
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
+      {selectedVersionId && (
+        <>
+          <h2>Procedures</h2>
+          <table>
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Type</th>
+                <th>Columns</th>
+                <th>Enabled</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody>
+              {procedures.map((p) => {
+                const isAp001 = typeof p.params === "string" ? p.params === "ScopeAndVariableRoleSetup" : Object.keys(p.params as object)[0] === "ScopeAndVariableRoleSetup";
+                return (
+                  <tr key={p.procedure_id}>
+                    <td>{p.procedure_name}</td>
+                    <td>{typeof p.params === "string" ? p.params : Object.keys(p.params as object)[0]}</td>
+                    <td>{p.target.target_columns.join(", ")}</td>
+                    <td>
+                      <button
+                        type="button"
+                        disabled={!isDraft || isAp001}
+                        onClick={() => {
+                          const updated = procedures.map((x) => (x.procedure_id === p.procedure_id ? { ...x, enabled: !x.enabled } : x));
+                          saveProcedures(updated.map(procedureOutputToInput));
+                        }}
+                      >
+                        {p.enabled ? "enabled" : "disabled"}
+                      </button>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        disabled={!isDraft || isAp001}
+                        onClick={() => {
+                          const remaining = procedures.filter((x) => x.procedure_id !== p.procedure_id);
+                          saveProcedures(remaining.map(procedureOutputToInput));
+                        }}
+                      >
+                        ruleset.delete_procedure
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+
+          <fieldset disabled={!isDraft}>
+            <legend>ruleset.add_procedure</legend>
+            <label>
+              Procedure name
+              <input aria-label="New procedure name" value={procedureName} onChange={(e) => setProcedureName(e.target.value)} />
+            </label>
+            <label>
+              Procedure type (reference only — catalogue of {catalogue.length} real procedures; parameters below use the real `AnalysisProcedureParams` shape, not this id)
+              <select aria-label="Procedure catalogue reference">
+                <option value="">(browse the catalogue)</option>
+                {catalogue.map((p) => (
+                  <option key={p.procedure_type} value={p.procedure_type}>
+                    {p.display_name} ({p.procedure_type})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Parameters (JSON, e.g. {"{"}&quot;ColumnPropertyExplorer&quot;:{"{"}&quot;columns&quot;:[&quot;amount&quot;]{"}"}
+              {"}"})
+              <textarea aria-label="Procedure parameters JSON" value={parametersJson} onChange={(e) => setParametersJson(e.target.value)} />
+            </label>
+            <label>
+              Target columns (comma-separated)
+              <input aria-label="Procedure target columns" value={targetColumns} onChange={(e) => setTargetColumns(e.target.value)} />
+            </label>
+            <label>
+              Description
+              <input aria-label="Procedure description" value={description} onChange={(e) => setDescription(e.target.value)} />
+            </label>
+            <button
+              type="button"
+              disabled={!procedureName || !parametersJson}
+              onClick={() => {
+                let parsedParams: unknown;
+                try {
+                  parsedParams = JSON.parse(parametersJson);
+                } catch {
+                  setMessage("ruleset.add_procedure: parameters must be valid JSON");
+                  return;
+                }
+                const newProcedure: AnalysisProcedureInput = {
+                  procedure_name: procedureName,
+                  parameters: parsedParams,
+                  enabled: true,
+                  target_columns: targetColumns
+                    .split(",")
+                    .map((s) => s.trim())
+                    .filter(Boolean),
+                  description,
+                };
+                saveProcedures([...procedures.map(procedureOutputToInput), newProcedure]).then(() => {
+                  setProcedureName("");
+                  setParametersJson("");
+                  setTargetColumns("");
+                  setDescription("");
+                });
+              }}
+            >
+              ruleset.add_procedure
+            </button>
+          </fieldset>
+
+          <div role="toolbar" aria-label="Analysis Ruleset Manager toolbar">
+            <button
+              type="button"
+              onClick={async () => {
+                const d = await run("ruleset.validate_definition", () => validateAnalysisRulesetDefinition(selectedRulesetId, selectedVersionId));
+                if (d) setDiagnostics(d);
+              }}
+            >
+              ruleset.validate_definition
+            </button>
+            <button
+              type="button"
+              disabled={!isDraft}
+              onClick={async () => {
+                const ok = await run("ruleset.release", () => releaseAnalysisRulesetVersion(selectedRulesetId, selectedVersionId));
+                if (ok !== null) listAnalysisRulesetVersions(selectedRulesetId).then(setVersions);
+              }}
+            >
+              ruleset.release
+            </button>
+            <button
+              type="button"
+              disabled={isDraft}
+              onClick={async () => {
+                const newVersionId = await run("ruleset.new_draft_from_version", () => createNewDraftAnalysisRulesetVersion(selectedRulesetId, selectedVersionId));
+                if (newVersionId) {
+                  const refreshed = await listAnalysisRulesetVersions(selectedRulesetId);
+                  setVersions(refreshed);
+                  setSelectedVersionId(newVersionId);
+                }
+              }}
+            >
+              ruleset.new_draft_from_version
+            </button>
+          </div>
+
+          <h3>Definition Validation</h3>
+          {diagnostics.length === 0 ? (
+            <p>No definition errors detected.</p>
+          ) : (
+            <table>
+              <thead>
+                <tr>
+                  <th>Level</th>
+                  <th>Location</th>
+                  <th>Message</th>
+                </tr>
+              </thead>
+              <tbody>
+                {diagnostics.map((d, i) => (
+                  <tr key={i}>
+                    <td>{d.severity}</td>
+                    <td>{d.subject_id ?? "(version-level)"}</td>
+                    <td>{d.message}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </>
+      )}
+
+      <p role="status">{message}</p>
+    </section>
+  );
+}

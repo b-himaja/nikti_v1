@@ -1,6 +1,6 @@
 # Nikti Demo Script
 
-For the investor demo (target: Nov 9). Updated through Stage 2B item 8 —
+For the investor demo (target: Nov 9). Updated through Stage 2B item 9 —
 read `docs/PROTOTYPE_READINESS.md` (Stage 1) first if you want the full
 picture of what's real versus not yet built.
 
@@ -80,9 +80,21 @@ picture of what's real versus not yet built.
 
 ## What this demo does not show (say so plainly if asked)
 
-- **Ruleset/Recipe authoring UI** — both the Validation and Analysis
-  Rulesets shown were pre-seeded through their real authoring APIs at
-  startup, not created live in a Manager screen (neither exists yet).
+- **Live Analysis Ruleset authoring, optionally** — the seeded "Orders
+  Distribution Ruleset" used in the main path is still pre-seeded at
+  startup for speed, but a real, minimal **Analysis Ruleset Manager** now
+  exists (mirrors the Validation Ruleset Manager): from the **Table
+  Repository Workspace**, click "Open Analysis Ruleset Manager" to
+  create a ruleset, add/edit/delete/enable-disable real procedures from
+  the 19-procedure catalogue (AP-001 through AP-019), validate the
+  definition, and release a version — all server-enforced (an Active
+  version cannot be edited in place; release is blocked while
+  definition errors exist). Deliberately reachable only from the Table
+  Repository, never from Project/Dataset context — ANALYSIS_DESIGN_SPEC.md
+  §3.3/§3.4 and INV-009's amendment keep Analysis authoring there, unlike
+  Validation.
+- **Ruleset/Recipe export/import for Analysis** — item 6 built this for
+  Validation only; Analysis has no export/import flow yet.
 - **Excel import** — CSV only.
 - **Persistence** — everything is in-memory; a restart loses all data
   (the app says so in its banner).

@@ -36,7 +36,7 @@ interface Toast {
   message: string;
 }
 
-export type ActiveWorkspace = "table-repository" | "project" | "validation-ruleset-manager" | "knowledge-repository-browser";
+export type ActiveWorkspace = "table-repository" | "project" | "validation-ruleset-manager" | "knowledge-repository-browser" | "analysis-ruleset-manager";
 
 interface UiState {
   toasts: Toast[];
@@ -66,6 +66,12 @@ interface UiState {
   navigateToProject: (projectId: string, dataset: Dataset) => void;
   navigateToValidationRulesetManager: () => void;
   navigateToKnowledgeRepositoryBrowser: () => void;
+  // Stage 2B item 9: unlike Validation, this has exactly one real entry
+  // point (the Table Repository Workspace) — INV-009/ANALYSIS_DESIGN_SPEC.md
+  // §3.3/§3.4 deliberately keep Analysis authoring out of Project/Dataset
+  // context, so there is no second caller to this the way
+  // navigateToValidationRulesetManager has.
+  navigateToAnalysisRulesetManager: () => void;
   // Generic "restore whichever screen navigated here" — both the
   // Validation Ruleset Manager and the Knowledge Repository browser use
   // this same one-shot-adjacent (but not one-shot: previousWorkspace is
@@ -103,6 +109,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   navigateToProject: (projectId, dataset) => set({ activeWorkspace: "project", activeProjectId: projectId, handoffDataset: dataset }),
   navigateToValidationRulesetManager: () => set((state) => ({ previousWorkspace: state.activeWorkspace, activeWorkspace: "validation-ruleset-manager" })),
   navigateToKnowledgeRepositoryBrowser: () => set((state) => ({ previousWorkspace: state.activeWorkspace, activeWorkspace: "knowledge-repository-browser" })),
+  navigateToAnalysisRulesetManager: () => set((state) => ({ previousWorkspace: state.activeWorkspace, activeWorkspace: "analysis-ruleset-manager" })),
   navigateBack: () => set((state) => ({ activeWorkspace: state.previousWorkspace })),
   loadRulesetIntoManager: (rulesetId) => set((state) => ({ previousWorkspace: state.activeWorkspace, activeWorkspace: "validation-ruleset-manager", pendingManagerRulesetId: rulesetId })),
   loadRulesetIntoRun: (kind, rulesetId) => set({ activeWorkspace: "project", pendingRunRuleset: { kind, rulesetId } }),
