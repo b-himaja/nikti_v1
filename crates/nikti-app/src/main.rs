@@ -22,6 +22,13 @@ fn main() {
         // app's own `#[tauri::command]`s, a plugin command is gated by
         // Tauri's capability system even in dev.
         .plugin(tauri_plugin_dialog::init())
+        // Stage 2B item 6: Validation Ruleset export/import writes/reads
+        // a `.nikti-vruleset` file at a user-chosen path — the fs plugin
+        // is what actually performs that I/O; the Rust command layer
+        // builds/validates the package content only, never touches a
+        // path directly (same ACL-gated-even-in-dev reasoning as the
+        // dialog plugin above).
+        .plugin(tauri_plugin_fs::init())
         // Table Repository Workspace DI: one shared instance per
         // repository, managed by Tauri and handed to command wrappers as
         // `tauri::State<..>`. Still the `testing::InMemory*` reference
@@ -121,6 +128,9 @@ fn main() {
             ipc_commands::release_validation_ruleset_version,
             ipc_commands::create_new_draft_validation_ruleset_version,
             ipc_commands::list_recipes,
+            ipc_commands::export_validation_ruleset,
+            ipc_commands::preview_validation_ruleset_package_import,
+            ipc_commands::import_validation_ruleset_package,
         ])
         .run(tauri::generate_context!())
         .expect("error while running nikti-app");

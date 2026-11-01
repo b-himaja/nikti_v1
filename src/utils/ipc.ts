@@ -798,3 +798,59 @@ export interface RecipeSummary {
 export function listRecipes(): Promise<RecipeSummary[]> {
   return invoke("list_recipes", {});
 }
+
+// Stage 2B item 6: Validation Ruleset export/import
+// (VALIDATION_DESIGN_SPEC.md ch. 6) — mirrors
+// nikti_core::commands::{ExportMode, ImportMode, ValidationRulesetPackage,
+// ValidationRulesetPackageManifest, ValidationRulesetImportPreview,
+// ValidationRulesetImportOutcome}. `versions` is treated as opaque data
+// here deliberately — the frontend reads a package from a file and sends
+// it straight back to import_validation_ruleset_package without ever
+// needing to inspect a version's internals itself; the real rule/version
+// counts for display come from the preview command's own summarized
+// fields instead, computed server-side rather than guessed from this
+// shape client-side.
+export type ExportMode = "CurrentVersion" | "AllVersions";
+export type ImportMode = "NewRuleset" | "NewVersion" | "Duplicate";
+
+export interface ValidationRulesetPackageManifest {
+  package_type: string;
+  package_schema_version: string;
+  exported_at: number;
+  source_app_version: string;
+  ruleset_id: string;
+  ruleset_name: string;
+  included_version_ids: string[];
+  package_hash: string;
+}
+
+export interface ValidationRulesetPackage {
+  manifest: ValidationRulesetPackageManifest;
+  versions: unknown[];
+}
+
+export interface ValidationRulesetImportPreview {
+  ruleset_name: string;
+  source_ruleset_id: string;
+  included_version_count: number;
+  total_rule_count: number;
+  conflict: boolean;
+  allowed_modes: ImportMode[];
+}
+
+export interface ValidationRulesetImportOutcome {
+  ruleset_id: string;
+  created_version_ids: string[];
+}
+
+export function exportValidationRuleset(rulesetId: string, mode: ExportMode): Promise<ValidationRulesetPackage> {
+  return invoke("export_validation_ruleset", { rulesetId, mode });
+}
+
+export function previewValidationRulesetPackageImport(pkg: ValidationRulesetPackage): Promise<ValidationRulesetImportPreview> {
+  return invoke("preview_validation_ruleset_package_import", { package: pkg });
+}
+
+export function importValidationRulesetPackage(pkg: ValidationRulesetPackage, mode: ImportMode): Promise<ValidationRulesetImportOutcome> {
+  return invoke("import_validation_ruleset_package", { package: pkg, mode });
+}

@@ -1,21 +1,31 @@
 import { useEffect, useState } from "react";
 
+import { open, save } from "@tauri-apps/plugin-dialog";
+import { readTextFile, writeTextFile } from "@tauri-apps/plugin-fs";
+
 import {
   createNewDraftValidationRulesetVersion,
   createValidationRuleset,
+  exportValidationRuleset,
   getValidationRulesetVersionRules,
+  importValidationRulesetPackage,
   listValidationFunctionCatalogue,
   listValidationRulesetVersions,
   listValidationRulesets,
+  previewValidationRulesetPackageImport,
   releaseValidationRulesetVersion,
   saveValidationRulesetDraft,
   validateValidationRulesetDefinition,
 } from "../utils/ipc";
 import type {
   Diagnostic,
+  ExportMode,
   FunctionCatalogueEntrySummary,
+  ImportMode,
   ValidationRuleInput,
   ValidationRuleOutput,
+  ValidationRulesetImportPreview,
+  ValidationRulesetPackage,
   ValidationRulesetSummary,
   ValidationRulesetVersionSummary,
 } from "../utils/ipc";
@@ -62,6 +72,10 @@ export function ValidationRulesetManager() {
   const [severity, setSeverity] = useState<(typeof SEVERITIES)[number]>("Error");
   const [nullPolicy, setNullPolicy] = useState<(typeof NULL_POLICIES)[number]>("FailIfMissing");
   const [failureMessage, setFailureMessage] = useState("");
+
+  const [exportMode, setExportMode] = useState<ExportMode>("CurrentVersion");
+  const [pendingImport, setPendingImport] = useState<{ pkg: ValidationRulesetPackage; preview: ValidationRulesetImportPreview } | null>(null);
+  const [selectedImportMode, setSelectedImportMode] = useState<ImportMode | "">("");
 
   useEffect(() => {
     listValidationFunctionCatalogue().then(setCatalogue);
@@ -163,18 +177,119 @@ export function ValidationRulesetManager() {
         </button>
       </fieldset>
 
+      {/* Stage 2B item 6: VALIDATION_DESIGN_SPEC.md ch. 6. Import is a
+         two-step flow (pick a file -> real server-side preview -> confirm
+         a mode) matching §6.13's Import Summary Dialog, never a silent
+         one-click overwrite (§6.8/§6.15). */}
+      <fieldset>
+        <legend>ruleset.import</legend>
+        <button
+          type="button"
+          onClick={async () => {
+            const path = await open({ multiple: false, filters: [{ name: "Validation Ruleset Package", extensions: ["nikti-vruleset"] }] });
+            if (!path || Array.isArray(path)) return;
+            try {
+              const text = await readTextFile(path);
+              const pkg = JSON.parse(text) as ValidationRulesetPackage;
+              const preview = await run("ruleset.preview_import", () => previewValidationRulesetPackageImport(pkg));
+              if (preview) {
+                setPendingImport({ pkg, preview });
+                setSelectedImportMode(preview.allowed_modes[0] ?? "");
+              }
+            } catch (err) {
+              setMessage(`ruleset.import: ${String(err)}`);
+            }
+          }}
+        >
+          ruleset.import
+        </button>
+
+        {pendingImport && (
+          <div role="group" aria-label="Import summary">
+            <dl>
+              <dt>ruleset_name</dt>
+              <dd>{pendingImport.preview.ruleset_name}</dd>
+              <dt>source_ruleset_id</dt>
+              <dd>{pendingImport.preview.source_ruleset_id}</dd>
+              <dt>included_version_count</dt>
+              <dd>{pendingImport.preview.included_version_count}</dd>
+              <dt>total_rule_count</dt>
+              <dd>{pendingImport.preview.total_rule_count}</dd>
+              <dt>conflict</dt>
+              <dd>{pendingImport.preview.conflict ? "yes — a Ruleset with this id already exists locally" : "no"}</dd>
+            </dl>
+            <label>
+              Import mode
+              <select aria-label="Import mode" value={selectedImportMode} onChange={(e) => setSelectedImportMode(e.target.value as ImportMode)}>
+                {pendingImport.preview.allowed_modes.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              disabled={!selectedImportMode}
+              onClick={async () => {
+                if (!selectedImportMode) return;
+                const outcome = await run("ruleset.confirm_import", () => importValidationRulesetPackage(pendingImport.pkg, selectedImportMode));
+                if (outcome) {
+                  const refreshed = await listValidationRulesets();
+                  setRulesets(refreshed);
+                  setSelectedRulesetId(outcome.ruleset_id);
+                  setPendingImport(null);
+                }
+              }}
+            >
+              ruleset.confirm_import
+            </button>
+            <button type="button" onClick={() => setPendingImport(null)}>
+              ruleset.cancel_import
+            </button>
+          </div>
+        )}
+      </fieldset>
+
       {selectedRulesetId && (
-        <label>
-          Version
-          <select aria-label="Ruleset version" value={selectedVersionId} onChange={(e) => setSelectedVersionId(e.target.value)}>
-            <option value="">(select a version)</option>
-            {versions.map((v) => (
-              <option key={v.ruleset_version_id} value={v.ruleset_version_id}>
-                v{v.version_number} — {v.state} — {v.rule_count} rules
-              </option>
-            ))}
-          </select>
-        </label>
+        <>
+          <label>
+            Version
+            <select aria-label="Ruleset version" value={selectedVersionId} onChange={(e) => setSelectedVersionId(e.target.value)}>
+              <option value="">(select a version)</option>
+              {versions.map((v) => (
+                <option key={v.ruleset_version_id} value={v.ruleset_version_id}>
+                  v{v.version_number} — {v.state} — {v.rule_count} rules
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <fieldset>
+            <legend>ruleset.export</legend>
+            <label>
+              Export mode
+              <select aria-label="Export mode" value={exportMode} onChange={(e) => setExportMode(e.target.value as ExportMode)}>
+                <option value="CurrentVersion">Export Current Version</option>
+                <option value="AllVersions">Export All Versions</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              onClick={async () => {
+                const targetPath = await save({ defaultPath: `${rulesets.find((r) => r.ruleset_id === selectedRulesetId)?.name ?? "ruleset"}.nikti-vruleset`, filters: [{ name: "Validation Ruleset Package", extensions: ["nikti-vruleset"] }] });
+                if (!targetPath) return;
+                const pkg = await run("ruleset.export", () => exportValidationRuleset(selectedRulesetId, exportMode));
+                if (pkg) {
+                  await writeTextFile(targetPath, JSON.stringify(pkg, null, 2));
+                  setMessage(`ruleset.export: wrote ${targetPath}`);
+                }
+              }}
+            >
+              ruleset.export
+            </button>
+          </fieldset>
+        </>
       )}
 
       {selectedVersionId && (

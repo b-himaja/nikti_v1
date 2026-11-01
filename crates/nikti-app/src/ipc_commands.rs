@@ -630,3 +630,31 @@ pub async fn create_new_draft_validation_ruleset_version(
 pub async fn list_recipes(knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>) -> Result<Vec<nikti_core::types::Recipe>, String> {
     commands::list_recipes(knowledge_repo.inner()).await.map_err(|e| e.to_string())
 }
+
+// --- Stage 2B item 6: Validation Ruleset export/import ---
+
+#[tauri::command]
+pub async fn export_validation_ruleset(
+    knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>,
+    ruleset_id: ValidationRulesetId,
+    mode: commands::ExportMode,
+) -> Result<commands::ValidationRulesetPackage, String> {
+    commands::export_validation_ruleset(knowledge_repo.inner(), ruleset_id, mode, now_ms()).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn preview_validation_ruleset_package_import(
+    knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>,
+    package: commands::ValidationRulesetPackage,
+) -> Result<commands::ValidationRulesetImportPreview, String> {
+    commands::preview_validation_ruleset_package_import(knowledge_repo.inner(), &package).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn import_validation_ruleset_package(
+    knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>,
+    package: commands::ValidationRulesetPackage,
+    mode: commands::ImportMode,
+) -> Result<commands::ValidationRulesetImportOutcome, String> {
+    commands::import_validation_ruleset_package(knowledge_repo.inner(), package, mode, now_ms(), CURRENT_USER.to_string()).await.map_err(|e| e.to_string())
+}

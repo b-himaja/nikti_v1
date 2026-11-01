@@ -116,4 +116,20 @@ pub enum CommandError {
     /// silent fallback to a different function or a no-op save.
     #[error("rule parameters are invalid: {0}")]
     InvalidRuleParameters(String),
+    /// Stage 2B item 6: VALIDATION_DESIGN_SPEC.md §6.9/§6.14's blocking
+    /// package-envelope checks — wrong package_type, unsupported
+    /// package_schema_version, or a package_hash mismatch (a corrupt or
+    /// tampered package). Distinct from ruleset-content issues
+    /// (unsupported catalogue version, duplicate rule IDs), which are
+    /// never blocking — those become real diagnostics on the imported
+    /// Draft instead.
+    #[error("invalid Validation Ruleset package: {0}")]
+    InvalidPackage(String),
+    /// Stage 2B item 6: §6.8's import-mode rule, enforced server-side —
+    /// New Ruleset only when `ruleset_id` has no local conflict; New
+    /// Version/Duplicate only when it does. The UI learns which modes
+    /// are legal from `preview_validation_ruleset_package_import`, but
+    /// this is checked again here rather than trusted blindly.
+    #[error("invalid import mode: {0}")]
+    InvalidImportMode(String),
 }

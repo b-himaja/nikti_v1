@@ -9,6 +9,20 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => invokeMock(...args),
 }));
 
+const openDialogMock = vi.fn();
+const saveDialogMock = vi.fn();
+vi.mock("@tauri-apps/plugin-dialog", () => ({
+  open: (...args: unknown[]) => openDialogMock(...args),
+  save: (...args: unknown[]) => saveDialogMock(...args),
+}));
+
+const readTextFileMock = vi.fn();
+const writeTextFileMock = vi.fn();
+vi.mock("@tauri-apps/plugin-fs", () => ({
+  readTextFile: (...args: unknown[]) => readTextFileMock(...args),
+  writeTextFile: (...args: unknown[]) => writeTextFileMock(...args),
+}));
+
 function mockInvoke(responses: Record<string, unknown>) {
   invokeMock.mockImplementation((command: string) => {
     if (command in responses) return Promise.resolve(responses[command]);
@@ -23,6 +37,10 @@ beforeEach(() => {
 
 afterEach(() => {
   invokeMock.mockReset();
+  openDialogMock.mockReset();
+  saveDialogMock.mockReset();
+  readTextFileMock.mockReset();
+  writeTextFileMock.mockReset();
   useUiStore.setState({ activeWorkspace: "table-repository", previousWorkspace: "table-repository" });
 });
 
@@ -136,5 +154,57 @@ describe("ValidationRulesetManager", () => {
 
     expect(await screen.findByRole("button", { name: "ruleset.release" })).toHaveProperty("disabled", true);
     expect(screen.getByRole("button", { name: "ruleset.new_draft_from_version" })).toHaveProperty("disabled", false);
+  });
+
+  it("Stage 2B item 6: ruleset.export picks a save path via the real dialog, builds the real package via export_validation_ruleset, and writes it via the real fs plugin", async () => {
+    const pkg = { manifest: { package_type: "validation_ruleset_package", package_schema_version: "1.0.0", exported_at: 1, source_app_version: "0.1.0", ruleset_id: "r1", ruleset_name: "R", included_version_ids: ["v1"], package_hash: "sha256:abc" }, versions: [] };
+    mockInvoke({
+      list_validation_rulesets: [{ ruleset_id: "r1", name: "R", state: "Active" }],
+      list_validation_ruleset_versions: [{ ruleset_version_id: "v1", version_number: 1, state: "Active", rule_count: 1 }],
+      get_validation_ruleset_version_rules: [],
+      export_validation_ruleset: pkg,
+    });
+    saveDialogMock.mockResolvedValue("/home/user/R.nikti-vruleset");
+    render(<ValidationRulesetManager />);
+
+    fireEvent.change(await screen.findByLabelText("Open existing ruleset"), { target: { value: "r1" } });
+    fireEvent.click(await screen.findByRole("button", { name: "ruleset.export" }));
+
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("export_validation_ruleset", { rulesetId: "r1", mode: "CurrentVersion" }));
+    await waitFor(() => expect(writeTextFileMock).toHaveBeenCalledWith("/home/user/R.nikti-vruleset", JSON.stringify(pkg, null, 2)));
+  });
+
+  it("ruleset.export does nothing if the save dialog is cancelled — never writes a file or calls the backend", async () => {
+    mockInvoke({ list_validation_rulesets: [{ ruleset_id: "r1", name: "R", state: "Active" }], list_validation_ruleset_versions: [], get_validation_ruleset_version_rules: [] });
+    saveDialogMock.mockResolvedValue(null);
+    render(<ValidationRulesetManager />);
+
+    fireEvent.change(await screen.findByLabelText("Open existing ruleset"), { target: { value: "r1" } });
+    fireEvent.click(await screen.findByRole("button", { name: "ruleset.export" }));
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(invokeMock).not.toHaveBeenCalledWith("export_validation_ruleset", expect.anything());
+    expect(writeTextFileMock).not.toHaveBeenCalled();
+  });
+
+  it("Stage 2B item 6: ruleset.import reads the real chosen file, shows the real server-computed preview (including a real conflict), and ruleset.confirm_import dispatches the real selected mode", async () => {
+    const pkg = { manifest: { package_type: "validation_ruleset_package", package_schema_version: "1.0.0", exported_at: 1, source_app_version: "0.1.0", ruleset_id: "src-1", ruleset_name: "Imported Ruleset", included_version_ids: ["v1"], package_hash: "sha256:abc" }, versions: [] };
+    const preview = { ruleset_name: "Imported Ruleset", source_ruleset_id: "src-1", included_version_count: 1, total_rule_count: 3, conflict: true, allowed_modes: ["NewVersion", "Duplicate"] };
+    const outcome = { ruleset_id: "src-1", created_version_ids: ["new-v1"] };
+    mockInvoke({ preview_validation_ruleset_package_import: preview, import_validation_ruleset_package: outcome, list_validation_rulesets: [{ ruleset_id: "src-1", name: "Imported Ruleset", state: "Draft" }], list_validation_ruleset_versions: [] });
+    openDialogMock.mockResolvedValue("/home/user/incoming.nikti-vruleset");
+    readTextFileMock.mockResolvedValue(JSON.stringify(pkg));
+    render(<ValidationRulesetManager />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "ruleset.import" }));
+
+    expect(await screen.findByText("Imported Ruleset")).toBeInTheDocument();
+    expect(await screen.findByText("yes — a Ruleset with this id already exists locally")).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("preview_validation_ruleset_package_import", { package: pkg });
+
+    fireEvent.click(screen.getByRole("button", { name: "ruleset.confirm_import" }));
+
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("import_validation_ruleset_package", { package: pkg, mode: "NewVersion" }));
+    await waitFor(() => expect((screen.getByLabelText("Open existing ruleset") as HTMLSelectElement).value).toBe("src-1"));
   });
 });
