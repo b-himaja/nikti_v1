@@ -156,6 +156,38 @@ describe("ValidationRulesetManager", () => {
     expect(screen.getByRole("button", { name: "ruleset.new_draft_from_version" })).toHaveProperty("disabled", false);
   });
 
+  // Stage 3 item 1: real defect found via the genuine WebDriver run —
+  // `release_validation_ruleset_version` resolves `void`, which the
+  // real Tauri IPC round trip serializes as JSON `null` (reproduced
+  // here exactly: the mock resolves `null`, not `undefined`). The old
+  // code gated the post-release refresh on `ok !== null`, so a
+  // *successful* release never refreshed the version list — the Manager
+  // kept showing Draft until something else happened to refetch it.
+  it("ruleset.release refreshes the version list after a real success, even though the real IPC round trip resolves it to literal null", async () => {
+    let versionState: "Draft" | "Active" = "Draft";
+    mockInvoke({});
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "list_validation_function_catalogue") return Promise.resolve([]);
+      if (command === "list_validation_rulesets") return Promise.resolve([{ ruleset_id: "r1", name: "R", state: "Draft" }]);
+      if (command === "list_validation_ruleset_versions") return Promise.resolve([{ ruleset_version_id: "v1", version_number: 1, state: versionState, rule_count: 1 }]);
+      if (command === "get_validation_ruleset_version_rules") return Promise.resolve([]);
+      if (command === "release_validation_ruleset_version") {
+        versionState = "Active";
+        return Promise.resolve(null);
+      }
+      return Promise.resolve(undefined);
+    });
+
+    render(<ValidationRulesetManager />);
+    fireEvent.change(await screen.findByLabelText("Open existing ruleset"), { target: { value: "r1" } });
+    fireEvent.change(await screen.findByLabelText("Ruleset version"), { target: { value: "v1" } });
+    expect(await screen.findByRole("button", { name: "ruleset.release" })).toHaveProperty("disabled", false);
+
+    fireEvent.click(screen.getByRole("button", { name: "ruleset.release" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "ruleset.release" })).toHaveProperty("disabled", true));
+  });
+
   it("Stage 2B item 6: ruleset.export picks a save path via the real dialog, builds the real package via export_validation_ruleset, and writes it via the real fs plugin", async () => {
     const pkg = { manifest: { package_type: "validation_ruleset_package", package_schema_version: "1.0.0", exported_at: 1, source_app_version: "0.1.0", ruleset_id: "r1", ruleset_name: "R", included_version_ids: ["v1"], package_hash: "sha256:abc" }, versions: [] };
     mockInvoke({

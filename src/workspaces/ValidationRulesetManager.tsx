@@ -441,8 +441,21 @@ export function ValidationRulesetManager() {
               type="button"
               disabled={!isDraft}
               onClick={async () => {
-                const ok = await run("ruleset.release", () => releaseValidationRulesetVersion(selectedRulesetId, selectedVersionId));
-                if (ok !== null) listValidationRulesetVersions(selectedRulesetId).then(setVersions);
+                // Stage 3 item 1 (real defect found via the genuine
+                // WebDriver run): `releaseValidationRulesetVersion`
+                // resolves `void`, which the real Tauri IPC round trip
+                // serializes as JSON `null` — so a *successful* release
+                // also produced `ok === null` here, meaning the old
+                // `if (ok !== null)` guard, meant to skip refreshing
+                // only on error, silently skipped it on every success
+                // too. The version list never showed the new Active
+                // state until something else happened to refetch it.
+                // Refreshing unconditionally is correct either way: on
+                // success it shows the real new state; on failure it
+                // just re-shows the same unchanged state, which is
+                // harmless.
+                await run("ruleset.release", () => releaseValidationRulesetVersion(selectedRulesetId, selectedVersionId));
+                listValidationRulesetVersions(selectedRulesetId).then(setVersions);
               }}
             >
               ruleset.release

@@ -150,6 +150,35 @@ describe("AnalysisRulesetManager", () => {
     expect(screen.getByRole("button", { name: "ruleset.new_draft_from_version" })).toHaveProperty("disabled", false);
   });
 
+  // Stage 3 item 1: same real defect as ValidationRulesetManager.test.tsx's
+  // identical test — `release_analysis_ruleset_version` resolves `void`,
+  // which real Tauri IPC serializes as literal JSON `null`, and the old
+  // `if (ok !== null)` guard silently skipped the post-release refresh
+  // on every success, not just on error.
+  it("ruleset.release refreshes the version list after a real success, even though the real IPC round trip resolves it to literal null", async () => {
+    let versionState: "Draft" | "Active" = "Draft";
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "list_analysis_procedure_catalogue") return Promise.resolve([]);
+      if (command === "list_analysis_rulesets") return Promise.resolve([{ ruleset_id: "r1", name: "R", state: "Draft" }]);
+      if (command === "list_analysis_ruleset_versions") return Promise.resolve([{ ruleset_version_id: "v1", version_number: 1, state: versionState, procedure_count: 1 }]);
+      if (command === "get_analysis_ruleset_version_procedures") return Promise.resolve([]);
+      if (command === "release_analysis_ruleset_version") {
+        versionState = "Active";
+        return Promise.resolve(null);
+      }
+      return Promise.resolve(undefined);
+    });
+
+    render(<AnalysisRulesetManager />);
+    fireEvent.change(await screen.findByLabelText("Open existing ruleset"), { target: { value: "r1" } });
+    fireEvent.change(await screen.findByLabelText("Ruleset version"), { target: { value: "v1" } });
+    expect(await screen.findByRole("button", { name: "ruleset.release" })).toHaveProperty("disabled", false);
+
+    fireEvent.click(screen.getByRole("button", { name: "ruleset.release" }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "ruleset.release" })).toHaveProperty("disabled", true));
+  });
+
   it("AP-001's enable/delete controls are disabled even on a Draft version — the UI never invites a request the server would reject anyway", async () => {
     const procedures = [
       {

@@ -307,8 +307,15 @@ export function AnalysisRulesetManager() {
               type="button"
               disabled={!isDraft}
               onClick={async () => {
-                const ok = await run("ruleset.release", () => releaseAnalysisRulesetVersion(selectedRulesetId, selectedVersionId));
-                if (ok !== null) listAnalysisRulesetVersions(selectedRulesetId).then(setVersions);
+                // Stage 3 item 1: same real defect as
+                // ValidationRulesetManager.tsx's identical bug — a
+                // successful `void`-returning release resolves to JSON
+                // `null` over real IPC, so the old `if (ok !== null)`
+                // guard silently skipped the refresh on every success,
+                // not just on error. Refreshing unconditionally is
+                // correct either way.
+                await run("ruleset.release", () => releaseAnalysisRulesetVersion(selectedRulesetId, selectedVersionId));
+                listAnalysisRulesetVersions(selectedRulesetId).then(setVersions);
               }}
             >
               ruleset.release
