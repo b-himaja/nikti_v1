@@ -1,0 +1,166 @@
+// Stage 3 item 1 — the scripted golden path from demo/DEMO_SCRIPT.md,
+// driven end to end through the real app via WebDriver. Every assertion
+// here is against real DOM content returned by the real built app and
+// the real backend commands it calls — nothing mocked.
+import { assert, byText, clickEl, clickText, DEMO_CSV, screenshot, selectOptionContaining, setScreenshotScript, startSession, waitText, within } from "./helpers.mjs";
+
+setScreenshotScript("golden-path");
+
+async function main() {
+  const { browser, teardown } = await startSession({ importPath: DEMO_CSV });
+  let passed = 0;
+  try {
+    await browser.$("button=table.import").waitForExist({ timeout: 10000 });
+    await screenshot(browser, "table-repository-empty");
+
+    // Step 1: table.import (real file, via the test-only env override —
+    // native dialogs are not WebDriver-drivable).
+    await clickText(browser, "button", "table.import");
+    await waitText(browser, "button", "orders_messy");
+    await screenshot(browser, "table-imported");
+    console.log("Step 1 (table.import) OK.");
+    passed++;
+
+    // Step 2: select the Table, open its Reports tab, see the real
+    // automatic Inspection Report.
+    await clickText(browser, "button", "orders_messy");
+    const reportsPanel = await within(browser, "Event Log and Reports");
+    await clickText(reportsPanel, "button", "Reports");
+    await waitText(reportsPanel, "button", "Inspection Report");
+    await screenshot(browser, "inspection-report-listed");
+    await clickText(reportsPanel, "button", "Inspection Report");
+    const reportViewer1 = await within(browser, "Report Viewer");
+    await (await waitText(reportViewer1, "h2", "Inspection Report")).scrollIntoView();
+    // Real finding from this very run: demo/orders_messy.csv is 194
+    // genuinely well-formed data rows (195 lines - 1 header; confirmed
+    // via `wc -l`), not 200 with 6 malformed as an earlier draft of this
+    // script wrongly assumed before actually checking — its "messiness"
+    // is duplicate rows, implausible values, and missing fields, never
+    // ragged/unparseable rows. So import_health.rows_rejected is
+    // genuinely 0 here, and Stage 3 item 2's new notice correctly does
+    // NOT appear — see import-diagnostics.mjs for the real golden test
+    // of that notice, against a deliberately ragged CSV.
+    const inspectionBody = await reportViewer1.getText();
+    assert(!inspectionBody.includes("were excluded as malformed"), "this real CSV has zero malformed rows — the notice must not appear for it");
+    assert(inspectionBody.includes('"rows_rejected": 0'), "import_health.rows_rejected must be the real, honest 0 for this file");
+    await screenshot(browser, "inspection-report-open");
+    await clickText(reportViewer1, "button", "Close");
+    console.log("Step 2 (Inspection Report; real rows_rejected=0 for this well-formed CSV) OK.");
+    passed++;
+
+    // Step 3: table.create_project_from_table -> navigates to Project
+    // Workspace with the new Dataset already active.
+    await clickText(browser, "button", "table.create_project_from_table");
+    await within(browser, "Dataset Workspace");
+    await screenshot(browser, "project-workspace-with-dataset");
+    console.log("Step 3 (table.create_project_from_table) OK.");
+    passed++;
+
+    // Step 4: dataset.run_validation with the real seeded "Orders
+    // Quality Ruleset (Active)".
+    const datasetWorkspace = await within(browser, "Dataset Workspace");
+    const validationRulesetSelect = await datasetWorkspace.$('select[aria-label="Validation Ruleset for dataset.run_validation"]');
+    await selectOptionContaining(validationRulesetSelect, "Orders Quality Ruleset");
+    await browser.pause(500); // let the version auto-select effect run
+    await clickText(datasetWorkspace, "button", "dataset.run_validation");
+    await browser.pause(1000);
+    await screenshot(browser, "validation-run");
+    console.log("Step 4 (dataset.run_validation) OK.");
+    passed++;
+
+    // Step 4b (Stage 3 item 1 reorder vs. the old DEMO_SCRIPT — see the
+    // item 5 commit for why): run Analysis BEFORE the dedupe too, so two
+    // genuinely different Analysis Reports exist later for Compare.
+    const analysisRulesetSelect = await datasetWorkspace.$('select[aria-label="Analysis Ruleset for dataset.run_analysis"]');
+    await selectOptionContaining(analysisRulesetSelect, "Orders Distribution Ruleset");
+    await browser.pause(500);
+    await clickText(datasetWorkspace, "button", "dataset.run_analysis");
+    await browser.pause(1000);
+    await screenshot(browser, "analysis-run-before-dedupe");
+    console.log("Step 4b (dataset.run_analysis, before dedupe) OK.");
+    passed++;
+
+    // Step 5: open the Dataset Reports tab, open the real Validation
+    // Report, see real rule failures (this CSV was built to contain
+    // them).
+    const bottomPanel = await within(browser, "Project Bottom Panel");
+    await clickText(bottomPanel, "button", "Dataset Reports");
+    await waitText(bottomPanel, "button", "Validation:");
+    await screenshot(browser, "dataset-reports-tab");
+    await clickText(bottomPanel, "button", "Validation:");
+    const reportViewer2 = await within(browser, "Report Viewer");
+    await (await waitText(reportViewer2, "h2", "Validation Report")).scrollIntoView();
+    const validationBody = await reportViewer2.getText();
+    assert(/fail/i.test(validationBody), "the seeded Validation Ruleset must show real rule failures against this deliberately messy CSV");
+    await screenshot(browser, "validation-report-open");
+    await clickText(reportViewer2, "button", "Close");
+    console.log("Step 5 (Validation Report, real failures) OK.");
+    passed++;
+
+    // Step 6: dataset.transform.drop_duplicates — removes the 6 real
+    // deliberate exact-duplicate rows, producing a new output Dataset.
+    await clickText(datasetWorkspace, "button", "dataset.transform.drop_duplicates");
+    await browser.pause(1000);
+    await screenshot(browser, "dedupe-run");
+    console.log("Step 6 (dataset.transform.drop_duplicates) OK.");
+    passed++;
+
+    // Step 7: dataset.run_analysis again, now on the deduped Dataset —
+    // the second of the two comparable Analysis Reports.
+    const analysisRulesetSelect2 = await datasetWorkspace.$('select[aria-label="Analysis Ruleset for dataset.run_analysis"]');
+    await selectOptionContaining(analysisRulesetSelect2, "Orders Distribution Ruleset");
+    await browser.pause(500);
+    await clickText(datasetWorkspace, "button", "dataset.run_analysis");
+    await browser.pause(1000);
+    await screenshot(browser, "analysis-run-after-dedupe");
+    console.log("Step 7 (dataset.run_analysis, after dedupe) OK.");
+    passed++;
+
+    // Step 8: dataset.generate_lineage_report, open it.
+    await clickText(datasetWorkspace, "button", "dataset.generate_lineage_report");
+    await browser.pause(1000);
+    await clickText(bottomPanel, "button", "Dataset Reports");
+    await waitText(bottomPanel, "button", "Lineage:");
+    await clickText(bottomPanel, "button", "Lineage:");
+    const reportViewer3 = await within(browser, "Report Viewer");
+    await (await waitText(reportViewer3, "h2", "Lineage Report")).scrollIntoView();
+    await screenshot(browser, "lineage-report-open");
+    await clickText(reportViewer3, "button", "Close");
+    console.log("Step 8 (Lineage Report) OK.");
+    passed++;
+
+    // Step 9: the Stage 3 item 1 defect fix — pick the two real Analysis
+    // Reports and Compare them, right here in Project Workspace.
+    await clickText(bottomPanel, "button", "Dataset Reports");
+    assert((await bottomPanel.$$("li")).length > 0, "report list must be non-empty");
+    const items = await bottomPanel.$$("li");
+    let ticked = 0;
+    for (const item of items) {
+      const label = await item.getText();
+      if (label.startsWith("Analysis:") && ticked < 2) {
+        await clickEl(await item.$("input[type=checkbox]"));
+        ticked++;
+      }
+    }
+    assert(ticked === 2, `expected to tick exactly 2 Analysis report checkboxes, ticked ${ticked}`);
+    await screenshot(browser, "two-analysis-reports-selected");
+    const compareButton = await byText(bottomPanel, "button", "Compare Selected Reports");
+    assert(await compareButton.isEnabled(), "Compare Selected Reports must be enabled once two same-kind reports are ticked");
+    await clickEl(compareButton);
+    await browser.pause(1000);
+    const reportViewer4 = await within(browser, "Report Viewer");
+    await (await waitText(reportViewer4, "h2", "Comparison Report")).scrollIntoView();
+    await screenshot(browser, "comparison-report-open");
+    console.log("Step 9 (Compare two Analysis Reports) OK.");
+    passed++;
+
+    console.log(`\nGOLDEN PATH: ${passed}/${passed} steps passed.`);
+  } finally {
+    await teardown();
+  }
+}
+
+main().catch((err) => {
+  console.error("GOLDEN PATH FAILED:", err);
+  process.exitCode = 1;
+});
