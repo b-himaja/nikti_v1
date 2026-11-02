@@ -915,3 +915,13 @@ export function releaseAnalysisRulesetVersion(rulesetId: string, rulesetVersionI
 export function createNewDraftAnalysisRulesetVersion(rulesetId: string, basedOnVersionId: string): Promise<string> {
   return invoke("create_new_draft_analysis_ruleset_version", { rulesetId, basedOnVersionId });
 }
+
+// Stage 3 item 1: test-only escape hatch for WebDriver E2E — native file
+// dialogs are not drivable via WebDriver (see ipc_commands.rs's doc
+// comment on the Rust side). Returns the real `NIKTI_E2E_IMPORT_PATH`
+// env var the app process was launched with, or null in every normal
+// run — table.import itself is never bypassed, only how its path is
+// obtained.
+export function e2eTestOnlyImportPath(): Promise<string | null> {
+  return invoke("e2e_test_only_import_path", {});
+}

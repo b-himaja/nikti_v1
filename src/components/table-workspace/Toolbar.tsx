@@ -6,6 +6,7 @@ import {
   archiveTable,
   copyTableId,
   createProjectFromTable,
+  e2eTestOnlyImportPath,
   listProjects,
   loadTableIntoProject,
   openTableDictionary,
@@ -89,12 +90,22 @@ export function Toolbar({ tableId, allowed, onAfterAction }: Props) {
     return path.toLowerCase().endsWith(".csv");
   }
 
+  // Stage 3 item 1: WebDriver cannot drive the native file dialog
+  // `pickDataFilePath` opens — this checks the one test-only escape
+  // hatch first (never set outside e2e/), falling back to the real
+  // dialog for every normal run.
+  async function pickImportPath(): Promise<string | null> {
+    const testPath = await e2eTestOnlyImportPath();
+    if (testPath) return testPath;
+    return pickDataFilePath();
+  }
+
   return (
     <div role="toolbar" aria-label="Table Repository Workspace toolbar">
       <button
         type="button"
         onClick={async () => {
-          const path = await pickDataFilePath();
+          const path = await pickImportPath();
           if (!path) return;
           if (!isCsvPath(path)) {
             setMessage("table.import: Excel import is not available in this version — choose a .csv file");

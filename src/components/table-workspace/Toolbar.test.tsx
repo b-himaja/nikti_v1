@@ -161,6 +161,18 @@ describe("Toolbar", () => {
       expect(invokeMock).toHaveBeenCalledWith("import_table", { uri: "/home/user/orders.csv" });
     });
 
+    it("Stage 3 item 1: table.import uses the real e2e_test_only_import_path override when set, never opening the native dialog", async () => {
+      const table = makeTable();
+      mockInvoke({ import_table: table, e2e_test_only_import_path: "/home/user/demo/orders_messy.csv" });
+      render(<Toolbar tableId={null} allowed={null} onAfterAction={() => {}} />);
+
+      fireEvent.click(screen.getByRole("button", { name: "table.import" }));
+
+      await screen.findByText(/table\.import/);
+      expect(invokeMock).toHaveBeenCalledWith("import_table", { uri: "/home/user/demo/orders_messy.csv" });
+      expect(openDialogMock).not.toHaveBeenCalled();
+    });
+
     it("table.import: picking a non-csv file shows the honest Excel-unavailable message and never calls import_table", async () => {
       openDialogMock.mockResolvedValue("/home/user/orders.xlsx");
       render(<Toolbar tableId={null} allowed={null} onAfterAction={() => {}} />);

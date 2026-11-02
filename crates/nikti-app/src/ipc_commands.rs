@@ -64,6 +64,22 @@ pub async fn import_table(
         .map_err(|e| e.to_string())
 }
 
+/// Stage 3 item 1: native OS file dialogs cannot be driven via WebDriver
+/// (WebKitWebDriver only sees the webview's own DOM, never the OS
+/// dialog that `@tauri-apps/plugin-dialog`'s `open()` pops outside it).
+/// This is the one addition the task explicitly sanctioned: a test-only
+/// escape hatch, gated on an environment variable the app process was
+/// launched with — `NIKTI_E2E_IMPORT_PATH`. It changes nothing about
+/// `import_table` itself (still the one canonical command, INV-023);
+/// it only gives the Toolbar's import button an alternative way to learn
+/// *which path to pass* to that same real command, used only by
+/// `e2e/` and never reachable in a normal run (the env var is never set
+/// outside that harness).
+#[tauri::command]
+pub async fn e2e_test_only_import_path() -> Option<String> {
+    std::env::var("NIKTI_E2E_IMPORT_PATH").ok()
+}
+
 #[tauri::command]
 pub async fn open_table(table_id: TableId) -> Result<Table, String> {
     commands::open_table(table_id).await.map_err(|e| e.to_string())

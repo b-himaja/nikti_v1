@@ -138,6 +138,7 @@ fn main() {
             ipc_commands::validate_analysis_ruleset_definition,
             ipc_commands::release_analysis_ruleset_version,
             ipc_commands::create_new_draft_analysis_ruleset_version,
+            ipc_commands::e2e_test_only_import_path,
         ])
         .run(tauri::generate_context!())
         .expect("error while running nikti-app");
