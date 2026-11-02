@@ -273,7 +273,10 @@ mod tests {
 
         let final_project = h.project_repo.get(project.id()).await.unwrap().unwrap();
         let recipe_entry = final_project.operation_log().entries().iter().find(|e| e.recipe_id() == Some(recipe.id())).expect("a real recipe_id-tagged log entry");
-        assert_eq!(recipe_entry.recipe_version(), Some("0.1.0"));
+        // Amendment 5: the first release renames "0.1.0" -> "1.0.0" —
+        // this is the real, post-release version number, not the
+        // pre-release draft number asserted right after Duplicate above.
+        assert_eq!(recipe_entry.recipe_version(), Some("1.0.0"));
     }
 
     /// §4.5: duplicating a Snapshot with no steps is blocked, never a

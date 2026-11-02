@@ -428,6 +428,20 @@ impl Recipe {
             }
             if v.recipe_version_id == recipe_version_id {
                 v.version_state = RecipeVersionState::Active;
+                // Amendment 5's version-numbering convention, found
+                // while preparing this task's own E2E script (re-
+                // checking §2.6/§4.7 against what `duplicate_project_
+                // recipe_snapshot` actually hard-codes): "the first
+                // released (active) version is version_number = 1.0.0"
+                // — the initial duplicate draft is only ever "0.1.0"
+                // before its first release, so this rename applies
+                // exactly once, here, never to a later draft's own
+                // version_number (which this minimal subset never
+                // creates in the first place — out of scope per the
+                // ADR's own "Explicitly deferred" list).
+                if v.version_number == "0.1.0" {
+                    v.version_number = "1.0.0".to_string();
+                }
             }
         }
         self.current_version_id = recipe_version_id;
