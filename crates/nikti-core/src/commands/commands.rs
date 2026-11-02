@@ -660,10 +660,10 @@ pub async fn transform_dataset_many(
     })
 }
 
-/// Wired to `project_workspace::apply_recipe_to_dataset` — the thin part
-/// this command adds is resolving `recipe_id` into the `RecipeContext`
-/// that function expects (a specific, resolved version + its steps),
-/// via the real, already-tested `KnowledgeRepository::get_recipe`.
+/// ADR 0011 / Stage 4A: wired directly to
+/// `project_workspace::apply_recipe_to_dataset` — the Recipe/version
+/// resolution now happens inside that function (against the real
+/// `RecipeVersionState::Active` gate), not here.
 #[allow(clippy::too_many_arguments)]
 pub async fn apply_recipe(
     dataset_repo: &impl DatasetRepository,
@@ -673,36 +673,58 @@ pub async fn apply_recipe(
     content_store: &ParquetContentStore,
     dataset_id: DatasetId,
     recipe_id: RecipeId,
+    recipe_version_id: Uuid,
     created_at: Timestamp,
     created_by: String,
 ) -> Result<Dataset, CommandError> {
-    let recipe = knowledge_repo.get_recipe(recipe_id).await?.ok_or(CommandError::NotFound)?;
-    let context = project_workspace::RecipeContext { recipe_id: recipe.id(), version: recipe.version(), steps: recipe.steps().to_vec() };
-    project_workspace::apply_recipe_to_dataset(dataset_repo, project_repo, report_repo, content_store, dataset_id, context, created_at, created_by).await
+    project_workspace::apply_recipe_to_dataset(dataset_repo, project_repo, knowledge_repo, report_repo, content_store, dataset_id, recipe_id, recipe_version_id, created_at, created_by).await
 }
 
-/// GENUINE GAP (not a wiring gap). INV-007: `source_operation_log_entry`
-/// must be a Project Operation Log entry. `project_workspace::
-/// promote_operation_log_to_recipe` is real and tested, and enforces
-/// exactly this invariant — but under an INCOMPATIBLE signature: it
-/// takes `project_id` + a step range, not a bare `LogEntryId`. Bridging
-/// the two would mean adding a new "which project owns this log entry"
-/// reverse-lookup capability that exists nowhere in this codebase
-/// (`ProjectRepository` has no such method) — that is new logic, not
-/// delegation, so it is not done here. Per
-/// RECIPE_SYSTEM_DESIGN_SPEC.md §10.16 (line 1798), the spec's own
-/// cross-reference note independently describes this exact
-/// signature-incompatible gap as "a known implementation gap, not a
-/// deviation from this design." Note, though, that calling
-/// `promote_operation_log_to_recipe` "enforces exactly this invariant"
-/// is true only for the narrow Table/Report/Table-Event-Log exclusion —
-/// its selection mechanism itself has a separate, deeper divergence from
-/// the spec's Promotion design; see SPEC_DIVERGENCES.md#R-1.
-pub async fn promote_recipe(_source_operation_log_entry: LogEntryId) -> Result<Recipe, CommandError> {
-    Err(CommandError::NotImplemented {
-        feature: "project_operation_log.promote_to_recipe".to_string(),
-        reason: "RECIPE_SYSTEM_DESIGN_SPEC.md §10.16's own cross-reference note names this exact gap: this command's signature is incompatible with the real, tested project_workspace::promote_operation_log_to_recipe (it needs a project-owning-this-log-entry reverse lookup that exists nowhere in this codebase) — a known implementation gap, not a deviation from the design".to_string(),
-    })
+/// ADR 0011 / Stage 4A: replaces the old `promote_recipe(LogEntryId)`
+/// stub entirely — RECIPE_SYSTEM_DESIGN_SPEC.md ch.3's own freeze
+/// statement discards the step-range/log-entry-reference design this
+/// stub was built against, so there is no signature to "fix," only a
+/// different command to build. `output_dataset_id` is the real
+/// Promotion target per §3.4.
+pub async fn promote_recipe_from_dataset_lineage(
+    dataset_repo: &impl DatasetRepository,
+    project_repo: &impl ProjectRepository,
+    project_id: ProjectId,
+    output_dataset_id: DatasetId,
+    snapshot_name: String,
+    created_at: Timestamp,
+    created_by: String,
+) -> Result<crate::types::ProjectRecipeSnapshot, CommandError> {
+    project_workspace::promote_recipe_from_dataset_lineage(dataset_repo, project_repo, project_id, output_dataset_id, snapshot_name, created_at, created_by).await
+}
+
+/// ADR 0011 / Stage 4A ch.4: Duplicate, the sole bridge from a
+/// `ProjectRecipeSnapshot` to an editable Reusable Recipe.
+pub async fn duplicate_project_recipe_snapshot(
+    project_repo: &impl ProjectRepository,
+    knowledge_repo: &impl KnowledgeRepository,
+    project_id: ProjectId,
+    snapshot_id: Uuid,
+    new_recipe_name: String,
+    created_at: Timestamp,
+    created_by: String,
+) -> Result<Recipe, CommandError> {
+    project_workspace::duplicate_project_recipe_snapshot(project_repo, knowledge_repo, project_id, snapshot_id, new_recipe_name, created_at, created_by).await
+}
+
+/// ADR 0011 / Stage 4A ch.6: recomputes and returns a Recipe Version's
+/// `definition_status` — the step a freshly-duplicated
+/// `pending_validation` draft must pass before `release_recipe_version`
+/// will accept it.
+pub async fn validate_recipe_definition(knowledge_repo: &impl KnowledgeRepository, recipe_id: RecipeId, recipe_version_id: Uuid) -> Result<crate::types::RecipeDefinitionStatus, CommandError> {
+    project_workspace::validate_recipe_definition(knowledge_repo, recipe_id, recipe_version_id).await
+}
+
+/// ADR 0011 / Stage 4A: "Save New Version (release)" for a Recipe
+/// Version — mirrors `release_validation_ruleset_version`/
+/// `release_analysis_ruleset_version`.
+pub async fn release_recipe_version(knowledge_repo: &impl KnowledgeRepository, recipe_id: RecipeId, recipe_version_id: Uuid, at: Timestamp, by: String) -> Result<(), CommandError> {
+    project_workspace::release_recipe_version(knowledge_repo, recipe_id, recipe_version_id, at, by).await
 }
 
 /// The starting point for a lineage query — either a Table or a Dataset,
@@ -1209,10 +1231,6 @@ pub async fn run_pending_plan(
     project_workspace::run_pending_plan(plan_repo, dataset_repo, project_repo, report_repo, content_store, plan_id, created_at, created_by).await
 }
 
-pub async fn load_recipe_into_project(knowledge_repo: &impl KnowledgeRepository, recipe_id: Uuid, version: u32) -> Result<project_workspace::RecipeContext, CommandError> {
-    project_workspace::load_recipe_into_project(knowledge_repo, recipe_id, version).await
-}
-
 #[allow(clippy::too_many_arguments)]
 pub async fn run_validation_on_dataset(
     dataset_repo: &impl DatasetRepository,
@@ -1324,11 +1342,38 @@ pub async fn list_analysis_ruleset_versions(knowledge_repo: &impl KnowledgeRepos
         .collect())
 }
 
-/// Stage 2B item 5: the Knowledge Repository browser's Recipes list.
-/// Read-only (INV-018/019). Returns `Recipe` directly — it already
-/// derives Serialize, same reasoning as
-/// `get_validation_ruleset_version_rules` returning `ValidationRule`
-/// directly.
-pub async fn list_recipes(knowledge_repo: &impl KnowledgeRepository) -> Result<Vec<crate::types::Recipe>, CommandError> {
-    Ok(knowledge_repo.list_recipes().await?)
+/// Stage 2B item 5 / ADR 0011: the Knowledge Repository browser's
+/// Recipes list. Read-only (INV-018/019). A flattened summary, same
+/// discipline as `ValidationRulesetSummary`/`AnalysisRulesetSummary` —
+/// every field derived from the canonical `Recipe`, never a second
+/// competing object model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecipeSummary {
+    pub recipe_id: RecipeId,
+    pub name: String,
+    pub state: crate::types::RecipeState,
+    pub source_project_recipe_snapshot_id: Uuid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecipeVersionSummary {
+    pub recipe_version_id: Uuid,
+    pub version_number: String,
+    pub state: crate::types::RecipeVersionState,
+    pub step_count: usize,
+    pub definition_status: crate::types::RecipeDefinitionStatus,
+}
+
+pub async fn list_recipes(knowledge_repo: &impl KnowledgeRepository) -> Result<Vec<RecipeSummary>, CommandError> {
+    let recipes = knowledge_repo.list_recipes().await?;
+    Ok(recipes.into_iter().map(|r| RecipeSummary { recipe_id: r.id(), name: r.name().to_string(), state: r.state(), source_project_recipe_snapshot_id: r.source_project_recipe_snapshot_id() }).collect())
+}
+
+pub async fn list_recipe_versions(knowledge_repo: &impl KnowledgeRepository, recipe_id: RecipeId) -> Result<Vec<RecipeVersionSummary>, CommandError> {
+    let recipe = knowledge_repo.get_recipe(recipe_id).await?.ok_or(CommandError::NotFound)?;
+    Ok(recipe
+        .versions()
+        .iter()
+        .map(|v| RecipeVersionSummary { recipe_version_id: v.recipe_version_id(), version_number: v.version_number().to_string(), state: v.version_state(), step_count: v.steps().len(), definition_status: v.definition_status() })
+        .collect())
 }

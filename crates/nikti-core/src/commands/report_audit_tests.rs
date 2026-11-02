@@ -22,8 +22,9 @@ mod tests {
     use crate::types::report_registration::ReportState;
     use crate::types::validation_function_params::ValidationFunctionParams;
     use crate::types::{
-        AnalysisProcedure, AnalysisProcedureTarget, AnalysisRuleset, AnalysisRulesetVersion, BindingMode, DefaultScope, OutputOptions, RuleNullPolicy, RuleTarget,
-        RulesetMissingValuePolicy, Severity, TargetContract, TransformationOperation, ValidationRule, ValidationRuleset, ValidationRulesetVersion, ValidationTargetType,
+        AnalysisProcedure, AnalysisProcedureTarget, AnalysisRuleset, AnalysisRulesetVersion, BindingMode, DatasetBinding, DefaultScope, OutputOptions, Recipe, RecipeStep,
+        RecipeVersion, RuleNullPolicy, RuleTarget, RulesetMissingValuePolicy, Severity, TargetContract, TransformationOperation, ValidationRule, ValidationRuleset,
+        ValidationRulesetVersion, ValidationTargetType,
     };
 
     struct TempDir(PathBuf);
@@ -137,14 +138,22 @@ mod tests {
         let project = project_workspace::create_project(&project_repo, "P".to_string(), 1_000).await.unwrap();
         let dataset = project_workspace::load_table_as_dataset(&table_repo, &dataset_repo, &project_repo, project.id(), table.id(), "orders".to_string(), 1_500).await.unwrap();
 
-        let recipe_id = Uuid::new_v4();
-        let recipe_version = 3u32;
-        let context = project_workspace::RecipeContext { recipe_id, version: recipe_version, steps: vec![TransformationOperation::DropColumns { columns: vec!["amount".to_string()] }] };
-        project_workspace::apply_recipe_to_dataset(&dataset_repo, &project_repo, &report_repo, &content_store, dataset.id(), context, 2_000, "tester".to_string()).await.unwrap();
+        let knowledge_repo = InMemoryKnowledgeRepository::new();
+        let step = RecipeStep::new(0, true, vec!["primary_dataset".to_string()], Some("primary_output".to_string()), TransformationOperation::DropColumns { columns: vec!["amount".to_string()] });
+        let binding = DatasetBinding { binding_name: "primary_dataset".to_string(), binding_role: "main_input".to_string(), required: true };
+        let version = RecipeVersion::new(Uuid::new_v4(), "1.0.0".to_string(), 1_900, "tester".to_string(), "init".to_string(), vec![step], vec![binding], "hash".to_string());
+        let version_id = version.recipe_version_id();
+        let mut recipe = Recipe::new(Uuid::new_v4(), "R".to_string(), Uuid::new_v4(), project.id(), 1_900, "tester".to_string(), vec![], String::new(), version);
+        recipe.validate_version_definition(version_id).unwrap();
+        recipe.activate_version(version_id, 1_900, "tester".to_string()).unwrap();
+        let recipe_id = recipe.id();
+        knowledge_repo.store_recipe(recipe).await.unwrap();
+
+        project_workspace::apply_recipe_to_dataset(&dataset_repo, &project_repo, &knowledge_repo, &report_repo, &content_store, dataset.id(), recipe_id, version_id, 2_000, "tester".to_string()).await.unwrap();
 
         let (_report, content) = only_audit_content(&report_repo).await;
         assert_eq!(content.recipe_id, Some(recipe_id), "the real Recipe id this call was actually given, not a fixture");
-        assert_eq!(content.recipe_version, Some(recipe_version));
+        assert_eq!(content.recipe_version, Some("1.0.0".to_string()));
 
         // The root-cause fix, verified at its actual source: the Project
         // Operation Log entry itself carries the Recipe reference now,
@@ -152,7 +161,7 @@ mod tests {
         let project_after = project_repo.get(project.id()).await.unwrap().unwrap();
         let entry = project_after.operation_log().entries().iter().find(|e| e.transformation_operation().is_some()).unwrap();
         assert_eq!(entry.recipe_id(), Some(recipe_id));
-        assert_eq!(entry.recipe_version(), Some(recipe_version));
+        assert_eq!(entry.recipe_version(), Some("1.0.0"));
     }
 
     /// Part C, the ordering proven directly rather than only asserted:

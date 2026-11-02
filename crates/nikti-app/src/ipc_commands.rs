@@ -156,17 +156,57 @@ pub async fn apply_recipe(
     content_store: tauri::State<'_, ParquetContentStore>,
     dataset_id: DatasetId,
     recipe_id: RecipeId,
+    recipe_version_id: Uuid,
 ) -> Result<Dataset, String> {
-    commands::apply_recipe(dataset_repo.inner(), project_repo.inner(), knowledge_repo.inner(), report_repo.inner(), content_store.inner(), dataset_id, recipe_id, now_ms(), CURRENT_USER.to_string())
+    commands::apply_recipe(dataset_repo.inner(), project_repo.inner(), knowledge_repo.inner(), report_repo.inner(), content_store.inner(), dataset_id, recipe_id, recipe_version_id, now_ms(), CURRENT_USER.to_string())
         .await
         .map_err(|e| e.to_string())
 }
 
+/// ADR 0011 / Stage 4A: RECIPE_SYSTEM_DESIGN_SPEC.md ch.3 — replaces the
+/// discarded `promote_recipe(LogEntryId)` stub entirely.
 #[tauri::command]
-pub async fn promote_recipe(source_operation_log_entry: LogEntryId) -> Result<Recipe, String> {
-    commands::promote_recipe(source_operation_log_entry)
+pub async fn promote_recipe_from_dataset_lineage(
+    dataset_repo: tauri::State<'_, InMemoryDatasetRepository>,
+    project_repo: tauri::State<'_, InMemoryProjectRepository>,
+    project_id: ProjectId,
+    output_dataset_id: DatasetId,
+    snapshot_name: String,
+) -> Result<nikti_core::types::ProjectRecipeSnapshot, String> {
+    commands::promote_recipe_from_dataset_lineage(dataset_repo.inner(), project_repo.inner(), project_id, output_dataset_id, snapshot_name, now_ms(), CURRENT_USER.to_string())
         .await
         .map_err(|e| e.to_string())
+}
+
+/// ADR 0011 / Stage 4A ch.4.
+#[tauri::command]
+pub async fn duplicate_project_recipe_snapshot(
+    project_repo: tauri::State<'_, InMemoryProjectRepository>,
+    knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>,
+    project_id: ProjectId,
+    snapshot_id: Uuid,
+    new_recipe_name: String,
+) -> Result<Recipe, String> {
+    commands::duplicate_project_recipe_snapshot(project_repo.inner(), knowledge_repo.inner(), project_id, snapshot_id, new_recipe_name, now_ms(), CURRENT_USER.to_string())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// ADR 0011 / Stage 4A ch.6.
+#[tauri::command]
+pub async fn validate_recipe_definition(knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>, recipe_id: RecipeId, recipe_version_id: Uuid) -> Result<nikti_core::types::RecipeDefinitionStatus, String> {
+    commands::validate_recipe_definition(knowledge_repo.inner(), recipe_id, recipe_version_id).await.map_err(|e| e.to_string())
+}
+
+/// ADR 0011 / Stage 4A ch.2/§10.2.
+#[tauri::command]
+pub async fn release_recipe_version(knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>, recipe_id: RecipeId, recipe_version_id: Uuid) -> Result<(), String> {
+    commands::release_recipe_version(knowledge_repo.inner(), recipe_id, recipe_version_id, now_ms(), CURRENT_USER.to_string()).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn list_recipe_versions(knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>, recipe_id: RecipeId) -> Result<Vec<commands::RecipeVersionSummary>, String> {
+    commands::list_recipe_versions(knowledge_repo.inner(), recipe_id).await.map_err(|e| e.to_string())
 }
 
 // Exactly one of `table_id`/`dataset_id` must be provided — mirrors
@@ -483,17 +523,6 @@ pub async fn run_pending_plan(
 }
 
 #[tauri::command]
-pub async fn load_recipe_into_project(
-    knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>,
-    recipe_id: RecipeId,
-    version: u32,
-) -> Result<commands::project_workspace::RecipeContext, String> {
-    commands::load_recipe_into_project(knowledge_repo.inner(), recipe_id, version)
-        .await
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn run_validation_on_dataset(
     dataset_repo: tauri::State<'_, InMemoryDatasetRepository>,
@@ -643,7 +672,7 @@ pub async fn create_new_draft_validation_ruleset_version(
 }
 
 #[tauri::command]
-pub async fn list_recipes(knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>) -> Result<Vec<nikti_core::types::Recipe>, String> {
+pub async fn list_recipes(knowledge_repo: tauri::State<'_, InMemoryKnowledgeRepository>) -> Result<Vec<commands::RecipeSummary>, String> {
     commands::list_recipes(knowledge_repo.inner()).await.map_err(|e| e.to_string())
 }
 

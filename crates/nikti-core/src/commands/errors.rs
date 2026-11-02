@@ -6,7 +6,7 @@ use crate::engines::{ReportEngineError, TransformError};
 use crate::repositories::RepositoryError;
 use crate::types::common::ReportId;
 use crate::types::report_registration::{RegistrationError, ReportState};
-use crate::types::{AnalysisRulesetError, AnalysisVersionState, DatasetError, ValidationRulesetError, VersionState};
+use crate::types::{AnalysisRulesetError, AnalysisVersionState, DatasetError, RecipeError, ValidationRulesetError, VersionState};
 
 #[derive(Debug, Error)]
 pub enum CommandError {
@@ -144,4 +144,10 @@ pub enum CommandError {
     /// real `AnalysisProcedureParams` shape.
     #[error("procedure parameters are invalid: {0}")]
     InvalidProcedureParameters(String),
+    /// ADR 0011 / Stage 4A: every `Recipe`-level error
+    /// `activate_version`/`set_draft_steps`/`validate_version_definition`
+    /// can raise — version not found/not editable, release blocked by a
+    /// still-`PendingValidation`/`Invalid` definition.
+    #[error(transparent)]
+    Recipe(#[from] RecipeError),
 }

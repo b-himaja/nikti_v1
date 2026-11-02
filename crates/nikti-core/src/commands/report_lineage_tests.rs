@@ -13,11 +13,12 @@ mod tests {
 
     use crate::commands::{self, project_workspace, ImportSource, LineageQueryObject};
     use crate::repositories::dataset_repository::testing::InMemoryDatasetRepository;
+    use crate::repositories::knowledge_repository::testing::InMemoryKnowledgeRepository;
     use crate::repositories::project_repository::testing::InMemoryProjectRepository;
     use crate::repositories::report_repository::testing::InMemoryReportRepository;
     use crate::repositories::table_repository::testing::InMemoryTableRepository;
-    use crate::repositories::{AnyReport, ParquetContentStore, ReportRepository};
-    use crate::types::{LineageEdge, LineageNode, RegistrationOutcome, TableState, TransformationOperation};
+    use crate::repositories::{AnyReport, KnowledgeRepository, ParquetContentStore, ReportRepository};
+    use crate::types::{DatasetBinding, LineageEdge, LineageNode, Recipe, RecipeStep, RecipeVersion, RegistrationOutcome, TableState, TransformationOperation};
 
     struct TempDir(PathBuf);
     impl TempDir {
@@ -42,6 +43,7 @@ mod tests {
         dataset_repo: InMemoryDatasetRepository,
         project_repo: InMemoryProjectRepository,
         report_repo: InMemoryReportRepository,
+        knowledge_repo: InMemoryKnowledgeRepository,
         content_store: ParquetContentStore,
     }
 
@@ -55,6 +57,7 @@ mod tests {
                 dataset_repo: InMemoryDatasetRepository::new(),
                 project_repo: InMemoryProjectRepository::new(),
                 report_repo: InMemoryReportRepository::new(),
+                knowledge_repo: InMemoryKnowledgeRepository::new(),
                 content_store,
             }
         }
@@ -493,8 +496,21 @@ mod tests {
         let project = project_workspace::create_project(&h.project_repo, "P".to_string(), 1_000).await.unwrap();
         let dataset = project_workspace::load_table_as_dataset(&h.table_repo, &h.dataset_repo, &h.project_repo, project.id(), table1.id(), "orders".to_string(), 1_500).await.unwrap();
 
-        let context = project_workspace::RecipeContext { recipe_id: Uuid::new_v4(), version: 1, steps: vec![TransformationOperation::DropColumns { columns: vec!["amount".to_string()] }] };
-        let recipe_output = project_workspace::apply_recipe_to_dataset(&h.dataset_repo, &h.project_repo, &h.report_repo, &h.content_store, dataset.id(), context, 2_000, "tester".to_string()).await.unwrap();
+        // A real, Active Recipe Version — hand-built here (bypassing
+        // Promote/Duplicate, which are proven separately in
+        // `project_workspace_tests.rs`) since this test's own concern is
+        // the Lineage edge the resulting execution produces, not the
+        // authoring path that got the Recipe there.
+        let step = RecipeStep::new(0, true, vec!["primary_dataset".to_string()], Some("primary_output".to_string()), TransformationOperation::DropColumns { columns: vec!["amount".to_string()] });
+        let binding = DatasetBinding { binding_name: "primary_dataset".to_string(), binding_role: "main_input".to_string(), required: true };
+        let version = RecipeVersion::new(Uuid::new_v4(), "0.1.0".to_string(), 1_900, "tester".to_string(), "init".to_string(), vec![step], vec![binding], "hash".to_string());
+        let version_id = version.recipe_version_id();
+        let mut recipe = Recipe::new(Uuid::new_v4(), "R".to_string(), Uuid::new_v4(), project.id(), 1_900, "tester".to_string(), vec![], String::new(), version);
+        recipe.validate_version_definition(version_id).unwrap();
+        recipe.activate_version(version_id, 1_900, "tester".to_string()).unwrap();
+        h.knowledge_repo.store_recipe(recipe.clone()).await.unwrap();
+
+        let recipe_output = project_workspace::apply_recipe_to_dataset(&h.dataset_repo, &h.project_repo, &h.knowledge_repo, &h.report_repo, &h.content_store, dataset.id(), recipe.id(), version_id, 2_000, "tester".to_string()).await.unwrap();
         assert_ne!(recipe_output.id(), dataset.id(), "a real new output Dataset, not the mutated original");
 
         let outcome = commands::generate_lineage_report(&h.table_repo, &h.dataset_repo, &h.project_repo, &h.report_repo, LineageQueryObject::Dataset(recipe_output.id()), 3_000, "tester".to_string())

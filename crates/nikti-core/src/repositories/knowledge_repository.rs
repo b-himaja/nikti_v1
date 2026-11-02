@@ -8,10 +8,19 @@ use super::errors::RepositoryError;
 /// Repository's Ruleset Editor (Rulesets), never here. Unlike Table/Report
 /// repositories, update methods are legitimate: Knowledge is editable.
 pub trait KnowledgeRepository {
-    async fn insert_recipe(&self, recipe: Recipe) -> Result<(), RepositoryError>;
+    /// ADR 0011: a whole, already-versioned `Recipe` (an upsert on
+    /// `recipe_id`), same discipline as `store_validation_ruleset`/
+    /// `store_analysis_ruleset` below — never a separate insert/update
+    /// pair, which would invite exactly the kind of partial-field
+    /// editing API INV-009 forbids happening anywhere but the owning
+    /// command-layer code path (`project_workspace::*`). Authoring
+    /// (constructing the new `Recipe`/`RecipeVersion` value via
+    /// `Recipe::add_draft_version`/`activate_version`/
+    /// `RecipeVersion::set_steps`) happens before this method is ever
+    /// called — this repository just persists the resulting value.
+    async fn store_recipe(&self, recipe: Recipe) -> Result<(), RepositoryError>;
     async fn get_recipe(&self, id: RecipeId) -> Result<Option<Recipe>, RepositoryError>;
     async fn list_recipes(&self) -> Result<Vec<Recipe>, RepositoryError>;
-    async fn update_recipe(&self, recipe: Recipe) -> Result<(), RepositoryError>;
 
     /// A.5: the Knowledge Repository's entire Ruleset surface is
     /// store/get/list — no create/edit entry point. `store_validation_ruleset`
@@ -69,7 +78,7 @@ pub mod testing {
     }
 
     impl KnowledgeRepository for InMemoryKnowledgeRepository {
-        async fn insert_recipe(&self, recipe: Recipe) -> Result<(), RepositoryError> {
+        async fn store_recipe(&self, recipe: Recipe) -> Result<(), RepositoryError> {
             self.recipes.lock().unwrap().insert(recipe.id(), recipe);
             Ok(())
         }
@@ -80,15 +89,6 @@ pub mod testing {
 
         async fn list_recipes(&self) -> Result<Vec<Recipe>, RepositoryError> {
             Ok(self.recipes.lock().unwrap().values().cloned().collect())
-        }
-
-        async fn update_recipe(&self, recipe: Recipe) -> Result<(), RepositoryError> {
-            let mut recipes = self.recipes.lock().unwrap();
-            if !recipes.contains_key(&recipe.id()) {
-                return Err(RepositoryError::NotFound);
-            }
-            recipes.insert(recipe.id(), recipe);
-            Ok(())
         }
 
         async fn store_validation_ruleset(&self, ruleset: ValidationRuleset) -> Result<(), RepositoryError> {

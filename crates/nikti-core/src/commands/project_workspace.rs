@@ -11,9 +11,8 @@
 //! discipline `TransformationEngine::transform` already enforces one
 //! layer down (INV-002/013).
 
-use std::ops::Range;
-
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use polars::prelude::IntoLazy;
@@ -26,11 +25,12 @@ use crate::engines::validation::{validate_standard, ValidationTarget};
 use crate::engines::{NativeTransformationEngine, TransformationEngine};
 use crate::repositories::table_import::{data_fingerprint, DetailTableStore, ParquetContentStore};
 use crate::repositories::{DatasetRepository, KnowledgeRepository, PendingPlanRepository, ProjectRepository, ReportRepository};
-use crate::types::common::{AnalysisRulesetId, DatasetId, ProjectId, ReportId, Timestamp, ValidationRulesetId};
+use crate::types::common::{AnalysisRulesetId, DatasetId, LogEntryId, ProjectId, ReportId, Timestamp, ValidationRulesetId};
 use crate::types::report_registration::SourceContext;
 use crate::types::{
-    CreationSource, CreationSourceType, Dataset, DatasetCreationProvenance, DefinitionStatus, PendingTransformationPlan, Project, ProjectOperationLogEntry, Recipe,
-    RegistrationOutcome, ReportRegistrationRequest, SourceProvenance, SourceType, TransformationOperation, VersionState,
+    CreationSource, CreationSourceType, Dataset, DatasetBinding, DatasetCreationProvenance, DefinitionStatus, PendingTransformationPlan, Project, ProjectOperationLogEntry,
+    ProjectRecipeSnapshot, Recipe, RecipeDefinitionStatus, RecipeStep, RecipeVersion, RecipeVersionState, RegistrationOutcome, ReportRegistrationRequest, SnapshotStep,
+    SourceProvenance, SourceType, TransformationOperation, VersionState,
 };
 use crate::types::AnalysisVersionState;
 
@@ -48,25 +48,40 @@ pub struct ProjectSummary {
     pub created_at: Timestamp,
 }
 
-/// `load_recipe_into_project` — a resolved, specific Recipe version ready
-/// to apply, never "the latest" (same discipline
-/// `ValidationRulesetVersion`/`AnalysisRulesetVersion` already establish
-/// for their rulesets).
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct RecipeContext {
-    pub recipe_id: Uuid,
-    pub version: u32,
-    pub steps: Vec<TransformationOperation>,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ProjectWorkspaceError {
-    #[error("recipe version mismatch: requested {requested}, recipe is at version {actual}")]
-    RecipeVersionMismatch { requested: u32, actual: u32 },
-    #[error("step_range is empty or out of bounds for this Project Operation Log")]
-    InvalidStepRange,
-    #[error("no Transformation step exists in the given range to promote into a Recipe")]
-    NoTransformationStepsInRange,
+    /// RECIPE_SYSTEM_DESIGN_SPEC.md §3.4: the selected output Dataset
+    /// must belong to the Project promotion was requested against.
+    #[error("dataset {0} does not belong to project {1}")]
+    OutputDatasetNotInProject(DatasetId, ProjectId),
+    /// §3.6/§3.8: every entry referenced by a Dataset's
+    /// `TransformationOutput` provenance must resolve to a real,
+    /// transformation-carrying Project Operation Log entry — never
+    /// silently skipped or fabricated (ch.3's "block promotion" rule).
+    #[error("lineage references Project Operation Log entry {0}, which does not exist or does not carry a Transformation Object")]
+    UnresolvedLineageLogEntry(LogEntryId),
+    /// §3.14: promotion with nothing to promote (e.g. the selected
+    /// output Dataset was only Imported/Duplicated, never produced by a
+    /// transformation) is rejected, never a silently-empty Snapshot.
+    #[error("the selected output Dataset's lineage contains no Transformation steps to promote")]
+    NoTransformationStepsInLineage,
+    /// §4.5: "Snapshot has no steps" blocks Duplicate.
+    #[error("project recipe snapshot {0} not found in this project")]
+    SnapshotNotFound(Uuid),
+    /// ADR 0011's explicitly-flagged real gap: V1's single `primary_dataset`
+    /// binding model only covers a lineage where every step takes exactly
+    /// one input Dataset — a multi-input step (e.g. `JoinDatasets`) is
+    /// blocked here with a diagnostic rather than silently promoted into
+    /// a Recipe that could never resolve its second input (§3.8's
+    /// "operation maps to a canonical Transformation Object" /
+    /// "parameters are complete" validation checks).
+    #[error("snapshot step at display_order {0} has {1} input Dataset(s) — this minimal subset's single-binding model supports exactly one")]
+    MultiInputStepNotSupported(u32, usize),
+    /// §10.2/§10.4/§11.2: only an active, released Recipe Version may
+    /// execute — draft/superseded/archived are all blocked, not just
+    /// draft.
+    #[error("recipe version {0} cannot run: state is {1:?}, must be Active")]
+    RecipeVersionNotActive(Uuid, RecipeVersionState),
 }
 
 impl From<ProjectWorkspaceError> for CommandError {
@@ -256,7 +271,7 @@ async fn run_transformation_steps(
     content_store: &ParquetContentStore,
     dataset_id: DatasetId,
     operations: Vec<TransformationOperation>,
-    recipe_ref: Option<(Uuid, u32)>,
+    recipe_ref: Option<(Uuid, String)>,
     created_at: Timestamp,
     created_by: String,
 ) -> Result<Dataset, CommandError> {
@@ -314,11 +329,11 @@ async fn run_transformation_steps(
         // log entry, which is tagged with the duplicate's id, not the
         // source's.
         let entry_id = Uuid::new_v4();
-        let entry = match recipe_ref {
+        let entry = match &recipe_ref {
             // The one real place a Recipe-driven step's
             // `recipe_id`/`recipe_version` is actually recorded.
             Some((recipe_id, recipe_version)) => {
-                ProjectOperationLogEntry::new_recipe_transformation(entry_id, input_dataset.project_id(), output_dataset_id, created_at, label, operation.clone(), recipe_id, recipe_version)
+                ProjectOperationLogEntry::new_recipe_transformation(entry_id, input_dataset.project_id(), output_dataset_id, created_at, label, operation.clone(), *recipe_id, recipe_version.clone())
             }
             None => ProjectOperationLogEntry::new_transformation(entry_id, input_dataset.project_id(), output_dataset_id, created_at, label, operation.clone()),
         };
@@ -408,7 +423,7 @@ async fn generate_and_register_audit_report(
     output_dataset_id: DatasetId,
     input_dataset_name: String,
     output_dataset_name: String,
-    recipe_ref: Option<(Uuid, u32)>,
+    recipe_ref: Option<(Uuid, String)>,
     steps: Vec<crate::types::AuditStep>,
     row_count_before: u64,
     row_count_after: u64,
@@ -430,7 +445,7 @@ async fn generate_and_register_audit_report(
         input_dataset_name,
         output_dataset_id,
         output_dataset_name,
-        recipe_id: recipe_ref.map(|(id, _)| id),
+        recipe_id: recipe_ref.as_ref().map(|(id, _)| *id),
         recipe_version: recipe_ref.map(|(_, v)| v),
         steps,
         row_count_before,
@@ -534,83 +549,240 @@ pub async fn run_pending_plan(
     run_transformation(dataset_repo, project_repo, report_repo, content_store, plan.dataset_id(), plan.operations().to_vec(), created_at, created_by).await
 }
 
-/// A specific, resolved Recipe version — never "the latest" (matches
-/// `ValidationRuleset`/`AnalysisRuleset`'s own already-established
-/// discipline: `execution_requires_a_specific_resolved_version_never_an_
-/// unresolved_latest`).
-pub async fn load_recipe_into_project(knowledge_repo: &impl KnowledgeRepository, recipe_id: Uuid, version: u32) -> Result<RecipeContext, CommandError> {
-    let recipe = knowledge_repo.get_recipe(recipe_id).await?.ok_or(CommandError::NotFound)?;
-    if recipe.version() != version {
-        return Err(ProjectWorkspaceError::RecipeVersionMismatch { requested: version, actual: recipe.version() }.into());
-    }
-    Ok(RecipeContext { recipe_id: recipe.id(), version: recipe.version(), steps: recipe.steps().to_vec() })
-}
-
-/// Delegates to `run_transformation` with the Recipe's `steps` as the
-/// operation list — a Recipe is "just a named, saved, replayable
-/// sequence" of the same operations (`Recipe`'s own doc comment), so
-/// applying one logs exactly like running those operations ad hoc.
+/// ADR 0011 / RECIPE_SYSTEM_DESIGN_SPEC.md ch.3: promotion derived from
+/// the output Dataset's real transformation lineage — the discarded
+/// manual `step_range` design (formerly `promote_operation_log_to_recipe`)
+/// is gone entirely, not bridged or kept reachable, per the spec's own
+/// freeze statement ("superseded and discarded in its entirety") and
+/// this task's explicit instruction not to ship it.
 ///
-/// SPEC DIVERGENCE (SPEC_DIVERGENCES.md#R-2): RECIPE_SYSTEM_DESIGN_SPEC.md
-/// §6.7/§10.2/§10.4/Final Freeze rules 9-10 require only an active,
-/// released Recipe Version to be executable — this function runs
-/// unconditionally against whatever `recipe_context` it's given, with no
-/// version-state check and no hash comparison, because `Recipe` itself
-/// has no version-state field to check. Not fixed inline; see the
-/// tracked gap.
-pub async fn apply_recipe_to_dataset(
+/// Walks `Dataset::creation_provenance()` backward from
+/// `output_dataset_id` — the same traversal shape
+/// `commands::build_lineage_content` already performs for its own
+/// upstream walk (§3.4's "the system derives the effective successful
+/// transformation sequence from the Project Operation Log lineage of
+/// that output Dataset," resolved conservatively per this ADR's own
+/// spec-question #1). `Duplicate` hops are walked through (lineage
+/// continues) but contribute no Snapshot Step, since a duplicate is not
+/// a transformation (§3.6); `Imported` is the terminal case. Each
+/// `TransformationOutput` hop's `operation_log_entry_ids` are resolved
+/// against the real Project Operation Log entries and must each carry a
+/// real `transformation_operation` — any entry that doesn't is a block,
+/// never a silent skip (§3.8/§3.14).
+pub async fn promote_recipe_from_dataset_lineage(
     dataset_repo: &impl DatasetRepository,
     project_repo: &impl ProjectRepository,
-    report_repo: &impl ReportRepository,
-    content_store: &ParquetContentStore,
-    dataset_id: DatasetId,
-    recipe_context: RecipeContext,
+    project_id: ProjectId,
+    output_dataset_id: DatasetId,
+    snapshot_name: String,
     created_at: Timestamp,
     created_by: String,
-) -> Result<Dataset, CommandError> {
-    let recipe_ref = Some((recipe_context.recipe_id, recipe_context.version));
-    run_transformation_steps(dataset_repo, project_repo, report_repo, content_store, dataset_id, recipe_context.steps, recipe_ref, created_at, created_by).await
+) -> Result<ProjectRecipeSnapshot, CommandError> {
+    let mut project = project_repo.get(project_id).await?.ok_or(CommandError::NotFound)?;
+    if !project.dataset_ids().contains(&output_dataset_id) {
+        return Err(ProjectWorkspaceError::OutputDatasetNotInProject(output_dataset_id, project_id).into());
+    }
+
+    // Backward walk, collecting each transformation hop's (output_id,
+    // entry_ids, input_id) in the order encountered (i.e. reverse
+    // chronological) — reversed below into real execution order.
+    let mut hops: Vec<(DatasetId, Vec<LogEntryId>, DatasetId)> = Vec::new();
+    let mut current = output_dataset_id;
+    loop {
+        let dataset = dataset_repo.get(current).await?.ok_or(CommandError::NotFound)?;
+        match dataset.creation_provenance() {
+            DatasetCreationProvenance::TransformationOutput { input_dataset_id, operation_log_entry_ids } => {
+                hops.push((current, operation_log_entry_ids.clone(), *input_dataset_id));
+                current = *input_dataset_id;
+            }
+            // §3.6: a duplicate is never a promotable entry — walked
+            // through for lineage continuity, contributing no step.
+            DatasetCreationProvenance::Duplicate { source_dataset_id } => {
+                current = *source_dataset_id;
+            }
+            // Terminal: the chain originates at an imported Table, not
+            // a further transformation.
+            DatasetCreationProvenance::Imported { .. } => break,
+        }
+    }
+    hops.reverse();
+
+    let mut steps: Vec<SnapshotStep> = Vec::new();
+    let mut source_log_entry_ids: Vec<LogEntryId> = Vec::new();
+    let mut display_order: u32 = 0;
+    for (hop_output_id, entry_ids, hop_input_id) in hops {
+        for entry_id in entry_ids {
+            let entry = project.operation_log().entries().iter().find(|e| e.id() == entry_id).ok_or(ProjectWorkspaceError::UnresolvedLineageLogEntry(entry_id))?;
+            let operation = entry.transformation_operation().cloned().ok_or(ProjectWorkspaceError::UnresolvedLineageLogEntry(entry_id))?;
+            steps.push(SnapshotStep::new(display_order, entry_id, vec![hop_input_id], hop_output_id, operation));
+            source_log_entry_ids.push(entry_id);
+            display_order += 1;
+        }
+    }
+    if steps.is_empty() {
+        return Err(ProjectWorkspaceError::NoTransformationStepsInLineage.into());
+    }
+
+    let snapshot_id = Uuid::new_v4();
+    let snapshot_hash = compute_snapshot_hash(project_id, &source_log_entry_ids, &steps);
+    let snapshot = ProjectRecipeSnapshot::new(snapshot_id, project_id, snapshot_name, source_log_entry_ids, output_dataset_id, steps, snapshot_hash, created_at, created_by);
+
+    project.add_snapshot(snapshot.clone());
+    // §3.2 "Record promotion event" — a Project-level audit entry for
+    // the promotion itself (not a Transformation step: this entry
+    // carries no `transformation_operation`, so it can never itself be
+    // re-promoted).
+    project.operation_log_mut().append(ProjectOperationLogEntry::new(Uuid::new_v4(), project_id, output_dataset_id, created_at, format!("promote_recipe_snapshot:{snapshot_id}")));
+    project_repo.save(project).await?;
+
+    Ok(snapshot)
 }
 
-/// INV-007: structurally, not just by runtime check, accepts only a
-/// `project_id` — there is no parameter through which a Table Event Log
-/// id, a Report id, or a Table id could ever reach this function, so
-/// "promote from a non-Project-Operation-Log source" is not a call this
-/// signature can express, let alone execute. Per
-/// RECIPE_SYSTEM_DESIGN_SPEC.md's Promotion chapter (Chapter 3, line 467),
-/// this narrow source-type restriction matches §3.3's "Table Event Logs
-/// are never promotable into Recipes."
-///
-/// SPEC DIVERGENCE (SPEC_DIVERGENCES.md#R-1): this function's selection
-/// mechanism is the discarded design pattern the spec explicitly flags
-/// (line 5/435: "superseded and discarded") — `step_range: Range<usize>`
-/// is a caller-supplied, manually-chosen slice of the log, with no
-/// `output_dataset_id` and no lineage derivation, whereas Chapter 3 line
-/// 483 ("Amendment 1 / hard rule") requires promotion to always derive
-/// the transformation sequence from "the Project Operation Log lineage of
-/// that output Dataset." Not fixed inline — this is a selection-mechanism
-/// redesign, not a comment-wording issue; see the tracked gap.
-pub async fn promote_operation_log_to_recipe(
+/// §3.12's minimum hash inputs, the same `sha256`-over-canonical-fields
+/// pattern `validation_ruleset_import_export.rs`'s `compute_package_hash`
+/// already established — reused, not reinvented.
+fn compute_snapshot_hash(project_id: ProjectId, source_log_entry_ids: &[LogEntryId], steps: &[SnapshotStep]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(project_id.as_bytes());
+    for id in source_log_entry_ids {
+        hasher.update(id.as_bytes());
+    }
+    hasher.update(serde_json::to_vec(steps).expect("SnapshotStep always serializes"));
+    format!("sha256:{}", hex::encode(hasher.finalize()))
+}
+
+/// §4.9's dataset_binding_contract minimum hash inputs, same pattern.
+fn compute_recipe_hash(steps: &[RecipeStep], bindings: &[DatasetBinding]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(serde_json::to_vec(steps).expect("RecipeStep always serializes"));
+    hasher.update(serde_json::to_vec(bindings).expect("DatasetBinding always serializes"));
+    format!("sha256:{}", hex::encode(hasher.finalize()))
+}
+
+/// ADR 0011 / RECIPE_SYSTEM_DESIGN_SPEC.md ch.4: Duplicate is the sole,
+/// atomic bridge from an immutable Project Recipe Snapshot to an
+/// editable draft Reusable Recipe (§4.1). Never modifies the source
+/// Snapshot or the Project Operation Log (§4.3/§4.13 rule 6-7) — this
+/// function takes `&impl ProjectRepository` only to *read* the Snapshot,
+/// and never calls `project_repo.save`.
+pub async fn duplicate_project_recipe_snapshot(
     project_repo: &impl ProjectRepository,
     knowledge_repo: &impl KnowledgeRepository,
     project_id: ProjectId,
-    name: String,
-    step_range: Range<usize>,
+    snapshot_id: Uuid,
+    new_recipe_name: String,
     created_at: Timestamp,
+    created_by: String,
 ) -> Result<Recipe, CommandError> {
     let project = project_repo.get(project_id).await?.ok_or(CommandError::NotFound)?;
-    let entries = project.operation_log().entries();
-    let slice = entries.get(step_range.clone()).ok_or(ProjectWorkspaceError::InvalidStepRange)?;
-
-    let steps: Vec<TransformationOperation> = slice.iter().filter_map(|e| e.transformation_operation().cloned()).collect();
-    if steps.is_empty() {
-        return Err(ProjectWorkspaceError::NoTransformationStepsInRange.into());
+    let snapshot = project.snapshot(snapshot_id).ok_or(ProjectWorkspaceError::SnapshotNotFound(snapshot_id))?;
+    // §4.5: block duplicate if the source snapshot has no steps.
+    if snapshot.steps().is_empty() {
+        return Err(ProjectWorkspaceError::SnapshotNotFound(snapshot_id).into());
     }
-    let source_operation_log_entry = slice[0].id();
+    // ADR 0011's explicitly-flagged real gap: block rather than silently
+    // mis-bind a lineage this minimal subset's single binding can't
+    // represent (see `MultiInputStepNotSupported`'s own doc comment).
+    if let Some(bad) = snapshot.steps().iter().find(|s| s.resolved_input_dataset_ids().len() != 1) {
+        return Err(ProjectWorkspaceError::MultiInputStepNotSupported(bad.display_order(), bad.resolved_input_dataset_ids().len()).into());
+    }
 
-    let recipe = Recipe::new(Uuid::new_v4(), name, steps, source_operation_log_entry, created_at);
-    knowledge_repo.insert_recipe(recipe.clone()).await?;
+    let last_index = snapshot.steps().len() - 1;
+    let recipe_steps: Vec<RecipeStep> = snapshot
+        .steps()
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            // §4.8's step conversion table maps `resolved_input_dataset_ids`
+            // -> `input_bindings`/`resolved_output_dataset_id` ->
+            // `output_binding` — see `RecipeStep`'s own doc comment for why
+            // only the first/last step of this minimal subset's single-
+            // chain model carries a real binding.
+            let input_bindings = if i == 0 { vec!["primary_dataset".to_string()] } else { vec![] };
+            let output_binding = if i == last_index { Some("primary_output".to_string()) } else { None };
+            RecipeStep::new(s.display_order(), true, input_bindings, output_binding, s.operation().clone())
+        })
+        .collect();
+
+    // §4.9: the one binding this minimal subset's lineage model ever
+    // needs — every step's single resolved input ultimately traces back
+    // to the one real Project Dataset this binding stands in for.
+    let dataset_bindings = vec![DatasetBinding { binding_name: "primary_dataset".to_string(), binding_role: "main_input".to_string(), required: true }];
+    let recipe_hash = compute_recipe_hash(&recipe_steps, &dataset_bindings);
+    // §4.7/Amendment 5: "0.1.0", never hard-coded as already valid.
+    let version = RecipeVersion::new(
+        Uuid::new_v4(),
+        "0.1.0".to_string(),
+        created_at,
+        created_by.clone(),
+        "Initial duplicate from Project Recipe Snapshot.".to_string(),
+        recipe_steps,
+        dataset_bindings,
+        recipe_hash,
+    );
+    let recipe = Recipe::new(Uuid::new_v4(), new_recipe_name, snapshot_id, project_id, created_at, created_by, vec![], String::new(), version);
+    knowledge_repo.store_recipe(recipe.clone()).await?;
     Ok(recipe)
+}
+
+/// ch.6 "Validate Definition" — recomputes and returns the named
+/// version's `definition_status`, the step the spec requires before a
+/// freshly-duplicated `pending_validation` draft may release (Amendment
+/// 6). Minimal V1 diagnostic (ADR 0011): "has at least one enabled
+/// step" only.
+pub async fn validate_recipe_definition(knowledge_repo: &impl KnowledgeRepository, recipe_id: Uuid, recipe_version_id: Uuid) -> Result<RecipeDefinitionStatus, CommandError> {
+    let mut recipe = knowledge_repo.get_recipe(recipe_id).await?.ok_or(CommandError::NotFound)?;
+    let status = recipe.validate_version_definition(recipe_version_id)?;
+    knowledge_repo.store_recipe(recipe).await?;
+    Ok(status)
+}
+
+/// §2.6/§10.2 "Save New Version (release)" — wraps the real
+/// `activate_version`, which already enforces "only Draft may activate"
+/// and "definition_status must be Valid" (never hard-coded, never
+/// skipped for a version still `pending_validation`).
+pub async fn release_recipe_version(knowledge_repo: &impl KnowledgeRepository, recipe_id: Uuid, recipe_version_id: Uuid, at: Timestamp, by: String) -> Result<(), CommandError> {
+    let mut recipe = knowledge_repo.get_recipe(recipe_id).await?.ok_or(CommandError::NotFound)?;
+    recipe.activate_version(recipe_version_id, at, by)?;
+    knowledge_repo.store_recipe(recipe).await?;
+    Ok(())
+}
+
+/// ADR 0011 / RECIPE_SYSTEM_DESIGN_SPEC.md ch.10/11: Apply Recipe —
+/// executes an exact **active** Recipe Version's enabled steps against
+/// `dataset_id`, the real resolution of this minimal subset's one
+/// `primary_dataset` binding (§10.6: "bindings are resolved only inside
+/// Project context"). Delegates to `run_transformation_steps`, the same
+/// real engine/logging path every other Transformation call uses —
+/// never a second "recipe runtime" (ch.10's own §10.10 "must not alter
+/// the Reusable Recipe definition" is automatically satisfied: this
+/// function never calls any `&mut Recipe` method). §10.2/§10.4: Draft,
+/// Superseded and Archived versions are rejected before any content is
+/// touched, never allowed to run "just this once."
+pub async fn apply_recipe_to_dataset(
+    dataset_repo: &impl DatasetRepository,
+    project_repo: &impl ProjectRepository,
+    knowledge_repo: &impl KnowledgeRepository,
+    report_repo: &impl ReportRepository,
+    content_store: &ParquetContentStore,
+    dataset_id: DatasetId,
+    recipe_id: Uuid,
+    recipe_version_id: Uuid,
+    created_at: Timestamp,
+    created_by: String,
+) -> Result<Dataset, CommandError> {
+    let recipe = knowledge_repo.get_recipe(recipe_id).await?.ok_or(CommandError::NotFound)?;
+    let version = recipe.version(recipe_version_id).ok_or(CommandError::NotFound)?;
+    if version.version_state() != RecipeVersionState::Active {
+        return Err(ProjectWorkspaceError::RecipeVersionNotActive(recipe_version_id, version.version_state()).into());
+    }
+
+    // §10.9: execution order is `display_order` ascending (already the
+    // Vec's own order — construction never reorders), disabled steps
+    // skipped.
+    let operations: Vec<TransformationOperation> = version.steps().iter().filter(|s| s.enabled()).map(|s| s.operation().clone()).collect();
+    let recipe_ref = Some((recipe_id, version.version_number().to_string()));
+    run_transformation_steps(dataset_repo, project_repo, report_repo, content_store, dataset_id, operations, recipe_ref, created_at, created_by).await
 }
 
 /// Delegates to the existing Validation Engine with `ValidationTarget::

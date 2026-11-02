@@ -36,7 +36,11 @@ pub struct ProjectOperationLogEntry {
     operation: String,
     transformation_operation: Option<TransformationOperation>,
     recipe_id: Option<RecipeId>,
-    recipe_version: Option<u32>,
+    // ADR 0011: the Reusable Recipe object model's version_number is a
+    // String (Amendment 5's "0.1.0"/"1.0.0" convention), not the u32
+    // counter Validation/Analysis use — this field's type follows that
+    // directly rather than inventing a parallel integer scheme.
+    recipe_version: Option<String>,
     // Phase 1 conform-to-spec task (SPEC_DIVERGENCES.md#V-6):
     // VALIDATION_DESIGN_SPEC.md §4.20/§5.14/§9.9 require a validation
     // run's log entry to carry its ruleset/version/execution/report
@@ -129,7 +133,7 @@ impl ProjectOperationLogEntry {
         operation: String,
         transformation_operation: TransformationOperation,
         recipe_id: RecipeId,
-        recipe_version: u32,
+        recipe_version: String,
     ) -> Self {
         Self {
             id,
@@ -274,8 +278,8 @@ impl ProjectOperationLogEntry {
         self.recipe_id
     }
 
-    pub fn recipe_version(&self) -> Option<u32> {
-        self.recipe_version
+    pub fn recipe_version(&self) -> Option<&str> {
+        self.recipe_version.as_deref()
     }
 
     pub fn id(&self) -> LogEntryId {

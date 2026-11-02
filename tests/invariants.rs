@@ -126,46 +126,52 @@ fn inv005_appended_entry_is_frozen() {
 
 #[tokio::test]
 async fn inv007_recipe_promotion_rejects_non_operation_log_sources() {
-    // The real implementation landed in the Project Workspace task —
-    // `commands::project_workspace::promote_operation_log_to_recipe`.
-    // Its signature accepts only a `project_id` and reads
-    // `Project::operation_log()` internally; there is no parameter
-    // through which a Table Event Log entry id (or a Report id, or a
-    // Table id) could ever be passed in — "promote from a non-Project-
-    // Operation-Log source" is not an expressible call, not merely one
-    // that errors at runtime. This test proves the *reachable* half of
-    // that guarantee: a real Project Operation Log entry, containing a
-    // real `TransformationOperation`, promotes into a Recipe with real,
-    // replayable steps — matching this codebase's existing preference
-    // for structural rejection (INV-013's `must not typecheck`) over a
-    // runtime-only check wherever the type system can carry the weight.
+    // ADR 0011 / Stage 4A: the real implementation is
+    // `commands::project_workspace::promote_recipe_from_dataset_lineage`
+    // (the discarded manual step-range `promote_operation_log_to_recipe`
+    // this test used to call no longer exists at all, per the spec's own
+    // freeze statement — "superseded and discarded in its entirety").
+    // Its signature accepts only a `project_id` + `output_dataset_id`
+    // and reads `Project::operation_log()`/`Dataset::creation_provenance()`
+    // internally; there is no parameter through which a Table Event Log
+    // entry id (or a Report id, or a Table id) could ever be passed in —
+    // "promote from a non-Project-Operation-Log source" is not an
+    // expressible call, not merely one that errors at runtime. This test
+    // proves the *reachable* half of that guarantee: a real output
+    // Dataset whose lineage traces back through one real Project
+    // Operation Log transformation entry promotes into an immutable
+    // Project Recipe Snapshot with real, replayable steps.
     use nikti_core::commands::project_workspace;
+    use nikti_core::repositories::dataset_repository::testing::InMemoryDatasetRepository;
     use nikti_core::repositories::project_repository::testing::InMemoryProjectRepository;
-    use nikti_core::repositories::knowledge_repository::testing::InMemoryKnowledgeRepository;
-    use nikti_core::repositories::ProjectRepository;
-    use nikti_core::types::{Project, ProjectOperationLogEntry, TransformationOperation};
+    use nikti_core::repositories::{DatasetRepository, ProjectRepository};
+    use nikti_core::types::{Dataset, DatasetCreationProvenance, Project, ProjectOperationLogEntry, TableSchema, TransformationOperation};
 
     let project_repo = InMemoryProjectRepository::new();
-    let knowledge_repo = InMemoryKnowledgeRepository::new();
+    let dataset_repo = InMemoryDatasetRepository::new();
 
     let project_id = Uuid::new_v4();
-    let dataset_id = Uuid::new_v4();
-    let mut project = Project::new(project_id, "p".to_string(), 0);
+    let input_dataset_id = Uuid::new_v4();
+    let output_dataset_id = Uuid::new_v4();
+    let entry_id = Uuid::new_v4();
     let operation = TransformationOperation::DropColumns { columns: vec!["x".to_string()] };
-    project.operation_log_mut().append(ProjectOperationLogEntry::new_transformation(
-        Uuid::new_v4(),
-        project_id,
-        dataset_id,
-        0,
-        "drop_columns".to_string(),
-        operation.clone(),
-    ));
+
+    let mut project = Project::new(project_id, "p".to_string(), 0);
+    project.operation_log_mut().append(ProjectOperationLogEntry::new_transformation(entry_id, project_id, output_dataset_id, 0, "drop_columns".to_string(), operation.clone()));
+    project.add_dataset(input_dataset_id);
+    project.add_dataset(output_dataset_id);
     project_repo.insert(project).await.unwrap();
 
-    let recipe = project_workspace::promote_operation_log_to_recipe(&project_repo, &knowledge_repo, project_id, "R".to_string(), 0..1, 1_000)
+    let input_dataset = Dataset::new(input_dataset_id, project_id, "in".to_string(), None, None, TableSchema { columns: vec![] }, 0, "ref".to_string(), "fp".to_string(), 0, DatasetCreationProvenance::Imported { table_id: Uuid::new_v4() });
+    dataset_repo.insert(input_dataset).await.unwrap();
+    let output_dataset = Dataset::new(output_dataset_id, project_id, "out".to_string(), None, Some(input_dataset_id), TableSchema { columns: vec![] }, 0, "ref2".to_string(), "fp2".to_string(), 0, DatasetCreationProvenance::TransformationOutput { input_dataset_id, operation_log_entry_ids: vec![entry_id] });
+    dataset_repo.insert(output_dataset).await.unwrap();
+
+    let snapshot = project_workspace::promote_recipe_from_dataset_lineage(&dataset_repo, &project_repo, project_id, output_dataset_id, "R".to_string(), 1_000, "tester".to_string())
         .await
         .expect("a real Project Operation Log entry must promote successfully");
-    assert_eq!(recipe.steps(), &[operation]);
+    assert_eq!(snapshot.steps().len(), 1);
+    assert_eq!(snapshot.steps()[0].operation(), &operation);
 }
 
 #[test]

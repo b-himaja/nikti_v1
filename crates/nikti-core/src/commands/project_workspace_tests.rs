@@ -225,36 +225,95 @@ mod tests {
         assert_eq!(updated.schema().columns.len(), 1, "amount dropped via the plan");
     }
 
+    /// ADR 0011 / Stage 4A: the end-to-end Recipe path — promote from
+    /// real output-Dataset lineage (ch.3), duplicate into a Reusable
+    /// Recipe (ch.4), validate + release the draft version (ch.6/§2.6),
+    /// then apply the released version to a second Dataset (ch.10/11).
+    /// Replaces the discarded step-range `promote_operation_log_to_recipe`/
+    /// `load_recipe_into_project` tests entirely — those functions no
+    /// longer exist, per the spec's own freeze statement.
     #[tokio::test]
-    async fn promote_operation_log_to_recipe_produces_real_executable_steps_and_load_recipe_into_project_resolves_a_specific_version() {
+    async fn promote_duplicate_release_and_apply_recipe_end_to_end() {
         let h = Harness::new();
         let (project, _table, dataset) = setup(&h).await;
 
         let op = TransformationOperation::DropColumns { columns: vec!["amount".to_string()] };
-        project_workspace::run_transformation(&h.dataset_repo, &h.project_repo, &h.report_repo, &h.content_store, dataset.id(), vec![op.clone()], 4_000, "tester".to_string()).await.unwrap();
-        let project = h.project_repo.get(project.id()).await.unwrap().unwrap();
+        let output = project_workspace::run_transformation(&h.dataset_repo, &h.project_repo, &h.report_repo, &h.content_store, dataset.id(), vec![op.clone()], 4_000, "tester".to_string()).await.unwrap();
 
-        // entries: [0]=load, [1]=drop_columns transformation.
-        let recipe = project_workspace::promote_operation_log_to_recipe(&h.project_repo, &h.knowledge_repo, project.id(), "Drop amount".to_string(), 1..2, 5_000).await.unwrap();
-        assert_eq!(recipe.steps(), &[op]);
+        let snapshot = project_workspace::promote_recipe_from_dataset_lineage(&h.dataset_repo, &h.project_repo, project.id(), output.id(), "Drop amount".to_string(), 5_000, "tester".to_string()).await.unwrap();
+        assert_eq!(snapshot.steps().len(), 1);
+        assert_eq!(snapshot.steps()[0].operation(), &op);
+        assert_eq!(snapshot.output_dataset_id(), output.id());
 
-        let context = project_workspace::load_recipe_into_project(&h.knowledge_repo, recipe.id(), recipe.version()).await.unwrap();
-        assert_eq!(context.steps, recipe.steps());
+        let project_after_promote = h.project_repo.get(project.id()).await.unwrap().unwrap();
+        assert_eq!(project_after_promote.snapshots().len(), 1, "the Snapshot is really stored on the Project");
 
-        // Requesting the wrong version is rejected, not silently resolved
-        // to "the latest" (same discipline as ValidationRulesetVersion).
-        let err = project_workspace::load_recipe_into_project(&h.knowledge_repo, recipe.id(), recipe.version() + 1).await;
-        assert!(matches!(err, Err(crate::commands::CommandError::TableWorkspace(_)) | Err(_)));
+        let recipe = project_workspace::duplicate_project_recipe_snapshot(&h.project_repo, &h.knowledge_repo, project.id(), snapshot.id(), "Drop Amount Recipe".to_string(), 6_000, "tester".to_string()).await.unwrap();
+        assert_eq!(recipe.versions().len(), 1);
+        let version_id = recipe.versions()[0].recipe_version_id();
+        assert_eq!(recipe.versions()[0].version_number(), "0.1.0");
+        assert_eq!(recipe.versions()[0].steps().len(), 1);
+        assert_eq!(recipe.versions()[0].steps()[0].operation(), &op);
+
+        // Draft, never activated: must not run yet.
+        let blocked = project_workspace::apply_recipe_to_dataset(&h.dataset_repo, &h.project_repo, &h.knowledge_repo, &h.report_repo, &h.content_store, dataset.id(), recipe.id(), version_id, 6_500, "tester".to_string()).await;
+        assert!(matches!(blocked, Err(crate::commands::CommandError::TableWorkspace(_)) | Err(_)), "a Draft Recipe Version must never execute (§10.2)");
+
+        let status = project_workspace::validate_recipe_definition(&h.knowledge_repo, recipe.id(), version_id).await.unwrap();
+        assert_eq!(status, crate::types::RecipeDefinitionStatus::Valid, "one real enabled step — this minimal subset's only diagnostic passes");
+
+        project_workspace::release_recipe_version(&h.knowledge_repo, recipe.id(), version_id, 7_000, "tester".to_string()).await.unwrap();
+
+        // Apply to the ORIGINAL Dataset again (a second, independent
+        // target in spirit — same real binding-resolution mechanism
+        // would apply to any Dataset in the Project).
+        let applied = project_workspace::apply_recipe_to_dataset(&h.dataset_repo, &h.project_repo, &h.knowledge_repo, &h.report_repo, &h.content_store, dataset.id(), recipe.id(), version_id, 8_000, "tester".to_string()).await.unwrap();
+        assert_eq!(applied.schema().columns.len(), 1, "the recipe's own DropColumns step, genuinely applied");
+        assert_ne!(applied.id(), dataset.id(), "a new output Dataset, never an in-place mutation of the input (§10.13/§11.15 rule 8)");
+
+        let final_project = h.project_repo.get(project.id()).await.unwrap().unwrap();
+        let recipe_entry = final_project.operation_log().entries().iter().find(|e| e.recipe_id() == Some(recipe.id())).expect("a real recipe_id-tagged log entry");
+        assert_eq!(recipe_entry.recipe_version(), Some("0.1.0"));
     }
 
+    /// §4.5: duplicating a Snapshot with no steps is blocked, never a
+    /// silently-empty Reusable Recipe.
     #[tokio::test]
-    async fn apply_recipe_to_dataset_delegates_to_run_transformation() {
+    async fn duplicate_project_recipe_snapshot_rejects_a_snapshot_with_no_promotable_steps() {
         let h = Harness::new();
-        let (_project, _table, dataset) = setup(&h).await;
-        let context = project_workspace::RecipeContext { recipe_id: Uuid::new_v4(), version: 1, steps: vec![TransformationOperation::DropColumns { columns: vec!["amount".to_string()] }] };
+        let (project, _table, dataset) = setup(&h).await;
+        // `dataset` itself was only Imported — no transformation ever
+        // ran against it, so its lineage has nothing to promote.
+        let err = project_workspace::promote_recipe_from_dataset_lineage(&h.dataset_repo, &h.project_repo, project.id(), dataset.id(), "empty".to_string(), 5_000, "tester".to_string()).await;
+        assert!(err.is_err(), "an output Dataset with no Transformation in its lineage must not promote");
+    }
 
-        let updated = project_workspace::apply_recipe_to_dataset(&h.dataset_repo, &h.project_repo, &h.report_repo, &h.content_store, dataset.id(), context, 5_000, "tester".to_string()).await.unwrap();
-        assert_eq!(updated.schema().columns.len(), 1);
+    /// §10.4/§11.15 rule 3: a Superseded version is blocked exactly like
+    /// a Draft — a stale caller holding an old active version id must
+    /// not be able to run it forever.
+    #[tokio::test]
+    async fn apply_recipe_to_dataset_rejects_a_superseded_version() {
+        let h = Harness::new();
+        let (project, _table, dataset) = setup(&h).await;
+        let op = TransformationOperation::DropColumns { columns: vec!["amount".to_string()] };
+        let output = project_workspace::run_transformation(&h.dataset_repo, &h.project_repo, &h.report_repo, &h.content_store, dataset.id(), vec![op], 4_000, "tester".to_string()).await.unwrap();
+        let snapshot = project_workspace::promote_recipe_from_dataset_lineage(&h.dataset_repo, &h.project_repo, project.id(), output.id(), "S".to_string(), 5_000, "tester".to_string()).await.unwrap();
+        let recipe = project_workspace::duplicate_project_recipe_snapshot(&h.project_repo, &h.knowledge_repo, project.id(), snapshot.id(), "R".to_string(), 6_000, "tester".to_string()).await.unwrap();
+        let v1_id = recipe.versions()[0].recipe_version_id();
+        project_workspace::validate_recipe_definition(&h.knowledge_repo, recipe.id(), v1_id).await.unwrap();
+        project_workspace::release_recipe_version(&h.knowledge_repo, recipe.id(), v1_id, 7_000, "tester".to_string()).await.unwrap();
+
+        // A second draft version, superseding v1 on activation.
+        let mut recipe = h.knowledge_repo.get_recipe(recipe.id()).await.unwrap().unwrap();
+        let v2 = crate::types::RecipeVersion::new(Uuid::new_v4(), "1.1.0".to_string(), 7_500, "tester".to_string(), "second".to_string(), recipe.versions()[0].steps().to_vec(), recipe.versions()[0].dataset_bindings().to_vec(), "hash2".to_string());
+        let v2_id = v2.recipe_version_id();
+        recipe.add_draft_version(v2, 7_500, "tester".to_string());
+        h.knowledge_repo.store_recipe(recipe.clone()).await.unwrap();
+        project_workspace::validate_recipe_definition(&h.knowledge_repo, recipe.id(), v2_id).await.unwrap();
+        project_workspace::release_recipe_version(&h.knowledge_repo, recipe.id(), v2_id, 8_000, "tester".to_string()).await.unwrap();
+
+        let err = project_workspace::apply_recipe_to_dataset(&h.dataset_repo, &h.project_repo, &h.knowledge_repo, &h.report_repo, &h.content_store, dataset.id(), recipe.id(), v1_id, 9_000, "tester".to_string()).await;
+        assert!(err.is_err(), "v1 was superseded by v2's activation and must no longer execute");
     }
 
     #[tokio::test]
@@ -454,28 +513,17 @@ mod tests {
         assert_eq!(updated_dataset.report_refs().len(), 0, "no partial report from a rejected precondition");
     }
 
-    /// INV-007, re-verified through this new command layer (not just at
-    /// the type level `promote_operation_log_to_recipe` already
-    /// enforces structurally — see the test above's steps assertion):
-    /// promoting from a range with no Transformation steps in it (e.g.
-    /// only "load"/"run_validation" entries) is rejected, never silently
-    /// producing an empty-but-successful Recipe.
+    /// §3.4/§3.14: promotion is rejected when the selected output
+    /// Dataset does not belong to the Project promotion was requested
+    /// against — never silently promoted anyway.
     #[tokio::test]
-    async fn promote_operation_log_to_recipe_rejects_a_range_with_no_transformation_steps() {
+    async fn promote_recipe_from_dataset_lineage_rejects_a_dataset_outside_the_project() {
         let h = Harness::new();
         let (project, _table, _dataset) = setup(&h).await;
-        // entries: [0] = "load" only, no TransformationOperation attached.
-        let err = project_workspace::promote_operation_log_to_recipe(&h.project_repo, &h.knowledge_repo, project.id(), "empty".to_string(), 0..1, 5_000).await;
-        assert!(err.is_err());
-    }
-
-    #[tokio::test]
-    async fn promote_operation_log_to_recipe_rejects_an_out_of_bounds_range() {
-        let h = Harness::new();
-        let (project, _table, _dataset) = setup(&h).await;
-        let err = project_workspace::promote_operation_log_to_recipe(&h.project_repo, &h.knowledge_repo, project.id(), "oob".to_string(), 0..99, 5_000).await;
-        assert!(matches!(err, Err(_)));
-        let _ = ProjectWorkspaceError::InvalidStepRange; // referenced for documentation purposes
+        let never_added_dataset_id = Uuid::new_v4();
+        let err = project_workspace::promote_recipe_from_dataset_lineage(&h.dataset_repo, &h.project_repo, project.id(), never_added_dataset_id, "oob".to_string(), 5_000, "tester".to_string()).await;
+        assert!(matches!(err, Err(_)), "a Dataset id never added to this Project must be rejected");
+        let _ = ProjectWorkspaceError::OutputDatasetNotInProject(Uuid::new_v4(), Uuid::new_v4()); // referenced for documentation purposes
     }
 
     /// Part D, structural: every command that transforms/applies-a-

@@ -128,14 +128,20 @@ mod tests {
         let scratch = TempDir::new();
         let dataset = dataset_via_real_import(&dataset_repo, &table_repo, &project_repo, &report_repo, &content_store, &scratch).await;
 
-        let recipe = Recipe::new(Uuid::new_v4(), "Drop amount".to_string(), vec![TransformationOperation::DropColumns { columns: vec!["amount".to_string()] }], Uuid::new_v4(), 2_000);
-        knowledge_repo.insert_recipe(recipe.clone()).await.unwrap();
+        let step = crate::types::RecipeStep::new(0, true, vec!["primary_dataset".to_string()], Some("primary_output".to_string()), TransformationOperation::DropColumns { columns: vec!["amount".to_string()] });
+        let binding = crate::types::DatasetBinding { binding_name: "primary_dataset".to_string(), binding_role: "main_input".to_string(), required: true };
+        let version = crate::types::RecipeVersion::new(Uuid::new_v4(), "1.0.0".to_string(), 1_900, "tester".to_string(), "init".to_string(), vec![step], vec![binding], "hash".to_string());
+        let version_id = version.recipe_version_id();
+        let mut recipe = Recipe::new(Uuid::new_v4(), "Drop amount".to_string(), Uuid::new_v4(), dataset.project_id(), 1_900, "tester".to_string(), vec![], String::new(), version);
+        recipe.validate_version_definition(version_id).unwrap();
+        recipe.activate_version(version_id, 1_900, "tester".to_string()).unwrap();
+        knowledge_repo.store_recipe(recipe.clone()).await.unwrap();
 
-        let updated = commands::apply_recipe(&dataset_repo, &project_repo, &knowledge_repo, &report_repo, &content_store, dataset.id(), recipe.id(), 5_000, "tester".to_string()).await.unwrap();
+        let updated = commands::apply_recipe(&dataset_repo, &project_repo, &knowledge_repo, &report_repo, &content_store, dataset.id(), recipe.id(), version_id, 5_000, "tester".to_string()).await.unwrap();
         assert_eq!(updated.schema().columns.len(), 1, "the recipe's own DropColumns step, genuinely applied");
 
         let missing_recipe_id = Uuid::new_v4();
-        let err = commands::apply_recipe(&dataset_repo, &project_repo, &knowledge_repo, &report_repo, &content_store, dataset.id(), missing_recipe_id, 5_000, "tester".to_string()).await;
+        let err = commands::apply_recipe(&dataset_repo, &project_repo, &knowledge_repo, &report_repo, &content_store, dataset.id(), missing_recipe_id, version_id, 5_000, "tester".to_string()).await;
         assert!(err.is_err(), "a recipe id that was never inserted must not silently succeed");
     }
 

@@ -43,7 +43,10 @@ pub struct AuditContent {
     pub output_dataset_id: DatasetId,
     pub output_dataset_name: String,
     pub recipe_id: Option<RecipeId>,
-    pub recipe_version: Option<u32>,
+    // ADR 0011: version_number is a String ("0.1.0"/"1.0.0", Amendment
+    // 5), not an integer counter — see ProjectOperationLogEntry's
+    // identical field for the same reasoning.
+    pub recipe_version: Option<String>,
     pub steps: Vec<AuditStep>,
     pub row_count_before: u64,
     pub row_count_after: u64,

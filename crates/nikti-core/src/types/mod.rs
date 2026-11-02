@@ -10,6 +10,7 @@ mod definition_diagnostics_tests;
 pub mod pending_transformation_plan;
 pub mod project;
 pub mod project_operation_log;
+pub mod project_recipe_snapshot;
 pub mod purged_ref;
 pub mod recipe;
 pub mod report;
@@ -43,8 +44,9 @@ pub use definition_diagnostics::{DefinitionStatus, Diagnosable, Diagnostic, Diag
 pub use pending_transformation_plan::PendingTransformationPlan;
 pub use project::Project;
 pub use project_operation_log::{ProjectOperationLog, ProjectOperationLogEntry};
+pub use project_recipe_snapshot::{ProjectRecipeSnapshot, SnapshotState, SnapshotStep};
 pub use purged_ref::PurgedRef;
-pub use recipe::Recipe;
+pub use recipe::{DatasetBinding, Recipe, RecipeDefinitionStatus, RecipeError, RecipeState, RecipeStep, RecipeVersion, RecipeVersionState};
 pub use report::{Report, ReportKind};
 pub use report_analysis::AnalysisReport;
 pub use report_audit::{AuditContent, AuditReport, AuditStep};

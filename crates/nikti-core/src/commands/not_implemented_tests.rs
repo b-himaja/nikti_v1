@@ -13,6 +13,14 @@
 //! `thread '...inspect_table_returns_a_typed_not_implemented_error_never_panics' panicked at crates/nikti-core/src/commands/commands.rs:559:9: not yet implemented`
 //! — and the same for the other 7, each at its own line. Restored and
 //! re-run: all pass.
+//!
+//! ADR 0011 / Stage 4A: `promote_recipe`'s own test
+//! (`promote_recipe_returns_a_typed_not_implemented_error_never_panics`)
+//! was removed here, per the ADR's own explicit note that this is "the
+//! one test that must be deleted/rewritten as part of the real build" —
+//! `promote_recipe(LogEntryId)` no longer exists at all, replaced by
+//! `commands::promote_recipe_from_dataset_lineage`, which is real and
+//! tested in `project_workspace_tests.rs`.
 
 #[cfg(test)]
 mod tests {
@@ -67,12 +75,6 @@ mod tests {
         let operation = TransformationOperation::DropColumns { columns: vec!["amount".to_string()] };
         let result = commands::transform_dataset_many(vec![Uuid::new_v4(), Uuid::new_v4()], operation).await;
         assert_not_implemented(result, "transform_dataset_many");
-    }
-
-    #[tokio::test]
-    async fn promote_recipe_returns_a_typed_not_implemented_error_never_panics() {
-        let result = commands::promote_recipe(Uuid::new_v4()).await;
-        assert_not_implemented(result, "promote_to_recipe");
     }
 
     #[tokio::test]
