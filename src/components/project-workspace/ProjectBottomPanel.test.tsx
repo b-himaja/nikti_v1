@@ -1,13 +1,25 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { makeDataset, makeProject, makeProjectOperationLogEntry, makeRecipeContext } from "../../test/fixtures";
+import { makeDataset, makeProject, makeProjectOperationLogEntry, makeProjectRecipeSnapshot, makeRecipeSummary, makeRecipeVersionSummary } from "../../test/fixtures";
 import { ProjectBottomPanel } from "./ProjectBottomPanel";
 
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => invokeMock(...args),
 }));
+
+function mockInvoke(responses: Record<string, unknown>) {
+  invokeMock.mockImplementation((command: string) => {
+    if (command in responses) return Promise.resolve(responses[command]);
+    if (command === "list_recipes" || command === "list_recipe_versions") return Promise.resolve([]);
+    return Promise.resolve(undefined);
+  });
+}
+
+beforeEach(() => {
+  mockInvoke({});
+});
 
 afterEach(() => {
   invokeMock.mockReset();
@@ -16,7 +28,7 @@ afterEach(() => {
 describe("ProjectBottomPanel", () => {
   it("Operation Log tab renders every real entry strictly read-only — no edit/reorder control anywhere", () => {
     const project = makeProject({ operation_log: { entries: [makeProjectOperationLogEntry({ id: "e1", operation: "load" }), makeProjectOperationLogEntry({ id: "e2", operation: "drop_columns" })] } });
-    render(<ProjectBottomPanel project={project} activeDataset={null} sessionReportIds={[]} onDatasetChange={() => {}} />);
+    render(<ProjectBottomPanel project={project} activeDataset={null} sessionReportIds={[]} onDatasetChange={() => {}} onProjectRefresh={() => {}} />);
 
     expect(screen.getByText(/load \(dataset/)).toBeInTheDocument();
     expect(screen.getByText(/drop_columns \(dataset/)).toBeInTheDocument();
@@ -25,51 +37,95 @@ describe("ProjectBottomPanel", () => {
     expect(list.querySelectorAll("input, [contenteditable]").length).toBe(0);
   });
 
-  it("Promote to Recipe is shown visibly disabled, never silently functional — promote_recipe's real implementation doesn't match its command signature yet", () => {
-    render(<ProjectBottomPanel project={makeProject()} activeDataset={null} sessionReportIds={[]} onDatasetChange={() => {}} />);
-    const button = screen.getByRole("button", { name: "project_operation_log.promote_to_recipe" });
-    expect(button).toHaveProperty("disabled", true);
-    fireEvent.click(button);
-    expect(invokeMock).not.toHaveBeenCalledWith("promote_recipe", expect.anything());
-  });
-
-  it("Recipes tab: recipe.load dispatches load_recipe_into_project and lists the real returned RecipeContext", async () => {
-    const context = makeRecipeContext({ recipe_id: "r1", version: 2 });
-    invokeMock.mockResolvedValueOnce(context);
-    render(<ProjectBottomPanel project={makeProject()} activeDataset={null} sessionReportIds={[]} onDatasetChange={() => {}} />);
-
-    fireEvent.click(screen.getByRole("tab", { name: "Recipes" }));
-    fireEvent.change(screen.getByLabelText("recipe_id for recipe.load"), { target: { value: "r1" } });
-    fireEvent.change(screen.getByLabelText("version for recipe.load"), { target: { value: "2" } });
-    fireEvent.click(screen.getByRole("button", { name: "recipe.load" }));
-
-    expect(invokeMock).toHaveBeenCalledWith("load_recipe_into_project", { recipeId: "r1", version: 2 });
-    await screen.findByText(/r1 v2/);
-  });
-
-  it("Recipes tab: recipe.apply is disabled with no active Dataset, and dispatches apply_recipe once one exists", async () => {
+  it("Promote to Recipe is disabled with no active Dataset, and dispatches promote_recipe_from_dataset_lineage once one exists", async () => {
     const dataset = makeDataset({ id: "d1" });
-    const context = makeRecipeContext({ recipe_id: "r1", version: 1 });
-    invokeMock.mockResolvedValueOnce(context);
-    const onDatasetChange = vi.fn();
+    render(<ProjectBottomPanel project={makeProject()} activeDataset={null} sessionReportIds={[]} onDatasetChange={() => {}} onProjectRefresh={() => {}} />);
+    expect(screen.getByRole("button", { name: "project_operation_log.promote_to_recipe" })).toHaveProperty("disabled", true);
 
-    render(<ProjectBottomPanel project={makeProject()} activeDataset={dataset} sessionReportIds={[]} onDatasetChange={onDatasetChange} />);
+    const snapshot = makeProjectRecipeSnapshot();
+    mockInvoke({ promote_recipe_from_dataset_lineage: snapshot });
+    const onProjectRefresh = vi.fn();
+    render(<ProjectBottomPanel project={makeProject()} activeDataset={dataset} sessionReportIds={[]} onDatasetChange={() => {}} onProjectRefresh={onProjectRefresh} />);
+
+    const button = screen.getAllByRole("button", { name: "project_operation_log.promote_to_recipe" })[1];
+    expect(button).toHaveProperty("disabled", false);
+    fireEvent.click(button);
+
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("promote_recipe_from_dataset_lineage", expect.objectContaining({ outputDatasetId: "d1" })));
+    await waitFor(() => expect(onProjectRefresh).toHaveBeenCalled());
+  });
+
+  it("Project Recipe Snapshots list real snapshots and Duplicate dispatches duplicate_project_recipe_snapshot", async () => {
+    const project = makeProject({ snapshots: [makeProjectRecipeSnapshot({ project_recipe_snapshot_id: "snap-1", snapshot_name: "Drop amount" })] });
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "duplicate_project_recipe_snapshot") return Promise.resolve({ recipe_id: "r1", recipe_name: "New Recipe" });
+      if (command === "list_recipes" || command === "list_recipe_versions") return Promise.resolve([]);
+      return Promise.resolve(undefined);
+    });
+    render(<ProjectBottomPanel project={project} activeDataset={null} sessionReportIds={[]} onDatasetChange={() => {}} onProjectRefresh={() => {}} />);
+
+    expect(await screen.findByText(/Drop amount \(1 step\(s\)/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("New recipe name for snapshot snap-1"), { target: { value: "New Recipe" } });
+    fireEvent.click(screen.getByRole("button", { name: "recipe.duplicate" }));
+
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("duplicate_project_recipe_snapshot", { projectId: project.id, snapshotId: "snap-1", newRecipeName: "New Recipe" }));
+    expect(await screen.findByText(/created Recipe r1/)).toBeInTheDocument();
+  });
+
+  it("Recipes tab: picking a Recipe auto-selects its Active version, and recipe.apply is disabled until one exists", async () => {
+    mockInvoke({
+      list_recipes: [makeRecipeSummary({ recipe_id: "r1", name: "Drop amount", state: "Active" })],
+      list_recipe_versions: [makeRecipeVersionSummary({ recipe_version_id: "v1", state: "Active" })],
+    });
+    const dataset = makeDataset({ id: "d1" });
+    render(<ProjectBottomPanel project={makeProject()} activeDataset={dataset} sessionReportIds={[]} onDatasetChange={() => {}} onProjectRefresh={() => {}} />);
+
     fireEvent.click(screen.getByRole("tab", { name: "Recipes" }));
-    fireEvent.change(screen.getByLabelText("recipe_id for recipe.load"), { target: { value: "r1" } });
-    fireEvent.click(screen.getByRole("button", { name: "recipe.load" }));
-    const applyButton = await screen.findByRole("button", { name: "recipe.apply" });
-    expect(applyButton).toHaveProperty("disabled", false);
+    fireEvent.change(await screen.findByLabelText("Select recipe to apply"), { target: { value: "r1" } });
 
-    const applied = makeDataset({ id: "d1", name: "after-recipe" });
-    invokeMock.mockResolvedValueOnce(applied);
+    const applyButton = await screen.findByRole("button", { name: "recipe.apply" });
+    await waitFor(() => expect(applyButton).toHaveProperty("disabled", false));
+  });
+
+  it("recipe.apply dispatches apply_recipe with the exact recipe_version_id and produces a new Dataset", async () => {
+    mockInvoke({
+      list_recipes: [makeRecipeSummary({ recipe_id: "r1", state: "Active" })],
+      list_recipe_versions: [makeRecipeVersionSummary({ recipe_version_id: "v1", state: "Active" })],
+      apply_recipe: makeDataset({ id: "d2", name: "after-recipe" }),
+    });
+    const dataset = makeDataset({ id: "d1" });
+    const onDatasetChange = vi.fn();
+    render(<ProjectBottomPanel project={makeProject()} activeDataset={dataset} sessionReportIds={[]} onDatasetChange={onDatasetChange} onProjectRefresh={() => {}} />);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Recipes" }));
+    fireEvent.change(await screen.findByLabelText("Select recipe to apply"), { target: { value: "r1" } });
+    const applyButton = await screen.findByRole("button", { name: "recipe.apply" });
+    await waitFor(() => expect(applyButton).toHaveProperty("disabled", false));
     fireEvent.click(applyButton);
-    expect(invokeMock).toHaveBeenCalledWith("apply_recipe", { datasetId: "d1", recipeId: "r1" });
-    await waitFor(() => expect(onDatasetChange).toHaveBeenCalledWith(applied));
+
+    expect(invokeMock).toHaveBeenCalledWith("apply_recipe", { datasetId: "d1", recipeId: "r1", recipeVersionId: "v1" });
+    await waitFor(() => expect(onDatasetChange).toHaveBeenCalledWith(expect.objectContaining({ id: "d2" })));
+  });
+
+  it("a Draft version's recipe.apply stays disabled, and shows recipe.validate_and_release instead", async () => {
+    mockInvoke({
+      list_recipes: [makeRecipeSummary({ recipe_id: "r1", state: "Draft" })],
+      list_recipe_versions: [makeRecipeVersionSummary({ recipe_version_id: "v1", state: "Draft" })],
+    });
+    const dataset = makeDataset({ id: "d1" });
+    render(<ProjectBottomPanel project={makeProject()} activeDataset={dataset} sessionReportIds={[]} onDatasetChange={() => {}} onProjectRefresh={() => {}} />);
+
+    fireEvent.click(screen.getByRole("tab", { name: "Recipes" }));
+    fireEvent.change(await screen.findByLabelText("Select recipe to apply"), { target: { value: "r1" } });
+    fireEvent.change(await screen.findByLabelText("Recipe version"), { target: { value: "v1" } });
+
+    expect(await screen.findByRole("button", { name: "recipe.validate_and_release" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "recipe.apply" })).toHaveProperty("disabled", true);
   });
 
   it("Dataset Reports tab lists the Dataset's real report_refs union this session's registered report ids — falling back to the bare id when its kind can't be fetched", () => {
     const dataset = makeDataset({ report_refs: ["r-from-dataset"] });
-    render(<ProjectBottomPanel project={makeProject()} activeDataset={dataset} sessionReportIds={["r-from-session"]} onDatasetChange={() => {}} />);
+    render(<ProjectBottomPanel project={makeProject()} activeDataset={dataset} sessionReportIds={["r-from-session"]} onDatasetChange={() => {}} onProjectRefresh={() => {}} />);
 
     fireEvent.click(screen.getByRole("tab", { name: "Dataset Reports" }));
     expect(screen.getByText("r-from-dataset")).toBeInTheDocument();
@@ -86,10 +142,11 @@ describe("ProjectBottomPanel", () => {
     invokeMock.mockImplementation((command: string, args: { reportId?: string; a?: string; b?: string }) => {
       if (command === "open_report") return Promise.resolve({ report: analysisReport(args.reportId!), content: {} });
       if (command === "generate_comparison_report") return Promise.resolve({ Registered: { report_id: "cmp-1" } });
+      if (command === "list_recipes" || command === "list_recipe_versions") return Promise.resolve([]);
       return Promise.resolve(undefined);
     });
 
-    render(<ProjectBottomPanel project={makeProject()} activeDataset={dataset} sessionReportIds={[]} onDatasetChange={() => {}} />);
+    render(<ProjectBottomPanel project={makeProject()} activeDataset={dataset} sessionReportIds={[]} onDatasetChange={() => {}} onProjectRefresh={() => {}} />);
     fireEvent.click(screen.getByRole("tab", { name: "Dataset Reports" }));
 
     await screen.findByText("Analysis: Analysis Report analysis-1 (Available)");

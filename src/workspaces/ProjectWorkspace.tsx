@@ -98,7 +98,13 @@ export function ProjectWorkspace() {
         </div>
       </div>
 
-      <ProjectBottomPanel project={project} activeDataset={activeDataset} sessionReportIds={sessionReportIds} onDatasetChange={handleDatasetChange} />
+      <ProjectBottomPanel
+        project={project}
+        activeDataset={activeDataset}
+        sessionReportIds={sessionReportIds}
+        onDatasetChange={handleDatasetChange}
+        onProjectRefresh={() => activeProjectId && reloadProject(activeProjectId)}
+      />
 
       {exportDialogOpen && activeDataset && <ExportDatasetDialog dataset={activeDataset} onClose={() => setExportDialogOpen(false)} />}
     </div>

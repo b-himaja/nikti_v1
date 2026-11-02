@@ -67,16 +67,91 @@ export type TransformationOperation =
   // control, matching the Rust enum exactly rather than guessing its shape.
   | { [variant: string]: unknown };
 
-// `nikti_core::types::Recipe` (crates/nikti-core/src/types/recipe.rs) —
-// used only for `promoteRecipe`'s signature lockstep (see below); no
-// component constructs or consumes one for real yet.
-export interface Recipe {
-  id: string;
+// ADR 0011 / Stage 4A: the Recipe object model rewrite
+// (crates/nikti-core/src/types/recipe.rs,
+// crates/nikti-core/src/types/project_recipe_snapshot.rs). Mirrors
+// `commands::RecipeSummary`/`RecipeVersionSummary` and
+// `ProjectRecipeSnapshot` field-for-field.
+export interface ProjectRecipeSnapshot {
+  project_recipe_snapshot_id: string;
+  project_id: string;
+  snapshot_name: string;
+  snapshot_state: "Active" | "Archived";
+  source_log_entry_ids: string[];
+  output_dataset_id: string;
+  steps: SnapshotStep[];
+  snapshot_hash: string;
+  created_at: number;
+  created_by: string;
+}
+
+export interface SnapshotStep {
+  display_order: number;
+  source_log_entry_id: string;
+  resolved_input_dataset_ids: string[];
+  resolved_output_dataset_id: string;
+  operation: TransformationOperation;
+}
+
+export interface RecipeSummary {
+  recipe_id: string;
   name: string;
-  version: number;
-  steps: TransformationOperation[];
-  source_operation_log_entry: string;
-  updated_at: number;
+  state: "Draft" | "Active" | "Archived";
+  source_project_recipe_snapshot_id: string;
+}
+
+export interface RecipeVersionSummary {
+  recipe_version_id: string;
+  version_number: string;
+  state: "Draft" | "Active" | "Superseded" | "Archived";
+  step_count: number;
+  definition_status: "PendingValidation" | "Valid" | "Invalid";
+}
+
+export interface DatasetBinding {
+  binding_name: string;
+  binding_role: string;
+  required: boolean;
+}
+
+export interface RecipeStepDto {
+  display_order: number;
+  enabled: boolean;
+  input_bindings: string[];
+  output_binding: string | null;
+  operation: TransformationOperation;
+}
+
+export interface RecipeVersionDto {
+  recipe_version_id: string;
+  version_number: string;
+  version_state: "Draft" | "Active" | "Superseded" | "Archived";
+  created_at: number;
+  created_by: string;
+  change_summary: string;
+  steps: RecipeStepDto[];
+  dataset_bindings: DatasetBinding[];
+  recipe_hash: string;
+  definition_status: "PendingValidation" | "Valid" | "Invalid";
+}
+
+// The full `nikti_core::types::Recipe` shape — returned by
+// `duplicate_project_recipe_snapshot` (the only place a component
+// handles a complete Recipe value rather than a flattened summary).
+export interface RecipeDetail {
+  recipe_id: string;
+  recipe_name: string;
+  state: "Draft" | "Active" | "Archived";
+  source_project_recipe_snapshot_id: string;
+  source_project_id: string;
+  current_version_id: string;
+  created_at: number;
+  created_by: string;
+  last_modified_at: number;
+  last_modified_by: string;
+  description: string;
+  tags: string[];
+  versions: RecipeVersionDto[];
 }
 
 export function importTable(uri: string): Promise<unknown> {
@@ -129,19 +204,35 @@ export function transformDatasetMany(
   return invoke("transform_dataset_many", { datasetIds, operation });
 }
 
-export function applyRecipe(datasetId: string, recipeId: string): Promise<Dataset> {
-  return invoke("apply_recipe", { datasetId, recipeId });
+// ADR 0011 / Stage 4A ch.10-11: `recipe_version_id` is now required —
+// only an Active, released version may execute (enforced server-side).
+export function applyRecipe(datasetId: string, recipeId: string, recipeVersionId: string): Promise<Dataset> {
+  return invoke("apply_recipe", { datasetId, recipeId, recipeVersionId });
 }
 
-// GENUINE GAP, not wired by this task — `commands::promote_recipe` is
-// still `todo!()` (its signature doesn't match the real
-// `promote_operation_log_to_recipe`, which needs a project-owning-this-
-// log-entry reverse lookup that doesn't exist). This wrapper exists only
-// for signature lockstep per INV-023; calling it against the real
-// backend today would panic. No UI in this app calls it — where a
-// "Promote to Recipe" affordance is shown, it is always disabled.
-export function promoteRecipe(sourceOperationLogEntry: string): Promise<Recipe> {
-  return invoke("promote_recipe", { sourceOperationLogEntry });
+// ADR 0011 / Stage 4A ch.3: replaces the old disabled `promoteRecipe`
+// entirely — `commands::promote_recipe(LogEntryId)` no longer exists.
+export function promoteRecipeFromDatasetLineage(projectId: string, outputDatasetId: string, snapshotName: string): Promise<ProjectRecipeSnapshot> {
+  return invoke("promote_recipe_from_dataset_lineage", { projectId, outputDatasetId, snapshotName });
+}
+
+// ch.4.
+export function duplicateProjectRecipeSnapshot(projectId: string, snapshotId: string, newRecipeName: string): Promise<RecipeDetail> {
+  return invoke("duplicate_project_recipe_snapshot", { projectId, snapshotId, newRecipeName });
+}
+
+// ch.6.
+export function validateRecipeDefinition(recipeId: string, recipeVersionId: string): Promise<"PendingValidation" | "Valid" | "Invalid"> {
+  return invoke("validate_recipe_definition", { recipeId, recipeVersionId });
+}
+
+// §2.6/§10.2 "Save New Version (release)".
+export function releaseRecipeVersion(recipeId: string, recipeVersionId: string): Promise<void> {
+  return invoke("release_recipe_version", { recipeId, recipeVersionId });
+}
+
+export function listRecipeVersions(recipeId: string): Promise<RecipeVersionSummary[]> {
+  return invoke("list_recipe_versions", { recipeId });
 }
 
 // GENUINE GAP, not wired by this task — no UI component calls this yet
@@ -425,6 +516,10 @@ export interface Project {
   created_at: number;
   dataset_ids: string[];
   operation_log: ProjectOperationLog;
+  // ADR 0011 / Stage 4A: Project Recipe Snapshots, stored inline on the
+  // Project the same way operation_log already is (INV-004 Category A
+  // — read-only after promotion, same append-only display discipline).
+  snapshots: ProjectRecipeSnapshot[];
 }
 
 // `nikti_core::commands::project_workspace::ProjectSummary` — a flattened
@@ -434,14 +529,6 @@ export interface ProjectSummary {
   name: string;
   dataset_count: number;
   created_at: number;
-}
-
-// `nikti_core::commands::project_workspace::RecipeContext` — a specific,
-// resolved Recipe version ready to apply, never "the latest".
-export interface RecipeContext {
-  recipe_id: string;
-  version: number;
-  steps: TransformationOperation[];
 }
 
 // `nikti_core::types::PendingTransformationPlan`
@@ -625,10 +712,6 @@ export function runPendingPlan(planId: string): Promise<Dataset> {
   return invoke("run_pending_plan", { planId });
 }
 
-export function loadRecipeIntoProject(recipeId: string, version: number): Promise<RecipeContext> {
-  return invoke("load_recipe_into_project", { recipeId, version });
-}
-
 export function runValidationOnDataset(datasetId: string, rulesetId: string, rulesetVersionId: string): Promise<RegistrationOutcome> {
   return invoke("run_validation_on_dataset", { datasetId, rulesetId, rulesetVersionId });
 }
@@ -784,17 +867,8 @@ export function createNewDraftValidationRulesetVersion(rulesetId: string, basedO
   return invoke("create_new_draft_validation_ruleset_version", { rulesetId, basedOnVersionId });
 }
 
-// Stage 2B item 5: Knowledge Repository browser's Recipes list — mirrors
-// nikti_core::types::Recipe field-for-field.
-export interface RecipeSummary {
-  id: string;
-  name: string;
-  version: number;
-  steps: TransformationOperation[];
-  source_operation_log_entry: string;
-  updated_at: number;
-}
-
+// Stage 2B item 5 / ADR 0011: Knowledge Repository browser's Recipes
+// list — see `RecipeSummary` near the top of this file for the shape.
 export function listRecipes(): Promise<RecipeSummary[]> {
   return invoke("list_recipes", {});
 }

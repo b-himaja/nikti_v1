@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
-import { listAnalysisRulesetVersions, listAnalysisRulesets, listRecipes, listValidationRulesetVersions, listValidationRulesets } from "../utils/ipc";
-import type { AnalysisRulesetSummary, AnalysisRulesetVersionSummary, RecipeSummary, ValidationRulesetSummary, ValidationRulesetVersionSummary } from "../utils/ipc";
+import { listAnalysisRulesetVersions, listAnalysisRulesets, listRecipeVersions, listRecipes, listValidationRulesetVersions, listValidationRulesets } from "../utils/ipc";
+import type { AnalysisRulesetSummary, AnalysisRulesetVersionSummary, RecipeSummary, RecipeVersionSummary, ValidationRulesetSummary, ValidationRulesetVersionSummary } from "../utils/ipc";
 import { useUiStore } from "../store/uiStore";
 
 type Tab = "validation" | "analysis" | "recipes";
@@ -38,6 +38,7 @@ export function KnowledgeRepositoryBrowser() {
   const [selectedRecipeId, setSelectedRecipeId] = useState("");
   const [selectedValidationVersions, setSelectedValidationVersions] = useState<ValidationRulesetVersionSummary[]>([]);
   const [selectedAnalysisVersions, setSelectedAnalysisVersions] = useState<AnalysisRulesetVersionSummary[]>([]);
+  const [selectedRecipeVersions, setSelectedRecipeVersions] = useState<RecipeVersionSummary[]>([]);
 
   useEffect(() => {
     listValidationRulesets().then(setValidationRulesets);
@@ -61,13 +62,21 @@ export function KnowledgeRepositoryBrowser() {
     listAnalysisRulesetVersions(selectedAnalysisId).then(setSelectedAnalysisVersions);
   }, [selectedAnalysisId]);
 
+  useEffect(() => {
+    if (!selectedRecipeId) {
+      setSelectedRecipeVersions([]);
+      return;
+    }
+    listRecipeVersions(selectedRecipeId).then(setSelectedRecipeVersions);
+  }, [selectedRecipeId]);
+
   const filteredValidation = useMemo(() => validationRulesets.filter((r) => matches(query, [r.name, r.ruleset_id])), [validationRulesets, query]);
   const filteredAnalysis = useMemo(() => analysisRulesets.filter((r) => matches(query, [r.name, r.ruleset_id])), [analysisRulesets, query]);
-  const filteredRecipes = useMemo(() => recipes.filter((r) => matches(query, [r.name, r.id])), [recipes, query]);
+  const filteredRecipes = useMemo(() => recipes.filter((r) => matches(query, [r.name, r.recipe_id])), [recipes, query]);
 
   const selectedValidation = validationRulesets.find((r) => r.ruleset_id === selectedValidationId);
   const selectedAnalysis = analysisRulesets.find((r) => r.ruleset_id === selectedAnalysisId);
-  const selectedRecipe = recipes.find((r) => r.id === selectedRecipeId);
+  const selectedRecipe = recipes.find((r) => r.recipe_id === selectedRecipeId);
 
   return (
     <section aria-label="Knowledge Repository Browser">
@@ -182,9 +191,9 @@ export function KnowledgeRepositoryBrowser() {
         <div style={{ display: "flex", gap: "1rem" }}>
           <ul aria-label="Recipe list">
             {filteredRecipes.map((r) => (
-              <li key={r.id}>
-                <button type="button" onClick={() => setSelectedRecipeId(r.id)}>
-                  {r.name} (v{r.version})
+              <li key={r.recipe_id}>
+                <button type="button" onClick={() => setSelectedRecipeId(r.recipe_id)}>
+                  {r.name} ({r.state})
                 </button>
               </li>
             ))}
@@ -194,20 +203,28 @@ export function KnowledgeRepositoryBrowser() {
               <h2>{selectedRecipe.name}</h2>
               <dl>
                 <dt>id</dt>
-                <dd>{selectedRecipe.id}</dd>
-                <dt>version</dt>
-                <dd>{selectedRecipe.version}</dd>
-                <dt>steps</dt>
-                <dd>{selectedRecipe.steps.length}</dd>
-                <dt>source_operation_log_entry</dt>
-                <dd>{selectedRecipe.source_operation_log_entry}</dd>
+                <dd>{selectedRecipe.recipe_id}</dd>
+                <dt>state</dt>
+                <dd>{selectedRecipe.state}</dd>
+                <dt>source_project_recipe_snapshot_id</dt>
+                <dd>{selectedRecipe.source_project_recipe_snapshot_id}</dd>
                 <dt>usage</dt>
                 <dd>not tracked</dd>
               </dl>
-              {/* No "Load into Apply Recipe" wiring this item — Apply
-                 Recipe already takes a recipe_id directly (dataset.apply_recipe
-                 input, not built in this item's UI either); browsing here
-                 is view-only for Recipes, per this item's own scope. */}
+              <h3>Versions</h3>
+              <ul>
+                {selectedRecipeVersions.map((v) => (
+                  <li key={v.recipe_version_id}>
+                    v{v.version_number} — {v.state} — {v.step_count} step(s) — {v.definition_status}
+                  </li>
+                ))}
+              </ul>
+              {/* ADR 0011's own explicit scope cut: no step-level
+                 Reusable Recipe Editor in V1 (Promote -> Duplicate ->
+                 Release only) and no "Apply Recipe" action here —
+                 RECIPE_SYSTEM_DESIGN_SPEC.md §11.4/§11.15 rule 14 keeps
+                 execution out of the Knowledge Repository entirely;
+                 Apply Recipe lives in Project Workspace's Recipes tab. */}
             </section>
           )}
         </div>

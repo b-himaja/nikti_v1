@@ -39,7 +39,7 @@ describe("KnowledgeRepositoryBrowser", () => {
     mockInvoke({
       list_validation_rulesets: [{ ruleset_id: "v1", name: "Orders Quality Ruleset", state: "Active" }],
       list_analysis_rulesets: [{ ruleset_id: "a1", name: "Orders Distribution Ruleset", state: "Active" }],
-      list_recipes: [{ id: "r1", name: "Drop amount", version: 1, steps: [{ DropColumns: { columns: ["amount"] } }], source_operation_log_entry: "log-1", updated_at: 1000 }],
+      list_recipes: [{ recipe_id: "r1", name: "Drop amount", state: "Draft", source_project_recipe_snapshot_id: "snap-1" }],
     });
     render(<KnowledgeRepositoryBrowser />);
 
@@ -100,13 +100,17 @@ describe("KnowledgeRepositoryBrowser", () => {
   });
 
   it("recipe details show the real recipe shape, never fabricated usage/dependency data", async () => {
-    mockInvoke({ list_recipes: [{ id: "r1", name: "Drop amount", version: 2, steps: [{ DropColumns: { columns: ["amount"] } }], source_operation_log_entry: "log-1", updated_at: 1000 }] });
+    mockInvoke({
+      list_recipes: [{ recipe_id: "r1", name: "Drop amount", state: "Active", source_project_recipe_snapshot_id: "snap-1" }],
+      list_recipe_versions: [{ recipe_version_id: "rv1", version_number: "1.0.0", state: "Active", step_count: 1, definition_status: "Valid" }],
+    });
     render(<KnowledgeRepositoryBrowser />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Recipes (1)" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Drop amount (v2)" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Drop amount (Active)" }));
 
-    expect(await screen.findByText("log-1")).toBeInTheDocument();
+    expect(await screen.findByText("snap-1")).toBeInTheDocument();
+    expect(await screen.findByText(/v1\.0\.0 — Active — 1 step\(s\) — Valid/)).toBeInTheDocument();
     expect(screen.getAllByText("not tracked").length).toBeGreaterThan(0);
   });
 });

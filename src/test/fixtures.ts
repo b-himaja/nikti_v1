@@ -18,8 +18,10 @@ import type {
   PendingTransformationPlan,
   Project,
   ProjectOperationLogEntry,
+  ProjectRecipeSnapshot,
   ProjectSummary,
-  RecipeContext,
+  RecipeSummary,
+  RecipeVersionSummary,
   RegistrationOutcome,
   ReportWithContent,
   Table,
@@ -213,6 +215,56 @@ export function makeProject(overrides: Partial<Project> = {}): Project {
     created_at: 1_700_000_000_000,
     dataset_ids: ["66666666-6666-4666-8666-666666666666"],
     operation_log: { entries: [makeProjectOperationLogEntry()] },
+    snapshots: [],
+    ...overrides,
+  };
+}
+
+// ADR 0011 / Stage 4A fixtures — cross-referenced against
+// crates/nikti-core/src/types/project_recipe_snapshot.rs, recipe.rs and
+// crates/nikti-core/src/commands/commands.rs (RecipeSummary,
+// RecipeVersionSummary).
+export function makeProjectRecipeSnapshot(overrides: Partial<ProjectRecipeSnapshot> = {}): ProjectRecipeSnapshot {
+  return {
+    project_recipe_snapshot_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    project_id: "77777777-7777-4777-8777-777777777777",
+    snapshot_name: "Drop amount Snapshot",
+    snapshot_state: "Active",
+    source_log_entry_ids: ["88888888-8888-4888-8888-888888888888"],
+    output_dataset_id: "66666666-6666-4666-8666-666666666666",
+    steps: [
+      {
+        display_order: 0,
+        source_log_entry_id: "88888888-8888-4888-8888-888888888888",
+        resolved_input_dataset_ids: ["55555555-5555-4555-8555-555555555555"],
+        resolved_output_dataset_id: "66666666-6666-4666-8666-666666666666",
+        operation: { DropColumns: { columns: ["amount"] } },
+      },
+    ],
+    snapshot_hash: "sha256:fixture",
+    created_at: 1_700_000_000_000,
+    created_by: "tester",
+    ...overrides,
+  };
+}
+
+export function makeRecipeSummary(overrides: Partial<RecipeSummary> = {}): RecipeSummary {
+  return {
+    recipe_id: "99999999-9999-4999-8999-999999999999",
+    name: "Drop amount Recipe",
+    state: "Draft",
+    source_project_recipe_snapshot_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    ...overrides,
+  };
+}
+
+export function makeRecipeVersionSummary(overrides: Partial<RecipeVersionSummary> = {}): RecipeVersionSummary {
+  return {
+    recipe_version_id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    version_number: "0.1.0",
+    state: "Draft",
+    step_count: 1,
+    definition_status: "PendingValidation",
     ...overrides,
   };
 }
@@ -223,15 +275,6 @@ export function makeProjectSummary(overrides: Partial<ProjectSummary> = {}): Pro
     name: "Orders Project",
     dataset_count: 1,
     created_at: 1_700_000_000_000,
-    ...overrides,
-  };
-}
-
-export function makeRecipeContext(overrides: Partial<RecipeContext> = {}): RecipeContext {
-  return {
-    recipe_id: "99999999-9999-4999-8999-999999999999",
-    version: 1,
-    steps: [{ DropColumns: { columns: ["amount"] } }],
     ...overrides,
   };
 }

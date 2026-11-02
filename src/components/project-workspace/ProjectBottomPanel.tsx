@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 
 import { ReportViewer } from "../shared/ReportViewer";
-import { applyRecipe, generateComparison, loadRecipeIntoProject, openReport } from "../../utils/ipc";
-import type { Dataset, Project, RecipeContext } from "../../utils/ipc";
+import { applyRecipe, duplicateProjectRecipeSnapshot, generateComparison, listRecipeVersions, listRecipes, openReport, promoteRecipeFromDatasetLineage, releaseRecipeVersion, validateRecipeDefinition } from "../../utils/ipc";
+import type { Dataset, Project, RecipeSummary, RecipeVersionSummary } from "../../utils/ipc";
 
 // Mirrors `reportEntry` in ReportViewer.tsx/EventLogReportsPanel.tsx —
 // `AnyReport` is an externally-tagged enum, so its one top-level key is
@@ -19,39 +19,111 @@ interface Props {
   activeDataset: Dataset | null;
   sessionReportIds: string[];
   onDatasetChange: (dataset: Dataset) => void;
+  // ADR 0011 / Stage 4A: Promote mutates the Project itself (a new
+  // Snapshot + a new Operation Log entry) — this is the only way the
+  // Operation Log/Recipes tabs can see that change, since `project` is
+  // owned and refetched by the parent (ProjectWorkspace), not by this
+  // component.
+  onProjectRefresh: () => void;
 }
 
 // Single tabbed bottom panel — Operation Log | Recipes | Dataset
 // Reports, same pattern as Table Repository's EventLogReportsPanel.
-export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, onDatasetChange }: Props) {
+export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, onDatasetChange, onProjectRefresh }: Props) {
   const [tab, setTab] = useState<Tab>("Operation Log");
-  const [loadedRecipes, setLoadedRecipes] = useState<RecipeContext[]>([]);
-  const [recipeId, setRecipeId] = useState("");
-  const [recipeVersion, setRecipeVersion] = useState("1");
-  const [message, setMessage] = useState("");
+  const [snapshotName, setSnapshotName] = useState("");
+  const [promoteMessage, setPromoteMessage] = useState("");
+  const [recipes, setRecipes] = useState<RecipeSummary[]>([]);
+  const [newRecipeNameBySnapshot, setNewRecipeNameBySnapshot] = useState<Record<string, string>>({});
+  const [duplicateMessage, setDuplicateMessage] = useState("");
+  const [selectedRecipeId, setSelectedRecipeId] = useState("");
+  const [recipeVersions, setRecipeVersions] = useState<RecipeVersionSummary[]>([]);
+  const [selectedVersionId, setSelectedVersionId] = useState("");
+  const [applyMessage, setApplyMessage] = useState("");
   const [openReportId, setOpenReportId] = useState<string | null>(null);
   const [reportMeta, setReportMeta] = useState<Record<string, { kind: string; title: string; state: string }>>({});
   const [selectedForCompare, setSelectedForCompare] = useState<string[]>([]);
   const [compareMessage, setCompareMessage] = useState<string | null>(null);
 
-  async function handleLoadRecipe() {
+  function refreshRecipes() {
+    listRecipes().then(setRecipes);
+  }
+
+  useEffect(() => {
+    refreshRecipes();
+  }, []);
+
+  useEffect(() => {
+    if (!selectedRecipeId) {
+      setRecipeVersions([]);
+      setSelectedVersionId("");
+      return;
+    }
+    listRecipeVersions(selectedRecipeId).then((versions) => {
+      setRecipeVersions(versions);
+      const active = versions.find((v) => v.state === "Active");
+      setSelectedVersionId(active ? active.recipe_version_id : "");
+    });
+  }, [selectedRecipeId]);
+
+  // ch.3: promotes the currently active Dataset's own transformation
+  // lineage — the one Dataset this screen actually has a name for (see
+  // this component's own history: there is no command to list every
+  // Project Dataset by name, only ids, so an arbitrary-Dataset picker
+  // would be a blind id text box, not a real improvement over promoting
+  // the Dataset already open).
+  async function handlePromote() {
+    if (!project || !activeDataset) return;
     try {
-      const context = await loadRecipeIntoProject(recipeId, Number(recipeVersion));
-      setLoadedRecipes((prev) => [...prev, context]);
-      setMessage(`recipe.load: ${JSON.stringify(context)}`);
+      const snapshot = await promoteRecipeFromDatasetLineage(project.id, activeDataset.id, snapshotName || `${activeDataset.name} Snapshot`);
+      setPromoteMessage(`project_operation_log.promote_to_recipe: created snapshot ${snapshot.project_recipe_snapshot_id} (${snapshot.steps.length} step(s))`);
+      setSnapshotName("");
+      onProjectRefresh();
     } catch (err) {
-      setMessage(`recipe.load: ${String(err)}`);
+      setPromoteMessage(`project_operation_log.promote_to_recipe: ${String(err)}`);
     }
   }
 
-  async function handleApplyRecipe(context: RecipeContext) {
-    if (!activeDataset) return;
+  async function handleDuplicate(snapshotId: string) {
+    if (!project) return;
+    const newName = newRecipeNameBySnapshot[snapshotId];
+    if (!newName) return;
     try {
-      const dataset = await applyRecipe(activeDataset.id, context.recipe_id);
-      onDatasetChange(dataset);
-      setMessage(`recipe.apply: ${JSON.stringify(dataset)}`);
+      const recipe = await duplicateProjectRecipeSnapshot(project.id, snapshotId, newName);
+      setDuplicateMessage(`recipe.duplicate: created Recipe ${recipe.recipe_id} (${recipe.recipe_name})`);
+      setNewRecipeNameBySnapshot((prev) => ({ ...prev, [snapshotId]: "" }));
+      refreshRecipes();
     } catch (err) {
-      setMessage(`recipe.apply: ${String(err)}`);
+      setDuplicateMessage(`recipe.duplicate: ${String(err)}`);
+    }
+  }
+
+  const selectedVersion = recipeVersions.find((v) => v.recipe_version_id === selectedVersionId);
+
+  async function handleValidateAndRelease() {
+    if (!selectedRecipeId || !selectedVersionId) return;
+    try {
+      const status = await validateRecipeDefinition(selectedRecipeId, selectedVersionId);
+      if (status !== "Valid") {
+        setApplyMessage(`recipe.release: definition status is ${status}, not Valid — cannot release`);
+        return;
+      }
+      await releaseRecipeVersion(selectedRecipeId, selectedVersionId);
+      setApplyMessage("recipe.release: released");
+      listRecipeVersions(selectedRecipeId).then(setRecipeVersions);
+    } catch (err) {
+      setApplyMessage(`recipe.release: ${String(err)}`);
+    }
+  }
+
+  async function handleApplyRecipe() {
+    if (!activeDataset || !selectedRecipeId || !selectedVersionId) return;
+    try {
+      const dataset = await applyRecipe(activeDataset.id, selectedRecipeId, selectedVersionId);
+      onDatasetChange(dataset);
+      setApplyMessage(`recipe.apply: produced new Dataset ${dataset.id}`);
+    } catch (err) {
+      setApplyMessage(`recipe.apply: ${String(err)}`);
     }
   }
 
@@ -147,43 +219,85 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
               </li>
             ))}
           </ul>
-          {/* Explicitly excluded from this task: `promote_recipe`'s
-             command signature doesn't match the real
-             `promote_operation_log_to_recipe` implementation yet (needs
-             a project-owning-this-log-entry reverse lookup that doesn't
-             exist). Shown disabled, same "not yet available" pattern as
-             the Data Dictionary action — never silently functional. */}
-          <button type="button" disabled title="Promote to Recipe is not yet available — promote_recipe's command signature does not match the real implementation">
+          {/* ADR 0011 / Stage 4A ch.3: RECIPE_SYSTEM_DESIGN_SPEC.md §3.4
+             promotes the real transformation lineage of the active
+             Dataset (the only Project Dataset this screen has a name
+             for) into an immutable Project Recipe Snapshot. */}
+          <label>
+            Snapshot name
+            <input aria-label="Snapshot name for promotion" value={snapshotName} onChange={(e) => setSnapshotName(e.target.value)} />
+          </label>
+          <button type="button" disabled={!activeDataset} onClick={handlePromote}>
             project_operation_log.promote_to_recipe
           </button>
+          {promoteMessage && <p role="status">{promoteMessage}</p>}
+
+          <h3>Project Recipe Snapshots</h3>
+          {/* INV-004 Category A: immutable, read-only list — Duplicate
+             is the only action a Snapshot ever exposes (§5.4). */}
+          <ul aria-label="Project Recipe Snapshots">
+            {(project?.snapshots ?? []).map((snapshot) => (
+              <li key={snapshot.project_recipe_snapshot_id}>
+                {snapshot.snapshot_name} ({snapshot.steps.length} step(s), output Dataset {snapshot.output_dataset_id}){" "}
+                <input
+                  aria-label={`New recipe name for snapshot ${snapshot.project_recipe_snapshot_id}`}
+                  value={newRecipeNameBySnapshot[snapshot.project_recipe_snapshot_id] ?? ""}
+                  onChange={(e) => setNewRecipeNameBySnapshot((prev) => ({ ...prev, [snapshot.project_recipe_snapshot_id]: e.target.value }))}
+                />
+                <button type="button" disabled={!newRecipeNameBySnapshot[snapshot.project_recipe_snapshot_id]} onClick={() => handleDuplicate(snapshot.project_recipe_snapshot_id)}>
+                  recipe.duplicate
+                </button>
+              </li>
+            ))}
+          </ul>
+          {duplicateMessage && <p role="status">{duplicateMessage}</p>}
         </section>
       )}
 
       {tab === "Recipes" && (
         <section aria-label="Recipes">
-          <p>Recipes loaded into this Project this session — there is no command to list a Project's persisted Recipe references (see Project Navigator).</p>
           <label>
-            recipe_id
-            <input aria-label="recipe_id for recipe.load" value={recipeId} onChange={(e) => setRecipeId(e.target.value)} />
+            Recipe
+            <select aria-label="Select recipe to apply" value={selectedRecipeId} onChange={(e) => setSelectedRecipeId(e.target.value)}>
+              <option value="">— choose —</option>
+              {recipes.map((r) => (
+                <option key={r.recipe_id} value={r.recipe_id}>
+                  {r.name} ({r.state})
+                </option>
+              ))}
+            </select>
           </label>
-          <label>
-            version
-            <input aria-label="version for recipe.load" value={recipeVersion} onChange={(e) => setRecipeVersion(e.target.value)} />
-          </label>
-          <button type="button" disabled={!recipeId} onClick={handleLoadRecipe}>
-            recipe.load
-          </button>
-          <ul aria-label="Loaded Recipes">
-            {loadedRecipes.map((r) => (
-              <li key={`${r.recipe_id}-${r.version}`}>
-                {r.recipe_id} v{r.version} ({r.steps.length} step(s)){" "}
-                <button type="button" disabled={!activeDataset} onClick={() => handleApplyRecipe(r)}>
-                  recipe.apply
+
+          {selectedRecipeId && (
+            <>
+              <label>
+                Version
+                <select aria-label="Recipe version" value={selectedVersionId} onChange={(e) => setSelectedVersionId(e.target.value)}>
+                  <option value="">— choose —</option>
+                  {recipeVersions.map((v) => (
+                    <option key={v.recipe_version_id} value={v.recipe_version_id}>
+                      v{v.version_number} — {v.state} — {v.step_count} step(s)
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {selectedVersion && selectedVersion.state === "Draft" && (
+                <button type="button" onClick={handleValidateAndRelease}>
+                  recipe.validate_and_release
                 </button>
-              </li>
-            ))}
-          </ul>
-          <p role="status">{message}</p>
+              )}
+
+              {/* §10.2/§11.15 rule 2-3: Run is enabled only for an
+                 Active, released version — Draft/Superseded/Archived
+                 are blocked here the same way the server blocks them,
+                 the UI never inviting a request the server would reject. */}
+              <button type="button" disabled={!activeDataset || !selectedVersion || selectedVersion.state !== "Active"} onClick={handleApplyRecipe}>
+                recipe.apply
+              </button>
+            </>
+          )}
+          {applyMessage && <p role="status">{applyMessage}</p>}
         </section>
       )}
 
