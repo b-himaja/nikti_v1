@@ -1,8 +1,16 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { ReportViewer } from "../shared/ReportViewer";
-import { applyRecipe, loadRecipeIntoProject } from "../../utils/ipc";
+import { applyRecipe, generateComparison, loadRecipeIntoProject, openReport } from "../../utils/ipc";
 import type { Dataset, Project, RecipeContext } from "../../utils/ipc";
+
+// Mirrors `reportEntry` in ReportViewer.tsx/EventLogReportsPanel.tsx —
+// `AnyReport` is an externally-tagged enum, so its one top-level key is
+// the real report kind.
+function reportKindAndTitle(report: { [key: string]: { report_title: string; report_state: string } }): { kind: string; title: string; state: string } {
+  const [kind, content] = Object.entries(report)[0] as [string, { report_title: string; report_state: string }];
+  return { kind, title: content.report_title, state: content.report_state };
+}
 
 type Tab = "Operation Log" | "Recipes" | "Dataset Reports";
 
@@ -22,6 +30,9 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
   const [recipeVersion, setRecipeVersion] = useState("1");
   const [message, setMessage] = useState("");
   const [openReportId, setOpenReportId] = useState<string | null>(null);
+  const [reportMeta, setReportMeta] = useState<Record<string, { kind: string; title: string; state: string }>>({});
+  const [selectedForCompare, setSelectedForCompare] = useState<string[]>([]);
+  const [compareMessage, setCompareMessage] = useState<string | null>(null);
 
   async function handleLoadRecipe() {
     try {
@@ -45,6 +56,75 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
   }
 
   const reportIds = Array.from(new Set([...(activeDataset?.report_refs ?? []), ...sessionReportIds]));
+
+  // Real defect found via Stage 3 item 1's genuine WebDriver run (not
+  // caught by any mocked unit test): Stage 2B item 8 built the
+  // Comparison Report trigger only in EventLogReportsPanel.tsx (the
+  // Table Repository's Reports tab), never here — but Validation/
+  // Analysis reports generated inside a Project surface only here, so
+  // the feature was unreachable from the actual demo path. Fixed by
+  // fetching each report's real kind (via the same `open_report` every
+  // other report view already uses — no new command) and offering the
+  // identical same-kind-pair Compare control.
+  useEffect(() => {
+    const missing = reportIds.filter((id) => !(id in reportMeta));
+    if (missing.length === 0) return;
+    let cancelled = false;
+    Promise.all(
+      missing.map((id) =>
+        Promise.resolve(openReport(id))
+          .then((r) => [id, reportKindAndTitle(r.report as unknown as { [key: string]: { report_title: string; report_state: string } })] as const)
+          // A report id this session knows about but can't (yet) open
+          // for any reason must never crash the list — it just falls
+          // back to showing the bare id, same as before this fix.
+          .catch(() => null),
+      ),
+    ).then((entries) => {
+      if (cancelled) return;
+      const resolved = entries.filter((e): e is readonly [string, { kind: string; title: string; state: string }] => e !== null);
+      if (resolved.length === 0) return;
+      setReportMeta((prev) => {
+        const next = { ...prev };
+        for (const [id, meta] of resolved) next[id] = meta;
+        return next;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reportIds.join(",")]);
+
+  const kindCounts = new Map<string, number>();
+  for (const id of reportIds) {
+    const meta = reportMeta[id];
+    if (meta) kindCounts.set(meta.kind, (kindCounts.get(meta.kind) ?? 0) + 1);
+  }
+  const hasComparablePair = [...kindCounts.values()].some((count) => count >= 2);
+  const selectedKinds = selectedForCompare.map((id) => reportMeta[id]?.kind);
+  const canCompare = selectedForCompare.length === 2 && selectedKinds[0] !== undefined && selectedKinds[0] === selectedKinds[1];
+
+  function toggleSelectedForCompare(reportId: string) {
+    setCompareMessage(null);
+    setSelectedForCompare((prev) => {
+      if (prev.includes(reportId)) return prev.filter((id) => id !== reportId);
+      if (prev.length >= 2) return [prev[1], reportId];
+      return [...prev, reportId];
+    });
+  }
+
+  async function handleCompare() {
+    const [reportAId, reportBId] = selectedForCompare;
+    try {
+      const outcome = await generateComparison(reportAId, reportBId);
+      const newId = Object.values(outcome)[0].report_id;
+      setOpenReportId(newId);
+      setSelectedForCompare([]);
+      setCompareMessage(null);
+    } catch (err) {
+      setCompareMessage(String(err));
+    }
+  }
 
   return (
     <section aria-label="Project Bottom Panel">
@@ -118,15 +198,39 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
              open_report command and this component, closing what was
              previously an honest "reference ids only" degradation. */}
           <ul aria-label="Dataset Report References">
-            {reportIds.map((id) => (
-              <li key={id}>
-                <button type="button" onClick={() => setOpenReportId(id)}>
-                  {id}
-                </button>
-              </li>
-            ))}
+            {reportIds.map((id) => {
+              const meta = reportMeta[id];
+              return (
+                <li key={id}>
+                  <label>
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${meta ? meta.kind : id} report for comparison`}
+                      checked={selectedForCompare.includes(id)}
+                      disabled={!hasComparablePair}
+                      onChange={() => toggleSelectedForCompare(id)}
+                    />
+                  </label>
+                  <button type="button" onClick={() => setOpenReportId(id)}>
+                    {meta ? `${meta.kind}: ${meta.title} (${meta.state})` : id}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
           {reportIds.length === 0 && <p>No reports yet.</p>}
+
+          {/* Same Compare feature as the Table Repository's Reports tab
+             (EventLogReportsPanel.tsx) — see this file's own fix note
+             above for why it was missing here. */}
+          <section aria-label="Compare Reports">
+            <button type="button" disabled={!canCompare} onClick={handleCompare}>
+              Compare Selected Reports
+            </button>
+            {!hasComparablePair && reportIds.length > 0 && <p>Need at least two reports of the same kind to compare.</p>}
+            {hasComparablePair && selectedForCompare.length > 0 && !canCompare && <p>Select two reports of the same kind to compare.</p>}
+            {compareMessage && <p role="alert">{compareMessage}</p>}
+          </section>
         </section>
       )}
 

@@ -67,12 +67,40 @@ describe("ProjectBottomPanel", () => {
     await waitFor(() => expect(onDatasetChange).toHaveBeenCalledWith(applied));
   });
 
-  it("Dataset Reports tab lists the Dataset's real report_refs union this session's registered report ids, as reference ids only — no fabricated Report Viewer", () => {
+  it("Dataset Reports tab lists the Dataset's real report_refs union this session's registered report ids — falling back to the bare id when its kind can't be fetched", () => {
     const dataset = makeDataset({ report_refs: ["r-from-dataset"] });
     render(<ProjectBottomPanel project={makeProject()} activeDataset={dataset} sessionReportIds={["r-from-session"]} onDatasetChange={() => {}} />);
 
     fireEvent.click(screen.getByRole("tab", { name: "Dataset Reports" }));
     expect(screen.getByText("r-from-dataset")).toBeInTheDocument();
     expect(screen.getByText("r-from-session")).toBeInTheDocument();
+  });
+
+  // Stage 3 item 1's real WebDriver run found that Stage 2B item 8's
+  // Comparison trigger was unreachable from this tab (only wired into
+  // the Table Repository's EventLogReportsPanel). This proves the fix:
+  // same-kind reports here can be compared too.
+  it("picking two same-kind Dataset reports and comparing calls generate_comparison_report and opens the result", async () => {
+    const dataset = makeDataset({ report_refs: ["analysis-1", "analysis-2"] });
+    const analysisReport = (id: string) => ({ Analysis: { report_id: id, report_title: `Analysis Report ${id}`, report_state: "Available" } });
+    invokeMock.mockImplementation((command: string, args: { reportId?: string; a?: string; b?: string }) => {
+      if (command === "open_report") return Promise.resolve({ report: analysisReport(args.reportId!), content: {} });
+      if (command === "generate_comparison_report") return Promise.resolve({ Registered: { report_id: "cmp-1" } });
+      return Promise.resolve(undefined);
+    });
+
+    render(<ProjectBottomPanel project={makeProject()} activeDataset={dataset} sessionReportIds={[]} onDatasetChange={() => {}} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Dataset Reports" }));
+
+    await screen.findByText("Analysis: Analysis Report analysis-1 (Available)");
+    const checkboxes = screen.getAllByRole("checkbox");
+    fireEvent.click(checkboxes[0]);
+    fireEvent.click(checkboxes[1]);
+
+    const compareButton = screen.getByRole("button", { name: "Compare Selected Reports" });
+    expect(compareButton).toBeEnabled();
+    fireEvent.click(compareButton);
+
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("generate_comparison_report", { a: "analysis-1", b: "analysis-2" }));
   });
 });
