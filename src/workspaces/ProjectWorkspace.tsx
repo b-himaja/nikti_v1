@@ -16,24 +16,36 @@ import type { Dataset, Project } from "../utils/ipc";
 // table.load_into_project/table.create_project_from_table success
 // paths) and consumes it immediately — nothing here re-reads it later,
 // matching uiStore's own documented contract for this field.
+//
+// Stage 3 item 1: the active Dataset itself now lives in `uiStore`
+// (`activeDataset`/`setActiveDataset`), not a local `useState` — see
+// that field's own doc comment for the real defect this fixes
+// (navigating to the Validation Ruleset Manager or Knowledge Repository
+// Browser and back used to silently lose the selection, since both
+// remount this component). A fresh handoff always overrides whatever
+// was previously persisted, so switching Projects/Tables from the Table
+// Repository still starts clean.
 export function ProjectWorkspace() {
   const activeProjectId = useUiStore((s) => s.activeProjectId);
+  const activeDataset = useUiStore((s) => s.activeDataset);
+  const setActiveDataset = useUiStore((s) => s.setActiveDataset);
   const consumeHandoffDataset = useUiStore((s) => s.consumeHandoffDataset);
   const navigateToTableRepository = useUiStore((s) => s.navigateToTableRepository);
   const navigateToValidationRulesetManager = useUiStore((s) => s.navigateToValidationRulesetManager);
   const navigateToKnowledgeRepositoryBrowser = useUiStore((s) => s.navigateToKnowledgeRepositoryBrowser);
 
   const [project, setProject] = useState<Project | null>(null);
-  const [activeDataset, setActiveDataset] = useState<Dataset | null>(null);
   const [sessionReportIds, setSessionReportIds] = useState<string[]>([]);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
 
   useEffect(() => {
     const handoff = consumeHandoffDataset();
     if (handoff) setActiveDataset(handoff);
-    // Deliberately no dependency on consumeHandoffDataset/activeDataset:
+    // Deliberately no dependency on consumeHandoffDataset/setActiveDataset:
     // this must run exactly once per mount of this screen (the hand-off
-    // is one-shot by design), not on every re-render.
+    // is one-shot by design), not on every re-render. When there is no
+    // fresh handoff, `activeDataset` simply keeps whatever uiStore
+    // already had — nothing to do here in that case.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

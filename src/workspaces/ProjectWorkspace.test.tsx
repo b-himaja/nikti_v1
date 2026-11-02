@@ -20,7 +20,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 afterEach(() => {
   cleanup();
   invokeMock.mockReset();
-  useUiStore.setState({ activeWorkspace: "table-repository", activeProjectId: null, handoffDataset: null });
+  useUiStore.setState({ activeWorkspace: "table-repository", activeProjectId: null, handoffDataset: null, activeDataset: null });
 });
 
 // Part B, the specific thing the second status audit flagged as
@@ -73,5 +73,31 @@ describe("ProjectWorkspace — Part B hand-off", () => {
     render(<ProjectWorkspace />);
     expect(screen.getByText(/No Dataset selected/)).toBeInTheDocument();
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("list_projects", {}));
+  });
+
+  // Stage 3 item 1: real defect found via the genuine WebDriver E2E run
+  // — navigating to the Validation Ruleset Manager (or Knowledge
+  // Repository Browser) and back used to silently lose the active
+  // Dataset, since it lived in this component's own `useState`, reset on
+  // every remount. This proves the fix: with no fresh handoff pending
+  // (the real situation on a Manager->Back remount) but a persisted
+  // uiStore `activeDataset` from before the round trip, the Dataset is
+  // still shown — not the empty state.
+  it("with no hand-off pending but a persisted uiStore activeDataset (e.g. returning from the Validation Ruleset Manager), the Dataset survives the remount", async () => {
+    const dataset = makeDataset({ id: "d-persisted", project_id: "p1", name: "orders-survived-remount" });
+    const project = makeProject({ id: "p1", name: "Orders Project", dataset_ids: ["d-persisted"] });
+    useUiStore.setState({ activeWorkspace: "project", activeProjectId: "p1", handoffDataset: null, activeDataset: dataset });
+
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "open_project") return Promise.resolve(project);
+      if (command === "list_projects") return Promise.resolve([]);
+      if (command === "list_validation_rulesets" || command === "list_analysis_rulesets") return Promise.resolve([]);
+      return Promise.resolve(undefined);
+    });
+
+    render(<ProjectWorkspace />);
+
+    expect(await screen.findByRole("heading", { name: "orders-survived-remount", level: 2 })).toBeInTheDocument();
+    expect(screen.queryByText(/No Dataset selected/)).not.toBeInTheDocument();
   });
 });

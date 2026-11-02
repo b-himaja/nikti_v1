@@ -50,6 +50,24 @@ interface UiState {
   previousWorkspace: ActiveWorkspace;
   activeProjectId: string | null;
   handoffDataset: Dataset | null;
+  // Stage 3 item 1 (real defect found via the genuine WebDriver E2E
+  // run): Project Workspace's active Dataset used to live in that
+  // component's own `useState`, which React resets to its initial value
+  // on every remount — and navigating to the Validation Ruleset Manager
+  // or Knowledge Repository Browser and back DOES remount Project
+  // Workspace (App.tsx swaps the whole top-level component tree per
+  // `activeWorkspace`). The result: picking a Dataset, then opening
+  // either of those screens and clicking Back, silently lost the
+  // selection — and ProjectNavigator's own Dataset list has no click
+  // handler to reselect it (its own doc comment: "no command resolves
+  // an arbitrary id into a Dataset"), so there was no way back short of
+  // returning to the Table Repository and reloading it from scratch.
+  // Unlike `handoffDataset` (one-shot, consumed and cleared), this is a
+  // continuously-updated UI-only "last known active Dataset for Project
+  // Workspace" value: read on every mount, written on every change,
+  // never cleared automatically — the same category as `activeProjectId`
+  // itself (which screen is showing WHICH already-fetched entity).
+  activeDataset: Dataset | null;
   // Stage 2B item 5: the Knowledge Repository browser's "Load into
   // Manager"/"Load into Run" actions (VALIDATION_DESIGN_SPEC.md §7) —
   // same one-shot hand-off pattern as handoffDataset, for the same
@@ -64,6 +82,7 @@ interface UiState {
   setCommandInFlight: (inFlight: boolean) => void;
   navigateToTableRepository: () => void;
   navigateToProject: (projectId: string, dataset: Dataset) => void;
+  setActiveDataset: (dataset: Dataset | null) => void;
   navigateToValidationRulesetManager: () => void;
   navigateToKnowledgeRepositoryBrowser: () => void;
   // Stage 2B item 9: unlike Validation, this has exactly one real entry
@@ -92,6 +111,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   previousWorkspace: "table-repository",
   activeProjectId: null,
   handoffDataset: null,
+  activeDataset: null,
   pendingManagerRulesetId: null,
   pendingRunRuleset: null,
   pushToast: (message) =>
@@ -107,6 +127,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   // the real Project id and the real, freshly-returned Dataset object,
   // never a guessed or default one.
   navigateToProject: (projectId, dataset) => set({ activeWorkspace: "project", activeProjectId: projectId, handoffDataset: dataset }),
+  setActiveDataset: (dataset) => set({ activeDataset: dataset }),
   navigateToValidationRulesetManager: () => set((state) => ({ previousWorkspace: state.activeWorkspace, activeWorkspace: "validation-ruleset-manager" })),
   navigateToKnowledgeRepositoryBrowser: () => set((state) => ({ previousWorkspace: state.activeWorkspace, activeWorkspace: "knowledge-repository-browser" })),
   navigateToAnalysisRulesetManager: () => set((state) => ({ previousWorkspace: state.activeWorkspace, activeWorkspace: "analysis-ruleset-manager" })),
