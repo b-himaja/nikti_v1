@@ -1,11 +1,12 @@
 # Nikti Demo Script
 
-For the investor demo (target: Nov 9). Updated through Stage 3 item 5 —
-every step below has now been run end to end through real WebDriver
-automation against the real built app (not mocked, not a manual
-click-through claim) — see "Rehearsal status" for the scripts and
-screenshots. Read `docs/PROTOTYPE_READINESS.md` (Stage 1) first if you
-want the full picture of what's real versus not yet built.
+For the investor demo (target: Nov 9). Updated through Stage 4A item 5 —
+every step below, including the full Recipe path, has now been run end
+to end through real WebDriver automation against the real built app
+(not mocked, not a manual click-through claim) — see "Rehearsal status"
+for the scripts and screenshots. Read `docs/PROTOTYPE_READINESS.md`
+(Stage 1) first if you want the full picture of what's real versus not
+yet built.
 
 ## Before the demo
 
@@ -100,6 +101,66 @@ Screenshots: `demo/screenshots/golden-path/01` through `14`.
    reports actually appear during a real session.
    (`13-two-analysis-reports-selected.png`, `14-comparison-report-open.png`)
 
+## Recipe path (`src/e2e/recipe-path.mjs`, 8/8 steps pass)
+
+Separate from the golden path above — RECIPE_SYSTEM_DESIGN_SPEC.md
+ch.3/4/6/10-11, built per ADR 0011's minimal subset (Promote → Duplicate
+→ Validate/Release → Apply; no step-level Recipe editor in V1).
+Screenshots: `demo/screenshots/recipe-path/01` through `12`.
+
+1. Import `orders_messy.csv`, `table.create_project_from_table` —
+   Dataset A active (same setup as the golden path).
+   (`01-project-workspace-with-dataset-a.png`)
+2. `dataset.transform.drop_duplicates` on Dataset A produces a new
+   output Dataset B — this is the lineage that gets promoted.
+   (`02-dataset-b-after-transform.png`)
+3. In the Operation Log tab, name a Snapshot and click
+   `project_operation_log.promote_to_recipe`. The system derives the
+   real transformation lineage of Dataset B (one `DropDuplicates` step)
+   into an immutable **Project Recipe Snapshot**, listed read-only
+   right there with its real output-Dataset id.
+   *Proves:* ch.3 promotion — lineage-derived, never a manually
+   assembled log-entry range (the design the frozen spec explicitly
+   discards).
+   (`03-snapshot-promoted.png`)
+4. `recipe.duplicate` on that Snapshot — the sole bridge to a
+   **Reusable Recipe** (ch.4). Created as Draft, version `0.1.0`,
+   `definition_status: pending_validation` — never hard-coded valid.
+   (`04-recipe-duplicated.png`)
+5. "Open Knowledge Repository" → Recipes tab → the new Recipe is really
+   there, draft version `0.1.0` listed. View-only here per §11.4/§11.15
+   rule 14 — no release or execution from the Knowledge Repository.
+   (`05-knowledge-repository-recipes-tab.png`, `06-recipe-details-in-browser.png`)
+6. Back in Project Workspace's Recipes tab, select the Recipe and its
+   Draft version, click `recipe.validate_and_release`. The real
+   definition check passes (one enabled step), and release renumbers
+   the version `0.1.0` → `1.0.0` per Amendment 5 — real finding, fixed
+   during this task: the renumbering wasn't implemented until this E2E
+   run's own prep surfaced it against the frozen spec text.
+   (`07-recipe-draft-version-selected.png`, `08-recipe-validated-and-released.png`)
+7. `dataset.duplicate` on Dataset B produces Dataset C — a second,
+   genuinely independent target for the Recipe (a different Dataset
+   than the one that was promoted).
+   (`09-dataset-c-second-target.png`)
+8. `recipe.apply` — enabled only because the selected version is really
+   Active (Draft/Superseded/Archived are blocked server-side, §10.2/
+   §10.4) — applies the exact released version to Dataset C, producing
+   a new output Dataset D. C itself is never mutated.
+   (`10-recipe-apply-ready.png`, `11-recipe-applied-dataset-d.png`)
+9. `dataset.generate_lineage_report` on D, opened. The full provenance
+   chain — Table → Dataset A → Dataset B → Project Recipe Snapshot →
+   Reusable Recipe → Dataset C → Dataset D — is real and traceable.
+   (`12-lineage-report-open.png`)
+
+**Explicitly deferred, named in ADR 0011, not silently missing:** a
+step-level Reusable Recipe Editor (hand-authoring/reordering/disabling
+steps — V1 only supports Promote → Duplicate → Release); the full §5.12
+ten-diagnostic-type catalogue (only "has ≥1 enabled step" is checked);
+multi-input Recipe steps (a lineage containing a join is blocked at
+Duplicate with a diagnostic, not silently mis-bound — there is no real
+multi-dataset transformation command yet to actually produce one);
+Project Recipe Snapshot archive/restore.
+
 ## Importer diagnostics golden test (`src/e2e/import-diagnostics.mjs`)
 
 Separate from the golden path above, since `orders_messy.csv` has no
@@ -146,16 +207,15 @@ or a specific question comes up. Screenshots:
 - **Archive/restore on Reports** — intentionally gated pending a real
   report-governance audit-event system (a deliberate design decision,
   not a bug).
-- **Recipe promotion / Apply Recipe** — the frozen spec defines a full
-  two-object model (immutable Project Recipe Snapshot + versioned,
-  binding-based Reusable Recipe) that the current `Recipe` type does not
-  implement at all. A grounded design for the minimal buildable subset
-  exists (`docs/adr/0011-recipe-system-minimal-subset.md`), but it was
-  not built within this task's time budget — `promote_recipe` still
-  returns an honest "not available yet" error, never a crash.
-- **Ruleset export/import** and the **Recipe Manager's own full
-  step-editing UI** are likewise real gaps named in that ADR, not
-  silently missing.
+- **Recipe step-level editing** — ADR 0011's minimal subset supports
+  Promote → Duplicate → Validate/Release → Apply end to end (see the
+  Recipe path above), but there is no UI to hand-author, reorder,
+  enable/disable, or delete individual Recipe steps — a Recipe's steps
+  come only from what was promoted. The full `docs/adr/0011-recipe-system-minimal-subset.md`
+  names this and the other deferred pieces (full diagnostic catalogue,
+  multi-input/join bindings, Snapshot archive/restore) explicitly.
+- **Validation Ruleset export/import** works (Stage 2B item 6); Analysis
+  Ruleset and Recipe export/import do not exist.
 
 ## Rehearsal status
 
@@ -171,14 +231,15 @@ shared desktop:
 - `src/e2e/golden-path.mjs` — 10/10 steps pass, 14 screenshots.
 - `src/e2e/import-diagnostics.mjs` — passes, 3 screenshots.
 - `src/e2e/additional-paths.mjs` — 5/5 paths pass, 6 screenshots.
+- `src/e2e/recipe-path.mjs` (Stage 4A) — 8/8 steps pass, 12 screenshots.
 
 Run any of them with `node e2e/<script>.mjs` from `src/` (after
 `nvm use 24` and a fresh `cargo tauri build --debug` from
 `crates/nikti-app/`).
 
-**Two real defects were found and fixed while building this harness**
-(each with its own commit and test — see git log for
-"Stage 3 item 1 (defect found via real WebDriver run)"):
+**Two real defects were found and fixed while building the original
+harness** (Stage 3 item 1 — each with its own commit and test; see git
+log for "Stage 3 item 1 (defect found via real WebDriver run)"):
 1. Navigating from Project Workspace to the Validation Ruleset Manager
    or Knowledge Repository Browser and back silently lost the active
    Dataset (no way to reselect it short of starting over from the Table
@@ -194,6 +255,16 @@ Both were caught only because the E2E run used the real app process and
 real IPC round trip — no mocked unit test exercised either path this
 way, which is exactly why this task's "mocked unit tests are not UI
 evidence" rule mattered in practice, not just in principle.
+
+**Stage 4A's own real finding** (found while preparing `recipe-path.mjs`,
+by re-checking the frozen spec text against what had just been built,
+not by the WebDriver run itself): Amendment 5's version-numbering
+convention ("the first released version becomes `1.0.0`") was never
+implemented — `release_recipe_version` only flipped `version_state`,
+leaving a released version's number at its pre-release `0.1.0` forever.
+Fixed with its own commit and a failing-before/passing-after test;
+`08-recipe-validated-and-released.png` shows the real post-fix result
+(`v1.0.0 — Active`).
 
 **Older finding (Stage 2B), already fixed:** the first draft of
 `demo/orders_messy.csv` had two rows (an unescaped comma inside a date
