@@ -7,7 +7,7 @@ interface Props {
   activeProjectId: string | null;
   project: Project | null;
   activeDatasetId: string | null;
-  onSelectProject: (projectId: string) => void;
+  onSelectProject: (projectId: string, projectName: string) => void;
 }
 
 // Left panel — Project Navigator (per the product spec's own naming,
@@ -57,7 +57,7 @@ export function ProjectNavigator({ activeProjectId, project, activeDatasetId, on
         <ul>
           {projects.map((p) => (
             <li key={p.project_id}>
-              <button type="button" aria-current={p.project_id === activeProjectId} onClick={() => onSelectProject(p.project_id)}>
+              <button type="button" aria-current={p.project_id === activeProjectId} onClick={() => onSelectProject(p.project_id, p.name)}>
                 {p.name}
               </button>
             </li>

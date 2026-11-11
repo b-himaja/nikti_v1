@@ -6,6 +6,7 @@ import { PendingPlanPanel } from "../components/project-workspace/PendingPlanPan
 import { ProjectBottomPanel } from "../components/project-workspace/ProjectBottomPanel";
 import { ProjectNavigator } from "../components/project-workspace/ProjectNavigator";
 import { ProjectProperties } from "../components/project-workspace/ProjectProperties";
+import { Button } from "../components/ui";
 import { useUiStore } from "../store/uiStore";
 import { openProject } from "../utils/ipc";
 import type { Dataset, Project } from "../utils/ipc";
@@ -29,10 +30,9 @@ export function ProjectWorkspace() {
   const activeProjectId = useUiStore((s) => s.activeProjectId);
   const activeDataset = useUiStore((s) => s.activeDataset);
   const setActiveDataset = useUiStore((s) => s.setActiveDataset);
+  const setActiveProject = useUiStore((s) => s.setActiveProject);
   const consumeHandoffDataset = useUiStore((s) => s.consumeHandoffDataset);
-  const navigateToTableRepository = useUiStore((s) => s.navigateToTableRepository);
   const navigateToValidationRulesetManager = useUiStore((s) => s.navigateToValidationRulesetManager);
-  const navigateToKnowledgeRepositoryBrowser = useUiStore((s) => s.navigateToKnowledgeRepositoryBrowser);
 
   const [project, setProject] = useState<Project | null>(null);
   const [sessionReportIds, setSessionReportIds] = useState<string[]>([]);
@@ -58,8 +58,8 @@ export function ProjectWorkspace() {
     if (activeProjectId) reloadProject(activeProjectId);
   }, [activeProjectId, reloadProject]);
 
-  function handleSelectProject(projectId: string) {
-    useUiStore.setState({ activeProjectId: projectId });
+  function handleSelectProject(projectId: string, projectName: string) {
+    setActiveProject(projectId, projectName);
   }
 
   function handleDatasetChange(dataset: Dataset) {
@@ -72,22 +72,18 @@ export function ProjectWorkspace() {
 
   return (
     <div>
-      <h1>Project Workspace</h1>
-      <button type="button" onClick={navigateToTableRepository}>
-        Back to Table Repository
-      </button>
-      {/* Stage 2B item 4: VALIDATION_DESIGN_SPEC.md §2.3's "Project
-         Workspace" entry point — visible from the main screen, so this
-         also serves as "the navigation" generic entry. */}
-      <button type="button" onClick={navigateToValidationRulesetManager}>
+      <h1>Projects</h1>
+      {/* Stage 5 item 2: "Back to Table Repository"/"Open Knowledge
+         Repository" removed here — the app shell's persistent nav rail
+         (Tables/Projects/Knowledge/Reports) already covers both, so a
+         second in-page copy of the same navigation was redundant. The
+         Validation Ruleset Manager entry point stays — it isn't one of
+         the rail's 4 areas, and VALIDATION_DESIGN_SPEC.md §2.3
+         explicitly names Project Workspace as one of its real entry
+         points — restyled with the shared Button rather than removed. */}
+      <Button variant="secondary" onClick={navigateToValidationRulesetManager}>
         Open Validation Ruleset Manager
-      </button>
-      {/* Stage 2B item 5: the Knowledge Repository browser's own entry
-         point — another VALIDATION_DESIGN_SPEC.md §2.3 "Project
-         Workspace" location, same reasoning as the Manager button above. */}
-      <button type="button" onClick={navigateToKnowledgeRepositoryBrowser}>
-        Open Knowledge Repository
-      </button>
+      </Button>
 
       <div style={{ display: "flex", gap: "1rem" }}>
         <ProjectNavigator activeProjectId={activeProjectId} project={project} activeDatasetId={activeDataset?.id ?? null} onSelectProject={handleSelectProject} />

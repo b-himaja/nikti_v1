@@ -36,7 +36,7 @@ interface Toast {
   message: string;
 }
 
-export type ActiveWorkspace = "table-repository" | "project" | "validation-ruleset-manager" | "knowledge-repository-browser" | "analysis-ruleset-manager";
+export type ActiveWorkspace = "table-repository" | "project" | "validation-ruleset-manager" | "knowledge-repository-browser" | "analysis-ruleset-manager" | "reports";
 
 interface UiState {
   toasts: Toast[];
@@ -49,6 +49,13 @@ interface UiState {
   // narrow UI-only-state exception handoffDataset already establishes.
   previousWorkspace: ActiveWorkspace;
   activeProjectId: string | null;
+  // Stage 5 item 2: the app shell's breadcrumb needs a human-readable
+  // name for the active Project, not just its id — set alongside
+  // `activeProjectId` everywhere that id is set. UI-only display state,
+  // same category as `activeDataset`: never read back as authoritative
+  // Project data (ProjectWorkspace still fetches the real `Project` via
+  // `openProject` for anything that matters).
+  activeProjectName: string | null;
   handoffDataset: Dataset | null;
   // Stage 3 item 1 (real defect found via the genuine WebDriver E2E
   // run): Project Workspace's active Dataset used to live in that
@@ -81,7 +88,9 @@ interface UiState {
   dismissToast: (id: string) => void;
   setCommandInFlight: (inFlight: boolean) => void;
   navigateToTableRepository: () => void;
-  navigateToProject: (projectId: string, dataset: Dataset) => void;
+  navigateToReports: () => void;
+  navigateToProject: (projectId: string, projectName: string, dataset: Dataset) => void;
+  setActiveProject: (projectId: string, projectName: string) => void;
   setActiveDataset: (dataset: Dataset | null) => void;
   navigateToValidationRulesetManager: () => void;
   navigateToKnowledgeRepositoryBrowser: () => void;
@@ -110,6 +119,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   activeWorkspace: "table-repository",
   previousWorkspace: "table-repository",
   activeProjectId: null,
+  activeProjectName: null,
   handoffDataset: null,
   activeDataset: null,
   pendingManagerRulesetId: null,
@@ -122,11 +132,13 @@ export const useUiStore = create<UiState>((set, get) => ({
     set((state) => ({ toasts: state.toasts.filter((t) => t.id !== id) })),
   setCommandInFlight: (inFlight) => set({ commandInFlight: inFlight }),
   navigateToTableRepository: () => set({ activeWorkspace: "table-repository" }),
+  navigateToReports: () => set({ activeWorkspace: "reports" }),
   // Part B: the real hand-off — Table Repository's
   // load_into_project/create_project_from_table actions call this with
   // the real Project id and the real, freshly-returned Dataset object,
   // never a guessed or default one.
-  navigateToProject: (projectId, dataset) => set({ activeWorkspace: "project", activeProjectId: projectId, handoffDataset: dataset }),
+  navigateToProject: (projectId, projectName, dataset) => set({ activeWorkspace: "project", activeProjectId: projectId, activeProjectName: projectName, handoffDataset: dataset }),
+  setActiveProject: (projectId, projectName) => set({ activeProjectId: projectId, activeProjectName: projectName }),
   setActiveDataset: (dataset) => set({ activeDataset: dataset }),
   navigateToValidationRulesetManager: () => set((state) => ({ previousWorkspace: state.activeWorkspace, activeWorkspace: "validation-ruleset-manager" })),
   navigateToKnowledgeRepositoryBrowser: () => set((state) => ({ previousWorkspace: state.activeWorkspace, activeWorkspace: "knowledge-repository-browser" })),

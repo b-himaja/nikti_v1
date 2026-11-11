@@ -23,7 +23,7 @@ describe("ProjectNavigator", () => {
     expect(invokeMock).toHaveBeenCalledWith("list_projects", {});
     const button = await screen.findByRole("button", { name: "Orders Project" });
     fireEvent.click(button);
-    expect(onSelectProject).toHaveBeenCalledWith("p1");
+    expect(onSelectProject).toHaveBeenCalledWith("p1", "Orders Project");
   });
 
   it("renders the open Project's real dataset_ids, never a second reconstructed list", () => {

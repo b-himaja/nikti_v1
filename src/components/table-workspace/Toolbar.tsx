@@ -161,7 +161,8 @@ export function Toolbar({ tableId, allowed, onAfterAction }: Props) {
           // Part B: real navigation to the newly-created Dataset, not
           // just a JSON dump of the result — the actual hand-off.
           if (dataset && typeof dataset === "object" && "id" in dataset) {
-            navigateToProject(selectedProjectId, dataset as Dataset);
+            const projectName = projects.find((p) => p.project_id === selectedProjectId)?.name ?? "";
+            navigateToProject(selectedProjectId, projectName, dataset as Dataset);
           }
         }}
       >
@@ -175,8 +176,8 @@ export function Toolbar({ tableId, allowed, onAfterAction }: Props) {
           if (!tableId) return;
           const outcome = await run("table.create_project_from_table", () => createProjectFromTable(tableId, "New Project"));
           if (Array.isArray(outcome) && outcome.length === 2) {
-            const [project, dataset] = outcome as [{ id: string }, Dataset];
-            navigateToProject(project.id, dataset);
+            const [project, dataset] = outcome as [{ id: string; name: string }, Dataset];
+            navigateToProject(project.id, project.name, dataset);
           }
         }}
       >

@@ -5,6 +5,7 @@ import { TableInformationInspector } from "../components/table-workspace/TableIn
 import { TableNavigator } from "../components/table-workspace/TableNavigator";
 import { TableSummary } from "../components/table-workspace/TableSummary";
 import { Toolbar } from "../components/table-workspace/Toolbar";
+import { Button, Toolbar as ActionsToolbar } from "../components/ui";
 import { useUiStore } from "../store/uiStore";
 import { refreshTableRepository, tableAllowedActions } from "../utils/ipc";
 import type { AllowedActions, Table } from "../utils/ipc";
@@ -53,15 +54,19 @@ export function TableRepositoryWorkspace() {
 
   return (
     <div>
-      <h1>Table Repository Workspace</h1>
-      {/* Stage 2B item 9: ANALYSIS_DESIGN_SPEC.md §3.4's Entry Points list
-         puts the Analysis Ruleset Manager here, in the Table Repository —
-         deliberately never in Project/Dataset context (INV-009's
-         amendment log records this as a checked difference from
-         Validation, not an oversight). */}
-      <button type="button" onClick={navigateToAnalysisRulesetManager}>
-        Open Analysis Ruleset Manager
-      </button>
+      <h1>Tables</h1>
+      {/* Stage 5 item 2: moved out of its own floating top-of-page
+         button into this workspace's own actions row, next to the
+         canonical Table Repository Toolbar — the only real entry point
+         ANALYSIS_DESIGN_SPEC.md §3.4/INV-009's amendment still name for
+         Analysis Ruleset authoring (deliberately never Project/Dataset
+         context), kept, not removed, just restyled as a navigation
+         entry rather than a stray button. */}
+      <ActionsToolbar ariaLabel="Table Repository actions">
+        <Button variant="secondary" onClick={navigateToAnalysisRulesetManager}>
+          Open Analysis Ruleset Manager
+        </Button>
+      </ActionsToolbar>
       <Toolbar tableId={selectedTableId} allowed={allowed} onAfterAction={handleAfterAction} />
       <div style={{ display: "flex", gap: "1rem" }}>
         <TableNavigator tables={tables} selectedTableId={selectedTableId} onSelect={setSelectedTableId} onTablesChanged={setTables} />
