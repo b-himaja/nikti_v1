@@ -1,0 +1,114 @@
+/* Stage 5 item 1 — fonts bundled locally via @fontsource (local woff2
+ * files resolved through Vite's bundler, never a CDN `<link>` or runtime
+ * network fetch — satisfies the task's "local-first, no CDN" rule).
+ * Only the weights actually used: 400 (body) and 600 (semibold headings)
+ * for Source Sans 3; 400 (regular) and 500 (slightly heavier technical
+ * emphasis) for JetBrains Mono. */
+@import "@fontsource/source-sans-3/400.css";
+@import "@fontsource/source-sans-3/600.css";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/500.css";
+
+@import "./tokens.css";
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg-page);
+  color: var(--color-text-primary);
+  font-family: var(--font-ui);
+  font-size: var(--text-body);
+  line-height: 1.5;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--font-ui);
+  font-weight: 600;
+  color: var(--color-text-primary);
+  margin: 0 0 var(--space-3) 0;
+}
+
+h1 {
+  font-size: var(--text-title);
+}
+h2 {
+  font-size: var(--text-section);
+}
+h3 {
+  font-size: var(--text-subsection);
+}
+
+p {
+  margin: 0 0 var(--space-2) 0;
+}
+
+code,
+pre,
+kbd,
+samp {
+  font-family: var(--font-mono);
+}
+
+/* §6.17 Accessibility: a visible 2px Oxide Red focus state, applied once,
+ * app-wide, never per-component — every interactive element inherits it
+ * from the browser's native focus handling rather than a bespoke style
+ * that could drift out of sync on a new control. `:focus-visible` so a
+ * mouse click never shows the ring, only keyboard/programmatic focus. */
+:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color);
+  outline-offset: 2px;
+}
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+/* Screen-reader-only utility — used where a control needs an accessible
+ * name but the visual design doesn't show one (e.g. an icon-only button
+ * whose label is already obvious from context). */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    transition-duration: 0.001ms !important;
+  }
+}

@@ -1,0 +1,76 @@
+/* Stage 5 item 1 — design tokens.
+ * Source: docs/specs/INSPECTION_REPORT_DESIGN_SPEC.md §6.3-6.7, §6.9,
+ * §6.10, §6.17 (the "DataSutra" visual system). Applied app-wide, not
+ * just inside the Inspection Report — the spec names it as the shared
+ * foundation palette/typography, and Stage 5's own items 2-9 reuse it
+ * for every screen so the whole app reads as one product.
+ *
+ * No dark mode in V1 (Stage 5 task rule) — one palette only, no
+ * `prefers-color-scheme` branch.
+ */
+:root {
+  /* §6.3 Foundation Colours */
+  --color-graphite: #26282b; /* primary text */
+  --color-ivory: #f4f2ed; /* main background */
+  --color-soft-white: #faf9f6; /* cards / panels */
+  --color-slate: #6a7076; /* secondary text */
+  --color-pale-sand: #ded8c9; /* borders / dividers */
+
+  /* §6.3 Accent Colours */
+  --color-oxide-red: #a33a2a; /* primary accent: active/focus/error — thin use only */
+  --color-copper: #b87333; /* secondary emphasis: fingerprints, provenance cues */
+  --color-muted-teal: #4f7c78; /* informational confirmation / completed state */
+  --color-amber: #c88a2a; /* technical warning only */
+
+  /* §6.4 Surface System */
+  --surface-0: var(--color-ivory); /* full-page background */
+  --surface-1: var(--color-soft-white); /* major sections / cards */
+  --surface-2: #f0ede6; /* selected or expanded surfaces */
+  --surface-table-header: #f0ede6;
+  --border-default: var(--color-pale-sand);
+  --focus-ring-color: var(--color-oxide-red);
+  --focus-ring-width: 2px;
+
+  /* §6.5 Typography */
+  --font-ui: "Source Sans 3", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+
+  --text-title: 28px;
+  --text-section: 20px;
+  --text-subsection: 16px;
+  --text-body: 14px;
+  --text-metadata: 12px;
+  --text-caption: 11px;
+
+  /* §6.10 Tables */
+  --row-height-standard: 32px;
+  --row-height-compact: 28px;
+  --cell-padding-h: 8px;
+  --cell-padding-v: 4px;
+
+  /* Spacing scale (not individually specified by the spec beyond table
+     cell padding; chosen as a conventional 4px-base scale consistent
+     with the row heights/cell padding above, so every other gap in the
+     app is a multiple of the same unit rather than an invented one-off). */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  --radius-default: 4px; /* §6.9 Column Card radius, reused as the one card radius app-wide */
+
+  /* Semantic roles, named so components reference meaning, not a raw hex */
+  --color-text-primary: var(--color-graphite);
+  --color-text-secondary: var(--color-slate);
+  --color-bg-page: var(--surface-0);
+  --color-bg-surface: var(--surface-1);
+  --color-bg-surface-selected: var(--surface-2);
+  --color-border: var(--border-default);
+  --color-accent: var(--color-oxide-red);
+  --color-info: var(--color-muted-teal);
+  --color-warning: var(--color-amber);
+  --color-error: var(--color-oxide-red);
+}
