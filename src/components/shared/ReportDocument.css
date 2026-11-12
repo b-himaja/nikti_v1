@@ -1,0 +1,48 @@
+/* Stage 5 items 5-6 — the shared layout primitives every structured
+ * report document (Inspection, Validation, Analysis) builds on: a
+ * vertical stack of section cards, and the compact stat-tile grid used
+ * for each report's own summary/snapshot section.
+ * INSPECTION_REPORT_DESIGN_SPEC.md §6.8: Soft White surface, 1px Pale
+ * Sand border, 4px radius, no shadow, JetBrains Mono for every technical
+ * value. */
+
+.rpt-sections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.rpt-snapshot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.rpt-tile {
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-default);
+  padding: var(--space-3);
+}
+
+.rpt-tile__value {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: var(--text-section);
+  color: var(--color-text-primary);
+  line-height: 1.2;
+}
+
+.rpt-tile__label {
+  display: block;
+  font-size: var(--text-metadata);
+  color: var(--color-text-secondary);
+  margin-top: var(--space-1);
+}
+
+.rpt-section-subtitle {
+  color: var(--color-text-secondary);
+  font-size: var(--text-metadata);
+  margin: 0 0 var(--space-2) 0;
+}

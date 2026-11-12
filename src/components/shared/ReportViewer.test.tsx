@@ -107,6 +107,9 @@ describe("ReportViewer", () => {
     // Never a raw dump of the `edges` array itself.
     expect(screen.queryByText(/"LoadIntoProject"/)).not.toBeInTheDocument();
     expect(screen.queryByText(/"DatasetDuplicated"/)).not.toBeInTheDocument();
+    // Stage 5 item 6: Nodes read as "Kind: id", never raw `{"Dataset":"..."}`.
+    expect(screen.getByText("ImportedTable: 11111111-1111-4111-8111-111111111111")).toBeInTheDocument();
+    expect(screen.queryByText(/"ImportedTable"/)).not.toBeInTheDocument();
   });
 
   // Stage 3 item 2: INSPECTION_REPORT_DESIGN_SPEC.md §2.2 — a user must

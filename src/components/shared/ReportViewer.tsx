@@ -3,9 +3,14 @@ import { useEffect, useState } from "react";
 import { openReport } from "../../utils/ipc";
 import type { AnyReport, AnyReportKind, ReportWithContent } from "../../utils/ipc";
 import { formatTimestamp } from "../../utils/format";
-import { Button, Panel } from "../ui";
+import { Button, DataTable, Panel } from "../ui";
+import type { DataTableColumn } from "../ui";
 import { InspectionReportView } from "./InspectionReportView";
 import type { InspectionResultsShape } from "./InspectionReportView";
+import { ValidationReportView } from "./ValidationReportView";
+import type { ValidationReportContentShape } from "./ValidationReportView";
+import { AnalysisReportView } from "./AnalysisReportView";
+import type { AnalysisReportContentShape } from "./AnalysisReportView";
 
 interface Props {
   reportId: string;
@@ -58,6 +63,29 @@ interface ComparisonContentShape {
   outcome: { Diffed: ComparisonDiffEntryShape[] } | { SchemaVersionMismatch: { report_a_schema_version: string; report_b_schema_version: string } };
 }
 
+interface DiffRow {
+  change: "Added" | "Removed" | "Changed";
+  path: string;
+  before: string;
+  after: string;
+}
+
+function diffRows(entries: ComparisonDiffEntryShape[]): DiffRow[] {
+  return entries.map((entry) => {
+    if (entry.Added) return { change: "Added", path: entry.Added.path, before: "—", after: JSON.stringify(entry.Added.value) };
+    if (entry.Removed) return { change: "Removed", path: entry.Removed.path, before: JSON.stringify(entry.Removed.value), after: "—" };
+    const changed = entry.Changed!;
+    return { change: "Changed", path: changed.path, before: JSON.stringify(changed.before), after: JSON.stringify(changed.after) };
+  });
+}
+
+const DIFF_COLUMNS: DataTableColumn<DiffRow>[] = [
+  { key: "change", header: "Change", render: (r) => r.change },
+  { key: "path", header: "Path", render: (r) => <span className="mono">{r.path}</span> },
+  { key: "before", header: "Before", render: (r) => <span className="mono">{r.before}</span> },
+  { key: "after", header: "After", render: (r) => <span className="mono">{r.after}</span> },
+];
+
 function ComparisonContentView({ contentObj }: { contentObj: Record<string, unknown> }) {
   const content = contentObj as unknown as Partial<ComparisonContentShape>;
   if (!content.outcome) {
@@ -76,59 +104,7 @@ function ComparisonContentView({ contentObj }: { contentObj: Record<string, unkn
   if (entries.length === 0) {
     return <p>No differences — the two reports&apos; content is identical.</p>;
   }
-  return (
-    <table aria-label="Comparison diff">
-      <thead>
-        <tr>
-          <th>Change</th>
-          <th>Path</th>
-          <th>Before</th>
-          <th>After</th>
-        </tr>
-      </thead>
-      <tbody>
-        {entries.map((entry, i) => {
-          if (entry.Added) {
-            return (
-              <tr key={i}>
-                <td>Added</td>
-                <td>{entry.Added.path}</td>
-                <td>—</td>
-                <td>
-                  <pre>{JSON.stringify(entry.Added.value)}</pre>
-                </td>
-              </tr>
-            );
-          }
-          if (entry.Removed) {
-            return (
-              <tr key={i}>
-                <td>Removed</td>
-                <td>{entry.Removed.path}</td>
-                <td>
-                  <pre>{JSON.stringify(entry.Removed.value)}</pre>
-                </td>
-                <td>—</td>
-              </tr>
-            );
-          }
-          const changed = entry.Changed!;
-          return (
-            <tr key={i}>
-              <td>Changed</td>
-              <td>{changed.path}</td>
-              <td>
-                <pre>{JSON.stringify(changed.before)}</pre>
-              </td>
-              <td>
-                <pre>{JSON.stringify(changed.after)}</pre>
-              </td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
-  );
+  return <DataTable ariaLabel="Comparison diff" columns={DIFF_COLUMNS} rows={diffRows(entries)} rowKey={(r, i) => `${r.path}:${i}`} />;
 }
 
 // Mirrors `nikti_core::types::report_lineage::{LineageContent,
@@ -161,54 +137,54 @@ function describeLineageEdge(edge: LineageEdgeShape): { type: string; from: stri
   return { type: "(unrecognized edge)", from: "?", to: "?" };
 }
 
+interface LineageEdgeRow {
+  type: string;
+  from: string;
+  to: string;
+}
+
+const EDGE_COLUMNS: DataTableColumn<LineageEdgeRow>[] = [
+  { key: "type", header: "Type", render: (r) => r.type },
+  { key: "from", header: "From", render: (r) => <span className="mono">{r.from}</span> },
+  { key: "to", header: "To", render: (r) => <span className="mono">{r.to}</span> },
+];
+
+// Mirrors `nikti_core::types::report_lineage::LineageNode` exactly — a
+// 3-variant tuple enum, serializing the same externally-tagged way as
+// `LineageEdge` above (`{"Dataset": "id"}`, never a 4th variant).
+function describeLineageNode(node: unknown): string {
+  const [kind, id] = Object.entries(node as Record<string, string>)[0] ?? ["(unrecognized node)", "?"];
+  return `${kind}: ${id}`;
+}
+
 function LineageContentView({ contentObj }: { contentObj: Record<string, unknown> }) {
   const content = contentObj as unknown as Partial<LineageContentShape>;
   const nodes = content.nodes ?? [];
   const edges = content.edges ?? [];
   return (
     <>
-      <dl aria-label="Lineage Summary">
-        <dt>reproducible</dt>
-        <dd>{String(content.reproducible ?? false)}</dd>
-        <dt>upstream_count</dt>
-        <dd>{content.upstream_count ?? 0}</dd>
-        <dt>downstream_count</dt>
-        <dd>{content.downstream_count ?? "not checked (forward traversal out of scope)"}</dd>
-        <dt>archived_or_purged</dt>
-        <dd>{(content.archived_or_purged?.length ?? 0) === 0 ? "none" : JSON.stringify(content.archived_or_purged)}</dd>
-      </dl>
+      <Panel ariaLabel="Lineage Summary">
+        <dl>
+          <dt>reproducible</dt>
+          <dd>{String(content.reproducible ?? false)}</dd>
+          <dt>upstream_count</dt>
+          <dd className="mono">{content.upstream_count ?? 0}</dd>
+          <dt>downstream_count</dt>
+          <dd>{content.downstream_count ?? "not checked (forward traversal out of scope)"}</dd>
+          <dt>archived_or_purged</dt>
+          <dd>{(content.archived_or_purged?.length ?? 0) === 0 ? "none" : JSON.stringify(content.archived_or_purged)}</dd>
+        </dl>
+      </Panel>
       <h4>Nodes ({nodes.length})</h4>
       <ul>
         {nodes.map((node, i) => (
-          <li key={i}>{JSON.stringify(node)}</li>
+          <li className="mono" key={i}>
+            {describeLineageNode(node)}
+          </li>
         ))}
       </ul>
       <h4>Edges ({edges.length})</h4>
-      {edges.length === 0 ? (
-        <p>(no edges)</p>
-      ) : (
-        <table aria-label="Lineage edges">
-          <thead>
-            <tr>
-              <th>Type</th>
-              <th>From</th>
-              <th>To</th>
-            </tr>
-          </thead>
-          <tbody>
-            {edges.map((edge, i) => {
-              const d = describeLineageEdge(edge);
-              return (
-                <tr key={i}>
-                  <td>{d.type}</td>
-                  <td>{d.from}</td>
-                  <td>{d.to}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
+      {edges.length === 0 ? <p>(no edges)</p> : <DataTable ariaLabel="Lineage edges" columns={EDGE_COLUMNS} rows={edges.map(describeLineageEdge)} rowKey={(r, i) => `${r.type}:${i}`} />}
     </>
   );
 }
@@ -233,7 +209,9 @@ function renderReportContent(kind: AnyReportKind, contentObj: Record<string, unk
     case "Inspection":
       return <InspectionReportView content={contentObj as InspectionResultsShape} />;
     case "Validation":
+      return <ValidationReportView content={contentObj as ValidationReportContentShape} />;
     case "Analysis":
+      return <AnalysisReportView content={contentObj as AnalysisReportContentShape} />;
     case "Audit":
       return <GenericContentView contentObj={contentObj} />;
     default:

@@ -104,6 +104,41 @@ dd {
   margin: 0;
 }
 
+/* Stage 5 item 6: the native `<fieldset>`/`<legend>` grouping already
+ * used for "Run Validation"/"Run Analysis" and the Ruleset Managers'
+ * rule-editor fields carried only the browser's default inset border —
+ * restyled to the same card look as `Panel` so a grouped control reads
+ * as a deliberate section, not an unstyled leftover. */
+fieldset {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-default);
+  background: var(--color-bg-surface);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  margin: 0 0 var(--space-3) 0;
+}
+
+legend {
+  padding: 0 var(--space-2);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+/* Stage 5 item 6: the plain `<label>Text<input/></label>` pattern used
+ * throughout every Dataset/Ruleset/Project form (not every field goes
+ * through the shared `FormField`) rendered as a squashed inline run with
+ * no gap between its text and control — one shared rule gives every one
+ * of them the same label-above-control spacing without touching markup. */
+label {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  font-size: var(--text-metadata);
+  color: var(--color-text-secondary);
+  margin: 0 var(--space-3) var(--space-3) 0;
+  vertical-align: top;
+}
+
 button,
 input,
 select,

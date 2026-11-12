@@ -19,15 +19,23 @@ export function Badge({ variant = "neutral", children }: BadgeProps) {
 
 /** §6.3/§6.13: maps the small, closed set of state/trust-label strings
  * this app actually produces (RulesetState/VersionState/RecipeState/
- * TableState/ReportState/DefinitionStatus/TrustLabel) to one of the
- * neutral/active/warning/trust roles above — never a per-screen
- * reimplementation of "what color is Active." An unrecognized string
- * (e.g. a future state this map hasn't seen yet) falls back to neutral
- * rather than guessing, so a new variant never silently renders as an
- * alarming color it was never designed to carry. */
+ * TableState/ReportState/DefinitionStatus/TrustLabel, and — Stage 5 item
+ * 6 — Validation's RuleOutcome/Severity/OverallStatus and Analysis's
+ * ProcedureStatus/ExecutionStatus) to one of the neutral/active/warning/
+ * accent/trust roles above — never a per-screen reimplementation of
+ * "what color is Active." This is not judgment-coloring (Rule 11): every
+ * one of these strings is a real, already-closed-vocabulary value the
+ * backend itself produced; the mapping only applies CLAUDE.md's own
+ * documented accent roles (Oxide Red = error, Amber = technical warning,
+ * Muted Teal = informational completion) to it, the same role every
+ * other screen's state already gets. An unrecognized string (e.g. a
+ * future state this map hasn't seen yet) falls back to neutral rather
+ * than guessing, so a new variant never silently renders as an alarming
+ * color it was never designed to carry. */
 export function statusVariant(state: string): BadgeVariant {
-  if (state === "Active" || state === "Available" || state === "Valid") return "active";
-  if (state === "Invalid") return "warning";
+  if (state === "Active" || state === "Available" || state === "Valid" || state === "Passed" || state === "Completed") return "active";
+  if (state === "Invalid" || state === "Warning" || state === "CompletedWithWarnings") return "warning";
+  if (state === "Failed" || state === "ExecutionError" || state === "Critical" || state === "Error" || state === "Cancelled" || state === "FailedExecution" || state === "CompletedWithErrors") return "accent";
   return "neutral";
 }
 

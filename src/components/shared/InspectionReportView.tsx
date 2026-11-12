@@ -1,3 +1,4 @@
+import "./ReportDocument.css";
 import "./InspectionReportView.css";
 
 import type { ReactNode } from "react";
@@ -232,7 +233,7 @@ export function ImportHealthNotice({ importHealth }: { importHealth: ImportHealt
 function Section({ index, title, subtitle, trustLabel, children }: { index: number; title: string; subtitle: string; trustLabel?: string; children: ReactNode }) {
   return (
     <Panel title={`${String(index).padStart(2, "0")}  ${title}`} ariaLabel={title}>
-      <p className="insp-section-subtitle">
+      <p className="rpt-section-subtitle">
         {subtitle} {trustLabel && <TrustLabelPill label={trustLabel} />}
       </p>
       {children}
@@ -264,19 +265,19 @@ function SnapshotTiles({ content }: { content: InspectionResultsShape }) {
     { label: "Full Inspection", value: <TrustLabelPill label={content.sampling ? "Sampled" : "FullData"} /> },
   ];
   return (
-    <div className="insp-snapshot-grid" aria-label="Inspection Snapshot">
+    <div className="rpt-snapshot-grid" aria-label="Inspection Snapshot">
       {tiles.map((t) => (
-        <div className="insp-tile" key={t.label}>
-          <span className="insp-tile__value">{t.value}</span>
-          <span className="insp-tile__label">{t.label}</span>
+        <div className="rpt-tile" key={t.label}>
+          <span className="rpt-tile__value">{t.value}</span>
+          <span className="rpt-tile__label">{t.label}</span>
         </div>
       ))}
       {identity && (
-        <div className="insp-tile">
-          <span className="insp-tile__value">
+        <div className="rpt-tile">
+          <span className="rpt-tile__value">
             <IdChip value={identity.content_fingerprint} label="" />
           </span>
-          <span className="insp-tile__label">Dataset Fingerprint</span>
+          <span className="rpt-tile__label">Dataset Fingerprint</span>
         </div>
       )}
     </div>
@@ -373,7 +374,7 @@ export function InspectionReportView({ content }: { content: InspectionResultsSh
   const sampled = (section: string) => content.sampling?.affected_sections.includes(section) ?? false;
 
   return (
-    <div className="insp-sections">
+    <div className="rpt-sections">
       <SnapshotTiles content={content} />
       <ImportHealthNotice importHealth={content.import_health} />
       <SamplingNotice sampling={content.sampling} />
@@ -452,7 +453,7 @@ export function InspectionReportView({ content }: { content: InspectionResultsSh
       </Section>
 
       <Panel title="15  Column Cards" ariaLabel="Column Cards">
-        <p className="insp-section-subtitle">One compact card per column.</p>
+        <p className="rpt-section-subtitle">One compact card per column.</p>
         {content.column_cards && content.column_cards.length > 0 ? (
           <div className="insp-column-cards">
             {content.column_cards.map((c) => (
@@ -543,7 +544,7 @@ export function InspectionReportView({ content }: { content: InspectionResultsSh
       </Section>
 
       <Panel title="17  Distribution Views" ariaLabel="Distribution Views">
-        <p className="insp-section-subtitle">Histogram bins for every numeric column. {sampled("Distribution Views") && <TrustLabelPill label="Sampled" />}</p>
+        <p className="rpt-section-subtitle">Histogram bins for every numeric column. {sampled("Distribution Views") && <TrustLabelPill label="Sampled" />}</p>
         {content.distribution_views && content.distribution_views.per_column.length > 0 ? (
           content.distribution_views.per_column.map((col) => <DataTable key={col.column} ariaLabel={`${col.column} distribution`} columns={histogramCols(col)} rows={col.bins} rowKey={(b) => `${b.range_start}`} compact />)
         ) : (

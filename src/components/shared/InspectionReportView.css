@@ -1,42 +1,6 @@
-/* Stage 5 item 5 — Inspection Report document rendering.
- * INSPECTION_REPORT_DESIGN_SPEC.md §6.8 (Snapshot tiles) and §6.9
- * (Column Cards): Soft White surface, 1px Pale Sand border, 4px radius,
- * no shadow, JetBrains Mono for every technical value. */
-
-.insp-snapshot-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: var(--space-3);
-  margin-bottom: var(--space-4);
-}
-
-.insp-tile {
-  background: var(--color-bg-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-default);
-  padding: var(--space-3);
-}
-
-.insp-tile__value {
-  display: block;
-  font-family: var(--font-mono);
-  font-size: var(--text-section);
-  color: var(--color-text-primary);
-  line-height: 1.2;
-}
-
-.insp-tile__label {
-  display: block;
-  font-size: var(--text-metadata);
-  color: var(--color-text-secondary);
-  margin-top: var(--space-1);
-}
-
-.insp-section-subtitle {
-  color: var(--color-text-secondary);
-  font-size: var(--text-metadata);
-  margin: 0 0 var(--space-2) 0;
-}
+/* Stage 5 item 5 — Inspection-Report-specific layout (the Column Cards
+ * grid). The shared Snapshot-tile/section-stack primitives every
+ * structured report document uses now live in ReportDocument.css. */
 
 .insp-column-cards {
   display: grid;
@@ -61,10 +25,4 @@
   font-family: var(--font-mono);
   font-size: var(--text-metadata);
   color: var(--color-copper);
-}
-
-.insp-sections {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
 }
