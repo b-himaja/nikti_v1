@@ -80,6 +80,30 @@ table {
   width: 100%;
 }
 
+/* Stage 5 item 4: every read-only metadata panel (Table Summary, Table
+ * Information Inspector, Project Properties, and others before/after
+ * this item) already uses a plain `<dl>` of field/value pairs — this is
+ * the one shared label/value grid for all of them, applied app-wide
+ * rather than per-screen, so a field list reads as a real two-column
+ * layout instead of a stack of unrelated paragraphs. */
+dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+
+dt {
+  color: var(--color-text-secondary);
+  font-size: var(--text-metadata);
+  white-space: nowrap;
+  padding-top: 2px;
+}
+
+dd {
+  margin: 0;
+}
+
 button,
 input,
 select,
@@ -87,6 +111,16 @@ textarea {
   font-family: inherit;
   font-size: inherit;
   color: inherit;
+}
+
+/* Stage 5 item 4: the one shared multi-column row layout, replacing the
+ * identical `style={{ display: "flex", gap: "1rem" }}` previously
+ * hand-rolled per workspace — a layout rule, not a component, so it
+ * lives here rather than in `components/ui`. */
+.ui-columns {
+  display: flex;
+  gap: var(--space-4);
+  align-items: flex-start;
 }
 
 /* Screen-reader-only utility — used where a control needs an accessible

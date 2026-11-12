@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 
 import { openTableDictionary, openTableInformation } from "../../utils/ipc";
 import type { DictionaryNavigation, Table } from "../../utils/ipc";
+import { formatTimestamp } from "../../utils/format";
+import { DataTable, IdChip, Panel, StatusPill } from "../ui";
+import type { DataTableColumn } from "../ui";
 
 interface Props {
   tableId: string;
@@ -17,6 +20,16 @@ function dictionaryLabel(nav: DictionaryNavigation | null): string {
   if (nav === "NoDictionaryReferenced") return "No dictionary referenced";
   return `Referenced (${nav.ServiceNotYetAvailable.data_dictionary_id}) — Data Dictionary Service not yet available`;
 }
+
+interface ColumnRow {
+  name: string;
+  data_type: string;
+}
+
+const COLUMN_COLUMNS: DataTableColumn<ColumnRow>[] = [
+  { key: "name", header: "Column", render: (c) => c.name },
+  { key: "type", header: "Type", render: (c) => c.data_type },
+];
 
 // "Open Table Information" (Part A: not "Properties"/"Open Table
 // Metadata") — full read-only detail across the canonical nested
@@ -51,26 +64,27 @@ export function TableInformationInspector({ tableId }: Props) {
     <aside aria-label="Table Information Inspector">
       <h2>Open Table Information</h2>
 
-      <section aria-label="Identity">
-        <h3>Identity</h3>
+      <Panel title="Identity">
         <dl>
           <dt>table_id</dt>
-          <dd>{table.id}</dd>
+          <dd>
+            <IdChip value={table.id} />
+          </dd>
           <dt>table_name</dt>
           <dd>{table.descriptive_metadata.table_name}</dd>
         </dl>
-      </section>
+      </Panel>
 
-      <section aria-label="State">
-        <h3>State</h3>
+      <Panel title="State">
         <dl>
           <dt>table_state</dt>
-          <dd>{table.admin_state.table_state}</dd>
+          <dd>
+            <StatusPill state={table.admin_state.table_state} />
+          </dd>
         </dl>
-      </section>
+      </Panel>
 
-      <section aria-label="Creation Source">
-        <h3>Creation Source</h3>
+      <Panel title="Creation Source">
         <dl>
           <dt>creation_source_type</dt>
           <dd>{table.creation_source.creation_source_type}</dd>
@@ -79,85 +93,77 @@ export function TableInformationInspector({ tableId }: Props) {
           <dt>source_dataset_id</dt>
           <dd>{table.creation_source.source_dataset_id ?? "—"}</dd>
         </dl>
-      </section>
+      </Panel>
 
-      <section aria-label="Source Provenance">
-        <h3>Source Provenance</h3>
+      <Panel title="Source Provenance">
         <dl>
           <dt>source_label</dt>
           <dd>{fileNameOf(table.source_provenance.source_label)}</dd>
           <dt>source_type</dt>
           <dd>{table.source_provenance.source_type}</dd>
         </dl>
-      </section>
+      </Panel>
 
-      <section aria-label="Data Reference">
-        <h3>Data Reference</h3>
+      <Panel title="Data Reference">
         <dl>
           <dt>content_ref</dt>
-          <dd>{table.table_data_ref.content_ref}</dd>
+          <dd className="mono">{table.table_data_ref.content_ref}</dd>
           <dt>data_fingerprint</dt>
-          <dd>{table.table_data_ref.data_fingerprint}</dd>
+          <dd>
+            <IdChip value={table.table_data_ref.data_fingerprint} />
+          </dd>
           <dt>row_count</dt>
-          <dd>{table.table_data_ref.row_count}</dd>
+          <dd className="mono">{table.table_data_ref.row_count}</dd>
         </dl>
-      </section>
+      </Panel>
 
-      <section aria-label="Schema Reference">
-        <h3>Schema Reference</h3>
+      <Panel title="Schema Reference">
         <dl>
           <dt>schema_fingerprint</dt>
-          <dd>{table.schema_ref.schema_fingerprint}</dd>
+          <dd>
+            <IdChip value={table.schema_ref.schema_fingerprint} />
+          </dd>
           <dt>columns</dt>
           <dd>
-            <ul>
-              {table.schema_ref.schema.columns.map((c) => (
-                <li key={c.name}>
-                  {c.name}: {c.data_type}
-                </li>
-              ))}
-            </ul>
+            <DataTable ariaLabel="Schema columns" columns={COLUMN_COLUMNS} rows={table.schema_ref.schema.columns} rowKey={(c) => c.name} compact />
           </dd>
         </dl>
-      </section>
+      </Panel>
 
-      <section aria-label="Data Dictionary Reference">
-        <h3>Data Dictionary Reference</h3>
+      <Panel title="Data Dictionary Reference">
         <p>{dictionaryLabel(dictionary)}</p>
-      </section>
+      </Panel>
 
-      <section aria-label="Table Event Log Reference">
-        <h3>Table Event Log Reference</h3>
+      <Panel title="Table Event Log Reference">
         <dl>
           <dt>table_event_log_id</dt>
-          <dd>{table.admin_state.table_event_log_id ?? "—"}</dd>
+          <dd>{table.admin_state.table_event_log_id ? <IdChip value={table.admin_state.table_event_log_id} /> : "—"}</dd>
         </dl>
-      </section>
+      </Panel>
 
-      <section aria-label="Report References">
-        <h3>Report References</h3>
+      <Panel title="Report References">
         <p>See the Reports tab below.</p>
-      </section>
+      </Panel>
 
-      <section aria-label="Version Information">
-        <h3>Version Information</h3>
+      <Panel title="Version Information">
         <dl>
           <dt>version_family_id</dt>
-          <dd>{table.version_info.version_family_id}</dd>
+          <dd>
+            <IdChip value={table.version_info.version_family_id} />
+          </dd>
         </dl>
-      </section>
+      </Panel>
 
-      <section aria-label="Administrative State">
-        <h3>Administrative State</h3>
+      <Panel title="Administrative State">
         <dl>
           <dt>archived_at</dt>
-          <dd>{table.admin_state.archived_at ?? "—"}</dd>
+          <dd>{table.admin_state.archived_at !== null ? formatTimestamp(table.admin_state.archived_at) : "—"}</dd>
           <dt>created_at</dt>
-          <dd>{table.created_at}</dd>
+          <dd>{formatTimestamp(table.created_at)}</dd>
           <dt>created_by</dt>
           <dd>{table.created_by}</dd>
         </dl>
-      </section>
+      </Panel>
     </aside>
   );
 }

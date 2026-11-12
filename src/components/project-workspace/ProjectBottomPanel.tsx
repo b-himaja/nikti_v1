@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { ReportViewer } from "../shared/ReportViewer";
 import { applyRecipe, duplicateProjectRecipeSnapshot, generateComparison, listRecipeVersions, listRecipes, openReport, promoteRecipeFromDatasetLineage, releaseRecipeVersion, validateRecipeDefinition } from "../../utils/ipc";
 import type { Dataset, Project, RecipeSummary, RecipeVersionSummary } from "../../utils/ipc";
+import { formatTimestamp } from "../../utils/format";
 import { Button, fieldControlClass, Panel, StatusPill, Tabs, useToast } from "../ui";
 import type { TabDef } from "../ui";
 
@@ -215,7 +216,7 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
           <ul aria-label="Operation Log Entries">
             {(project?.operation_log.entries ?? []).map((entry) => (
               <li key={entry.id}>
-                {entry.recorded_at}: {entry.operation} (dataset {entry.dataset_id})
+                {formatTimestamp(entry.recorded_at)}: {entry.operation} (dataset {entry.dataset_id})
               </li>
             ))}
           </ul>

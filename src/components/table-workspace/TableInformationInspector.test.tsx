@@ -99,4 +99,18 @@ describe("TableInformationInspector", () => {
     expect(await screen.findByText(/Data Dictionary Service not yet available/)).toBeInTheDocument();
     expect(screen.getByText(table.admin_state.table_state)).toBeInTheDocument();
   });
+
+  it("Stage 5 item 4: shows created_at/archived_at as human-readable dates, never raw epoch numbers", async () => {
+    const table = makeTable({ created_at: 1_700_000_000_000, admin_state: { table_state: "Archived", table_event_log_id: "e", archived_at: 1_700_000_000_000 } });
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "open_table_information") return Promise.resolve(table);
+      if (command === "open_table_dictionary") return Promise.resolve("NoDictionaryReferenced");
+      throw new Error(`unexpected command ${command}`);
+    });
+
+    render(<TableInformationInspector tableId={table.id} />);
+    await screen.findByText("Open Table Information");
+
+    expect(screen.queryByText("1700000000000")).not.toBeInTheDocument();
+  });
 });

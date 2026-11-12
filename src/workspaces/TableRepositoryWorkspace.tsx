@@ -68,7 +68,7 @@ export function TableRepositoryWorkspace() {
         </Button>
       </ActionsToolbar>
       <Toolbar tableId={selectedTableId} allowed={allowed} onAfterAction={handleAfterAction} />
-      <div style={{ display: "flex", gap: "1rem" }}>
+      <div className="ui-columns">
         <TableNavigator tables={tables} selectedTableId={selectedTableId} onSelect={setSelectedTableId} onTablesChanged={setTables} />
         {selectedTableId && (
           <>

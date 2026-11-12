@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 
 import { openTableInformation } from "../../utils/ipc";
 import type { Table } from "../../utils/ipc";
+import { formatTimestamp } from "../../utils/format";
+import { IdChip, Panel, StatusPill } from "../ui";
 
 interface Props {
   tableId: string;
@@ -38,25 +40,30 @@ export function TableSummary({ tableId }: Props) {
 
   return (
     <section aria-label="Selected Table Summary">
-      <h2>{table.descriptive_metadata.table_name}</h2>
-      <dl>
-        <dt>ID</dt>
-        <dd>{table.id}</dd>
-        <dt>State</dt>
-        <dd>{table.admin_state.table_state}</dd>
-        <dt>Source type</dt>
-        <dd>{table.source_provenance.source_type}</dd>
-        <dt>Source file</dt>
-        <dd>{fileNameOf(table.source_provenance.source_label)}</dd>
-        <dt>Row count</dt>
-        <dd>{table.table_data_ref.row_count}</dd>
-        <dt>Column count</dt>
-        <dd>{table.schema_ref.schema.columns.length}</dd>
-        <dt>Created at</dt>
-        <dd>{table.created_at}</dd>
-        <dt>Created by</dt>
-        <dd>{table.created_by}</dd>
-      </dl>
+      <Panel title={table.descriptive_metadata.table_name}>
+        <dl>
+          <dt>ID</dt>
+          <dd>
+            <IdChip value={table.id} />
+          </dd>
+          <dt>State</dt>
+          <dd>
+            <StatusPill state={table.admin_state.table_state} />
+          </dd>
+          <dt>Source type</dt>
+          <dd>{table.source_provenance.source_type}</dd>
+          <dt>Source file</dt>
+          <dd>{fileNameOf(table.source_provenance.source_label)}</dd>
+          <dt>Row count</dt>
+          <dd className="mono">{table.table_data_ref.row_count}</dd>
+          <dt>Column count</dt>
+          <dd className="mono">{table.schema_ref.schema.columns.length}</dd>
+          <dt>Created at</dt>
+          <dd>{formatTimestamp(table.created_at)}</dd>
+          <dt>Created by</dt>
+          <dd>{table.created_by}</dd>
+        </dl>
+      </Panel>
     </section>
   );
 }

@@ -23,6 +23,8 @@ describe("EventLogReportsPanel", () => {
     expect(await screen.findByText(/imported/)).toBeInTheDocument();
     expect(invokeMock).toHaveBeenCalledWith("open_table_event_log", { tableId: "t1" });
     expect(screen.queryByRole("button", { name: /edit|delete/i })).not.toBeInTheDocument();
+    // Stage 5 item 4: a human date, never the entry's raw epoch number.
+    expect(screen.queryByText("1700000000000")).not.toBeInTheDocument();
   });
 
   it("switching to the Reports tab calls table.open_reports and renders the real AnyReport shape", async () => {

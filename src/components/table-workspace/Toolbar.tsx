@@ -20,7 +20,7 @@ import {
 import { importTableWorkspace } from "../../utils/ipc";
 import type { AllowedActions, Dataset, ProjectSummary, Table } from "../../utils/ipc";
 import { useUiStore } from "../../store/uiStore";
-import { Button, fieldControlClass, useToast } from "../ui";
+import { Button, Toolbar as UiToolbar, fieldControlClass, useToast } from "../ui";
 
 interface Props {
   tableId: string | null;
@@ -121,7 +121,7 @@ export function Toolbar({ tableId, allowed, onAfterAction }: Props) {
   }
 
   return (
-    <div role="toolbar" aria-label="Table Repository Workspace toolbar">
+    <UiToolbar ariaLabel="Table Repository Workspace toolbar">
       <Button
         testId="table.import"
         onClick={async () => {
@@ -253,6 +253,6 @@ export function Toolbar({ tableId, allowed, onAfterAction }: Props) {
       <Button testId="table.copy_id" disabled={noSelection} onClick={() => tableId && run(() => "Table ID copied.", () => copyTableId(tableId))}>
         Copy Table ID
       </Button>
-    </div>
+    </UiToolbar>
   );
 }

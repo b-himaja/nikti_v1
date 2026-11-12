@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 
 import { ReportViewer } from "../shared/ReportViewer";
 import { generateComparison, openTableEventLog, openTableReports } from "../../utils/ipc";
-import type { AnyReport, RegistrationOutcome, TableEventLog } from "../../utils/ipc";
-import { Button, Tabs, useToast } from "../ui";
-import type { TabDef } from "../ui";
+import type { AnyReport, RegistrationOutcome, TableEventLog, TableEventLogEntry } from "../../utils/ipc";
+import { formatTimestamp } from "../../utils/format";
+import { Button, DataTable, Panel, StatusPill, Tabs, useToast } from "../ui";
+import type { DataTableColumn, TabDef } from "../ui";
 
 type Tab = "event-log" | "reports";
 const TABS: TabDef<Tab>[] = [
@@ -16,7 +17,14 @@ interface Props {
   tableId: string;
 }
 
-function reportEntry(report: AnyReport): { kind: string; reportId: string; title: string; state: string } {
+interface ReportEntry {
+  kind: string;
+  reportId: string;
+  title: string;
+  state: string;
+}
+
+function reportEntry(report: AnyReport): ReportEntry {
   const [kind, content] = Object.entries(report)[0] as [string, { report_id: string; report_title: string; report_state: string }];
   return { kind, reportId: content.report_id, title: content.report_title, state: content.report_state };
 }
@@ -82,38 +90,51 @@ export function EventLogReportsPanel({ tableId }: Props) {
     }
   }
 
+  const eventLogColumns: DataTableColumn<TableEventLogEntry>[] = [
+    { key: "recorded_at", header: "Recorded At", render: (entry) => formatTimestamp(entry.recorded_at) },
+    { key: "event", header: "Event", render: (entry) => entry.event },
+  ];
+
+  const reportColumns: DataTableColumn<ReportEntry>[] = [
+    {
+      key: "select",
+      header: "",
+      render: (entry) => (
+        <input
+          type="checkbox"
+          aria-label={`Select ${entry.kind} report "${entry.title}" for comparison`}
+          checked={selectedForCompare.includes(entry.reportId)}
+          disabled={!hasComparablePair}
+          onChange={() => toggleSelectedForCompare(entry.reportId)}
+        />
+      ),
+    },
+    { key: "kind", header: "Kind", render: (entry) => entry.kind },
+    {
+      key: "title",
+      header: "Title",
+      render: (entry) => (
+        <Button variant="quiet" onClick={() => setOpenReportId(entry.reportId)}>
+          {entry.title}
+        </Button>
+      ),
+    },
+    { key: "state", header: "State", render: (entry) => <StatusPill state={entry.state} /> },
+  ];
+
   return (
     <section aria-label="Event Log and Reports">
       <Tabs ariaLabel="Event Log and Reports tabs" tabs={TABS} active={tab} onChange={setTab} />
       {tab === "event-log" && (
-        <ul aria-label="Table Event Log">
-          {(eventLog?.entries ?? []).map((entry) => (
-            <li key={entry.id}>
-              {entry.recorded_at}: {entry.event}
-            </li>
-          ))}
-        </ul>
+        <Panel ariaLabel="Table Event Log">
+          <DataTable ariaLabel="Table Event Log" columns={eventLogColumns} rows={eventLog?.entries ?? []} rowKey={(entry) => entry.id} emptyMessage="No events yet." />
+        </Panel>
       )}
       {tab === "reports" && (
         <>
-          <ul aria-label="Reports">
-            {entries.map((entry) => (
-              <li key={entry.reportId}>
-                <label>
-                  <input
-                    type="checkbox"
-                    aria-label={`Select ${entry.kind} report "${entry.title}" for comparison`}
-                    checked={selectedForCompare.includes(entry.reportId)}
-                    disabled={!hasComparablePair}
-                    onChange={() => toggleSelectedForCompare(entry.reportId)}
-                  />
-                </label>
-                <Button variant="quiet" onClick={() => setOpenReportId(entry.reportId)}>
-                  {entry.kind}: {entry.title} ({entry.state})
-                </Button>
-              </li>
-            ))}
-          </ul>
+          <Panel ariaLabel="Reports">
+            <DataTable ariaLabel="Reports" columns={reportColumns} rows={entries} rowKey={(entry) => entry.reportId} emptyMessage="No Reports yet." />
+          </Panel>
 
           {/* Stage 2B item 8: pick two same-kind reports, generate a real
              Comparison Report (INV-016-enforced server-side by

@@ -1,4 +1,5 @@
 import type { Project } from "../../utils/ipc";
+import { formatTimestamp } from "../../utils/format";
 import { IdChip, Panel } from "../ui";
 
 interface Props {
@@ -27,7 +28,7 @@ export function ProjectProperties({ project }: Props) {
           <dt>Name</dt>
           <dd>{project.name}</dd>
           <dt>Created at</dt>
-          <dd className="mono">{project.created_at}</dd>
+          <dd>{formatTimestamp(project.created_at)}</dd>
           <dt>Datasets</dt>
           <dd className="mono">{project.dataset_ids.length}</dd>
           <dt>Operation Log entries</dt>

@@ -2,16 +2,18 @@ import { useState, type FormEvent } from "react";
 
 import { clearTableSearch, refreshTableRepository, searchTables } from "../../utils/ipc";
 import type { Table } from "../../utils/ipc";
-import { Button, fieldControlClass } from "../ui";
+import { formatTimestamp } from "../../utils/format";
+import { Button, DataTable, Panel, StatusPill, Tabs, fieldControlClass } from "../ui";
+import type { DataTableColumn, TabDef } from "../ui";
 
 type NavigatorView = "All Available Tables" | "Recent Tables" | "Archived Tables" | "Registered/Unavailable Tables" | "Search Results";
 
-const REQUIRED_V1_VIEWS: NavigatorView[] = [
-  "All Available Tables",
-  "Recent Tables",
-  "Archived Tables",
-  "Registered/Unavailable Tables",
-  "Search Results",
+const VIEWS: TabDef<NavigatorView>[] = [
+  { id: "All Available Tables", label: "All Available Tables", testId: "nav-view-all" },
+  { id: "Recent Tables", label: "Recent Tables", testId: "nav-view-recent" },
+  { id: "Archived Tables", label: "Archived Tables", testId: "nav-view-archived" },
+  { id: "Registered/Unavailable Tables", label: "Registered/Unavailable Tables", testId: "nav-view-registered" },
+  { id: "Search Results", label: "Search Results", testId: "nav-view-search-results" },
 ];
 
 interface Props {
@@ -41,7 +43,9 @@ function tablesForView(view: NavigatorView, tables: Table[], searchResults: Tabl
 }
 
 // Stage 5 item 3: plain-language labels (command names survive only as
-// `data-testid`).
+// `data-testid`). Item 4: the Main Table List now shows
+// TABLE_REPOSITORY_DESIGN_SPEC.md §3.8's minimum columns through the
+// shared DataTable, instead of one flattened name string per row.
 export function TableNavigator({ tables, selectedTableId, onSelect, onTablesChanged }: Props) {
   const [view, setView] = useState<NavigatorView>("All Available Tables");
   const [query, setQuery] = useState("");
@@ -69,38 +73,48 @@ export function TableNavigator({ tables, selectedTableId, onSelect, onTablesChan
 
   const visible = tablesForView(view, tables, searchResults);
 
+  const columns: DataTableColumn<Table>[] = [
+    {
+      key: "name",
+      header: "Table",
+      render: (t) => (
+        <Button variant="quiet" aria-current={selectedTableId === t.id} onClick={() => onSelect(t.id)}>
+          {t.descriptive_metadata.table_name}
+        </Button>
+      ),
+    },
+    { key: "state", header: "State", render: (t) => <StatusPill state={t.admin_state.table_state} /> },
+    { key: "source", header: "Source", render: (t) => t.source_provenance.source_type },
+    { key: "rows", header: "Rows", numeric: true, render: (t) => t.table_data_ref.row_count },
+    { key: "columns", header: "Columns", numeric: true, render: (t) => t.schema_ref.schema.columns.length },
+    { key: "created", header: "Created", render: (t) => formatTimestamp(t.created_at) },
+  ];
+
   return (
     <nav aria-label="Table Navigator">
-      <h2>Table Navigator</h2>
-      <form onSubmit={handleSearch}>
-        <label htmlFor="table-search-input">Search tables</label>
-        <input id="table-search-input" className={fieldControlClass} value={query} onChange={(event) => setQuery(event.target.value)} />
-        <Button testId="table.search" type="submit">
-          Search
+      <Panel title="Table Navigator">
+        <form onSubmit={handleSearch}>
+          <label htmlFor="table-search-input">Search tables</label>
+          <input id="table-search-input" className={fieldControlClass} value={query} onChange={(event) => setQuery(event.target.value)} />
+          <Button testId="table.search" type="submit">
+            Search
+          </Button>
+          <Button testId="table.clear_search" variant="quiet" onClick={handleClearSearch}>
+            Clear
+          </Button>
+        </form>
+        <Button testId="table.refresh_repository" variant="quiet" onClick={handleRefresh}>
+          Refresh
         </Button>
-        <Button testId="table.clear_search" variant="quiet" onClick={handleClearSearch}>
-          Clear
-        </Button>
-      </form>
-      <Button testId="table.refresh_repository" variant="quiet" onClick={handleRefresh}>
-        Refresh
-      </Button>
-      <div role="tablist" aria-label="Table Navigator views">
-        {REQUIRED_V1_VIEWS.map((v) => (
-          <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)}>
-            {v}
-          </button>
-        ))}
-      </div>
-      <ul aria-label={`${view} list`}>
-        {visible.map((t) => (
-          <li key={t.id}>
-            <Button variant="quiet" aria-current={selectedTableId === t.id} onClick={() => onSelect(t.id)}>
-              {t.descriptive_metadata.table_name} ({t.admin_state.table_state})
-            </Button>
-          </li>
-        ))}
-      </ul>
+        <Tabs ariaLabel="Table Navigator views" tabs={VIEWS} active={view} onChange={setView} />
+        <DataTable
+          ariaLabel={`${view} list`}
+          columns={columns}
+          rows={visible}
+          rowKey={(t) => t.id}
+          emptyMessage="No Tables in this view."
+        />
+      </Panel>
     </nav>
   );
 }

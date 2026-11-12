@@ -66,4 +66,21 @@ describe("TableNavigator", () => {
     expect(invokeMock).toHaveBeenCalledWith("refresh_table_repository", {});
     await waitFor(() => expect(onTablesChanged).toHaveBeenCalledTimes(2));
   });
+
+  it("Stage 5 item 4: shows the spec's minimum columns, including a human date, never a raw epoch number", () => {
+    const table = makeTable({
+      id: "a",
+      descriptive_metadata: { table_name: "orders", data_dictionary_id: null },
+      source_provenance: { source_label: "orders.csv", source_type: "Csv" },
+      table_data_ref: { content_ref: "ref", data_fingerprint: "fp", row_count: 42 },
+      created_at: 1_700_000_000_000,
+    });
+
+    render(<TableNavigator tables={[table]} selectedTableId={null} onSelect={() => {}} onTablesChanged={() => {}} />);
+
+    expect(screen.getByText("Available")).toBeInTheDocument();
+    expect(screen.getByText("Csv")).toBeInTheDocument();
+    expect(screen.getByText("42")).toBeInTheDocument();
+    expect(screen.queryByText("1700000000000")).not.toBeInTheDocument();
+  });
 });
