@@ -20,12 +20,15 @@ describe("ExportDatasetDialog", () => {
     invokeMock.mockResolvedValueOnce(table);
 
     render(<ExportDatasetDialog dataset={dataset} onClose={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "dataset.export_as_table" }));
+    fireEvent.click(screen.getByTestId("dataset.export_as_table"));
 
     expect(invokeMock).toHaveBeenCalledWith("export_dataset_as_table", { datasetId: "d1", tableName: "orders" });
-    const dl = await screen.findByLabelText("Exported Table");
-    expect(dl).toHaveTextContent("t-exported");
-    expect(dl).toHaveTextContent("fp-exported");
+    // IdChip shortens the visible text but always carries the real,
+    // untruncated value in its `title` — real data either way, never
+    // guessed.
+    await screen.findByLabelText("Exported Table");
+    expect(screen.getByTitle("t-exported")).toBeInTheDocument();
+    expect(screen.getByTitle("fp-exported")).toBeInTheDocument();
   });
 
   it("exporting identical content twice reflects one real Table (same id/fingerprint both times), never implying two independent exports", async () => {
@@ -34,13 +37,12 @@ describe("ExportDatasetDialog", () => {
     invokeMock.mockResolvedValue(table);
 
     render(<ExportDatasetDialog dataset={dataset} onClose={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "dataset.export_as_table" }));
+    fireEvent.click(screen.getByTestId("dataset.export_as_table"));
     await screen.findByLabelText("Exported Table");
-    fireEvent.click(screen.getByRole("button", { name: "dataset.export_as_table" }));
-    const dl = await screen.findByLabelText("Exported Table");
+    fireEvent.click(screen.getByTestId("dataset.export_as_table"));
+    await screen.findByLabelText("Exported Table");
 
-    expect(dl).toHaveTextContent("t-dedup");
-    expect(screen.getAllByText("t-dedup")).toHaveLength(1);
+    expect(screen.getAllByTitle("t-dedup")).toHaveLength(1);
   });
 
   it("Close calls onClose without dispatching any command", () => {

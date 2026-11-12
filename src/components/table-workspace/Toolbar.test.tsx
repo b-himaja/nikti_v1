@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ALLOWED_ACTIONS_BY_STATE, makeAllowedActions, makeDataset, makeTable } from "../../test/fixtures";
 import { useUiStore } from "../../store/uiStore";
+import { ToastProvider } from "../ui";
 import { Toolbar } from "./Toolbar";
+import type { ComponentProps } from "react";
 
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({
@@ -32,6 +34,18 @@ function mockInvoke(responses: Record<string, unknown>) {
   });
 }
 
+// Stage 5 item 3: Toolbar now calls `useToast()`, so every render needs
+// a real `<ToastProvider>` ancestor — the same requirement any real
+// caller (TableRepositoryWorkspace, wrapped by the app-wide provider in
+// main.tsx) already satisfies.
+function renderToolbar(props: ComponentProps<typeof Toolbar>) {
+  return render(
+    <ToastProvider>
+      <Toolbar {...props} />
+    </ToastProvider>,
+  );
+}
+
 beforeEach(() => {
   mockInvoke({});
 });
@@ -43,24 +57,34 @@ afterEach(() => {
 });
 
 describe("Toolbar", () => {
-  it("dispatches table.archive with the real command name/args and renders the real response", async () => {
+  it("dispatches table.archive with the real command name/args and shows a real success toast naming the Table", async () => {
     const archived = makeTable({ admin_state: { table_state: "Archived", table_event_log_id: "e", archived_at: 2000 } });
     mockInvoke({ archive_table: archived });
 
-    render(<Toolbar tableId={archived.id} allowed={makeAllowedActions({ archive: true })} onAfterAction={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "table.archive" }));
+    renderToolbar({ tableId: archived.id, allowed: makeAllowedActions({ archive: true }), onAfterAction: () => {} });
+    fireEvent.click(screen.getByTestId("table.archive"));
 
     expect(invokeMock).toHaveBeenCalledWith("archive_table", { tableId: archived.id });
-    expect(await screen.findByText(new RegExp(archived.admin_state.table_state))).toBeInTheDocument();
+    expect(await screen.findByText(new RegExp(`Archived "${archived.descriptive_metadata.table_name}"`))).toBeInTheDocument();
   });
 
-  it("every button dispatches exactly one command — no inline logic on click", () => {
-    render(<Toolbar tableId="t1" allowed={makeAllowedActions()} onAfterAction={() => {}} />);
-    // Each button label is literally the canonical command name, and the
-    // rendering tests above/below confirm each click maps to exactly the
-    // one matching invoke() call — never two, never a different command.
-    for (const label of ["table.import", "table.reimport_as_new", "table.open_readonly", "table.open_dictionary", "table.archive", "table.copy_id"]) {
-      expect(screen.getByRole("button", { name: label })).toBeInTheDocument();
+  it("every button dispatches exactly one command — no inline logic on click — and shows a plain-language label, never the bare command name", () => {
+    renderToolbar({ tableId: "t1", allowed: makeAllowedActions(), onAfterAction: () => {} });
+    // Each testid is the canonical command name (stable for the E2E
+    // harness); the visible text is human, never that same string.
+    const expectedLabels: Record<string, string> = {
+      "table.import": "Import CSV",
+      "table.reimport_as_new": "Re-import as New",
+      "table.open_readonly": "Open Read-Only",
+      "table.open_dictionary": "Open Data Dictionary",
+      "table.archive": "Archive",
+      "table.copy_id": "Copy Table ID",
+    };
+    for (const [testId, label] of Object.entries(expectedLabels)) {
+      const el = screen.getByTestId(testId);
+      expect(el).toBeInTheDocument();
+      expect(el).toHaveTextContent(label);
+      expect(el).not.toHaveTextContent(testId);
     }
   });
 
@@ -85,12 +109,12 @@ describe("Toolbar", () => {
         // "no project selected yet" case is covered by its own dedicated
         // test below.
         mockInvoke({ list_projects: [{ project_id: "p1", name: "P", dataset_count: 0, created_at: 1_000 }] });
-        render(<Toolbar tableId="t1" allowed={allowed} onAfterAction={() => {}} />);
-        const select = await screen.findByLabelText("Target project for table.load_into_project");
+        renderToolbar({ tableId: "t1", allowed, onAfterAction: () => {} });
+        const select = await screen.findByLabelText("Target project");
         fireEvent.change(select, { target: { value: "p1" } });
 
-        for (const [label, key] of gatedButtons) {
-          const button = screen.getByRole("button", { name: label });
+        for (const [testId, key] of gatedButtons) {
+          const button = screen.getByTestId(testId);
           const expected = !allowed[key];
           expect(button).toHaveProperty("disabled", expected);
         }
@@ -98,24 +122,24 @@ describe("Toolbar", () => {
     }
 
     it("table.load_into_project is additionally disabled while no target project is selected, even when otherwise allowed", () => {
-      render(<Toolbar tableId="t1" allowed={makeAllowedActions({ load_into_project: true })} onAfterAction={() => {}} />);
-      expect(screen.getByRole("button", { name: "table.load_into_project" })).toHaveProperty("disabled", true);
+      renderToolbar({ tableId: "t1", allowed: makeAllowedActions({ load_into_project: true }), onAfterAction: () => {} });
+      expect(screen.getByTestId("table.load_into_project")).toHaveProperty("disabled", true);
     });
   });
 
   it("no selection disables every table-scoped button, including ones not gated by AllowedActions", () => {
-    render(<Toolbar tableId={null} allowed={null} onAfterAction={() => {}} />);
-    for (const label of ["table.reimport_as_new", "table.open_readonly", "table.open_dictionary", "table.retry_availability_check", "table.copy_id"]) {
-      expect(screen.getByRole("button", { name: label })).toHaveProperty("disabled", true);
+    renderToolbar({ tableId: null, allowed: null, onAfterAction: () => {} });
+    for (const testId of ["table.reimport_as_new", "table.open_readonly", "table.open_dictionary", "table.retry_availability_check", "table.copy_id"]) {
+      expect(screen.getByTestId(testId)).toHaveProperty("disabled", true);
     }
     // table.import needs no table selected at all — it's how a Table
     // starts existing in the first place.
-    expect(screen.getByRole("button", { name: "table.import" })).toHaveProperty("disabled", false);
+    expect(screen.getByTestId("table.import")).toHaveProperty("disabled", false);
   });
 
   it("populates the target-project select from the real list_projects response", async () => {
     mockInvoke({ list_projects: [{ project_id: "p1", name: "Orders Project", dataset_count: 2, created_at: 1_000 }] });
-    render(<Toolbar tableId="t1" allowed={makeAllowedActions({ load_into_project: true })} onAfterAction={() => {}} />);
+    renderToolbar({ tableId: "t1", allowed: makeAllowedActions({ load_into_project: true }), onAfterAction: () => {} });
 
     expect(await screen.findByRole("option", { name: "Orders Project" })).toBeInTheDocument();
   });
@@ -126,13 +150,13 @@ describe("Toolbar", () => {
       list_projects: [{ project_id: "p1", name: "Orders Project", dataset_count: 0, created_at: 1_000 }],
       load_table_into_project: dataset,
     });
-    render(<Toolbar tableId="t1" allowed={makeAllowedActions({ load_into_project: true })} onAfterAction={() => {}} />);
+    renderToolbar({ tableId: "t1", allowed: makeAllowedActions({ load_into_project: true }), onAfterAction: () => {} });
 
-    const select = await screen.findByLabelText("Target project for table.load_into_project");
+    const select = await screen.findByLabelText("Target project");
     fireEvent.change(select, { target: { value: "p1" } });
-    fireEvent.click(screen.getByRole("button", { name: "table.load_into_project" }));
+    fireEvent.click(screen.getByTestId("table.load_into_project"));
 
-    await screen.findByText(/table\.load_into_project/);
+    await screen.findByText(/Loaded into Project/);
     expect(invokeMock).toHaveBeenCalledWith("load_table_into_project", { tableId: "t1", projectId: "p1" });
     // The hand-off itself: the real Dataset the command returned — not a
     // guessed/default one — is what Project Workspace will read.
@@ -142,55 +166,56 @@ describe("Toolbar", () => {
   });
 
   it("Stage 2A item 2: table.route_inspection is always disabled with an honest tooltip, regardless of AllowedActions — manual re-inspection is a deliberate non-goal (CLAUDE.md INV-011), not a gated-by-state feature", () => {
-    render(<Toolbar tableId="t1" allowed={makeAllowedActions({ route_inspection: true })} onAfterAction={() => {}} />);
-    const button = screen.getByRole("button", { name: "table.route_inspection" });
+    renderToolbar({ tableId: "t1", allowed: makeAllowedActions({ route_inspection: true }), onAfterAction: () => {} });
+    const button = screen.getByTestId("table.route_inspection");
     expect(button).toHaveProperty("disabled", true);
     expect(button).toHaveAttribute("title", expect.stringContaining("Inspection is automatic and non-configurable"));
   });
 
   describe("Stage 2A item 1: real file picker for table.import/reimport_as_new", () => {
-    it("table.import: picking a real .csv path calls import_table with that exact path, never a hardcoded empty string", async () => {
+    it("table.import: picking a real .csv path calls import_table with that exact path, never a hardcoded empty string, and the toast names the file not the full path", async () => {
       const table = makeTable();
       openDialogMock.mockResolvedValue("/home/user/orders.csv");
       mockInvoke({ import_table: table });
-      render(<Toolbar tableId={null} allowed={null} onAfterAction={() => {}} />);
+      renderToolbar({ tableId: null, allowed: null, onAfterAction: () => {} });
 
-      fireEvent.click(screen.getByRole("button", { name: "table.import" }));
+      fireEvent.click(screen.getByTestId("table.import"));
 
-      await screen.findByText(/table\.import/);
+      const toast = await screen.findByText(/Imported/);
       expect(invokeMock).toHaveBeenCalledWith("import_table", { uri: "/home/user/orders.csv" });
+      expect(toast.textContent).not.toContain("/home/user");
     });
 
     it("Stage 3 item 1: table.import uses the real e2e_test_only_import_path override when set, never opening the native dialog", async () => {
       const table = makeTable();
       mockInvoke({ import_table: table, e2e_test_only_import_path: "/home/user/demo/orders_messy.csv" });
-      render(<Toolbar tableId={null} allowed={null} onAfterAction={() => {}} />);
+      renderToolbar({ tableId: null, allowed: null, onAfterAction: () => {} });
 
-      fireEvent.click(screen.getByRole("button", { name: "table.import" }));
+      fireEvent.click(screen.getByTestId("table.import"));
 
-      await screen.findByText(/table\.import/);
+      await screen.findByText(/Imported/);
       expect(invokeMock).toHaveBeenCalledWith("import_table", { uri: "/home/user/demo/orders_messy.csv" });
       expect(openDialogMock).not.toHaveBeenCalled();
     });
 
     it("table.import: picking a non-csv file shows the honest Excel-unavailable message and never calls import_table", async () => {
       openDialogMock.mockResolvedValue("/home/user/orders.xlsx");
-      render(<Toolbar tableId={null} allowed={null} onAfterAction={() => {}} />);
+      renderToolbar({ tableId: null, allowed: null, onAfterAction: () => {} });
 
-      fireEvent.click(screen.getByRole("button", { name: "table.import" }));
+      fireEvent.click(screen.getByTestId("table.import"));
 
       await screen.findByText(/Excel import is not available in this version/);
       expect(invokeMock).not.toHaveBeenCalledWith("import_table", expect.anything());
     });
 
-    it("table.import: cancelling the picker (null) calls neither the message update nor import_table", async () => {
+    it("table.import: cancelling the picker (null) never calls import_table and never shows a toast", async () => {
       openDialogMock.mockResolvedValue(null);
-      render(<Toolbar tableId={null} allowed={null} onAfterAction={() => {}} />);
+      renderToolbar({ tableId: null, allowed: null, onAfterAction: () => {} });
 
-      fireEvent.click(screen.getByRole("button", { name: "table.import" }));
+      fireEvent.click(screen.getByTestId("table.import"));
 
       await Promise.resolve();
-      expect(screen.getByRole("status")).toHaveTextContent("(no command run yet)");
+      expect(screen.queryByRole("status")).not.toBeInTheDocument();
       expect(invokeMock).not.toHaveBeenCalledWith("import_table", expect.anything());
     });
 
@@ -198,11 +223,11 @@ describe("Toolbar", () => {
       const table = makeTable();
       openDialogMock.mockResolvedValue("/home/user/orders_v2.csv");
       mockInvoke({ reimport_table_as_new: table });
-      render(<Toolbar tableId="t1" allowed={makeAllowedActions()} onAfterAction={() => {}} />);
+      renderToolbar({ tableId: "t1", allowed: makeAllowedActions(), onAfterAction: () => {} });
 
-      fireEvent.click(screen.getByRole("button", { name: "table.reimport_as_new" }));
+      fireEvent.click(screen.getByTestId("table.reimport_as_new"));
 
-      await screen.findByText(/table\.reimport_as_new/);
+      await screen.findByText(/Re-imported as a new Table/);
       expect(invokeMock).toHaveBeenCalledWith("reimport_table_as_new", { originalTableId: "t1", uri: "/home/user/orders_v2.csv" });
     });
   });
@@ -212,11 +237,11 @@ describe("Toolbar", () => {
     mockInvoke({
       create_project_from_table: [{ id: "p2", name: "New Project", created_at: 1_000, dataset_ids: ["d2"], operation_log: { entries: [] } }, dataset],
     });
-    render(<Toolbar tableId="t1" allowed={makeAllowedActions({ load_into_project: true })} onAfterAction={() => {}} />);
+    renderToolbar({ tableId: "t1", allowed: makeAllowedActions({ load_into_project: true }), onAfterAction: () => {} });
 
-    fireEvent.click(screen.getByRole("button", { name: "table.create_project_from_table" }));
+    fireEvent.click(screen.getByTestId("table.create_project_from_table"));
 
-    await screen.findByText(/table\.create_project_from_table/);
+    await screen.findByText(/Created Project "New Project"/);
     expect(useUiStore.getState().activeWorkspace).toBe("project");
     expect(useUiStore.getState().activeProjectId).toBe("p2");
     expect(useUiStore.getState().handoffDataset).toEqual(dataset);

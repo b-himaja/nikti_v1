@@ -2,7 +2,17 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useUiStore } from "../store/uiStore";
+import { ToastProvider } from "../components/ui";
 import { AnalysisRulesetManager } from "./AnalysisRulesetManager";
+
+// Stage 5 item 3: the Manager now calls `useToast()`.
+function renderManager() {
+  return render(
+    <ToastProvider>
+      <AnalysisRulesetManager />
+    </ToastProvider>,
+  );
+}
 
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({
@@ -29,7 +39,7 @@ afterEach(() => {
 describe("AnalysisRulesetManager", () => {
   it("Back dispatches the real navigateBack action, returning to whichever screen opened it", () => {
     useUiStore.setState({ activeWorkspace: "analysis-ruleset-manager", previousWorkspace: "table-repository" });
-    render(<AnalysisRulesetManager />);
+    renderManager();
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
 
@@ -43,7 +53,7 @@ describe("AnalysisRulesetManager", () => {
       list_analysis_ruleset_versions: [{ ruleset_version_id: "v1", version_number: 1, state: "Draft", procedure_count: 1 }],
       get_analysis_ruleset_version_procedures: [],
     });
-    render(<AnalysisRulesetManager />);
+    renderManager();
 
     fireEvent.change(await screen.findByLabelText("Open existing ruleset"), { target: { value: "r1" } });
     fireEvent.change(await screen.findByLabelText("Ruleset version"), { target: { value: "v1" } });
@@ -54,11 +64,11 @@ describe("AnalysisRulesetManager", () => {
   it("ruleset.create dispatches create_analysis_ruleset with the real name/description and selects the newly created ruleset", async () => {
     const created = { ruleset_id: "r1", name: "New Ruleset", state: "Draft" };
     mockInvoke({ create_analysis_ruleset: created, list_analysis_ruleset_versions: [] });
-    render(<AnalysisRulesetManager />);
+    renderManager();
 
     fireEvent.change(screen.getByLabelText("New ruleset name"), { target: { value: "New Ruleset" } });
     fireEvent.change(screen.getByLabelText("New ruleset description"), { target: { value: "a desc" } });
-    fireEvent.click(screen.getByRole("button", { name: "ruleset.create" }));
+    fireEvent.click(screen.getByTestId("ruleset.create"));
 
     expect(invokeMock).toHaveBeenCalledWith("create_analysis_ruleset", { name: "New Ruleset", description: "a desc", tags: [] });
     await waitFor(() => expect((screen.getByLabelText("Open existing ruleset") as HTMLSelectElement).value).toBe("r1"));
@@ -90,7 +100,7 @@ describe("AnalysisRulesetManager", () => {
       save_analysis_ruleset_draft: diagnostics,
     });
 
-    render(<AnalysisRulesetManager />);
+    renderManager();
 
     fireEvent.change(await screen.findByLabelText("Open existing ruleset"), { target: { value: "r1" } });
     fireEvent.change(await screen.findByLabelText("Ruleset version"), { target: { value: "v1" } });
@@ -100,7 +110,7 @@ describe("AnalysisRulesetManager", () => {
     fireEvent.change(screen.getByLabelText("New procedure name"), { target: { value: "New Procedure" } });
     fireEvent.change(screen.getByLabelText("Procedure parameters JSON"), { target: { value: '{"ColumnPropertyExplorer":{"columns":["amount"]}}' } });
     fireEvent.change(screen.getByLabelText("Procedure target columns"), { target: { value: "amount" } });
-    fireEvent.click(screen.getByRole("button", { name: "ruleset.add_procedure" }));
+    fireEvent.click(screen.getByTestId("ruleset.add_procedure"));
 
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith("save_analysis_ruleset_draft", {
@@ -121,7 +131,7 @@ describe("AnalysisRulesetManager", () => {
       list_analysis_ruleset_versions: [{ ruleset_version_id: "v1", version_number: 1, state: "Draft", procedure_count: 1 }],
       get_analysis_ruleset_version_procedures: [],
     });
-    render(<AnalysisRulesetManager />);
+    renderManager();
 
     fireEvent.change(await screen.findByLabelText("Open existing ruleset"), { target: { value: "r1" } });
     fireEvent.change(await screen.findByLabelText("Ruleset version"), { target: { value: "v1" } });
@@ -129,9 +139,9 @@ describe("AnalysisRulesetManager", () => {
 
     fireEvent.change(screen.getByLabelText("New procedure name"), { target: { value: "Bad procedure" } });
     fireEvent.change(screen.getByLabelText("Procedure parameters JSON"), { target: { value: "not valid json" } });
-    fireEvent.click(screen.getByRole("button", { name: "ruleset.add_procedure" }));
+    fireEvent.click(screen.getByTestId("ruleset.add_procedure"));
 
-    expect(await screen.findByText(/parameters must be valid JSON/)).toBeInTheDocument();
+    expect(await screen.findByText(/Parameters must be valid JSON/)).toBeInTheDocument();
     expect(invokeMock).not.toHaveBeenCalledWith("save_analysis_ruleset_draft", expect.anything());
   });
 
@@ -141,13 +151,13 @@ describe("AnalysisRulesetManager", () => {
       list_analysis_ruleset_versions: [{ ruleset_version_id: "v1", version_number: 1, state: "Active", procedure_count: 1 }],
       get_analysis_ruleset_version_procedures: [],
     });
-    render(<AnalysisRulesetManager />);
+    renderManager();
 
     fireEvent.change(await screen.findByLabelText("Open existing ruleset"), { target: { value: "r1" } });
     fireEvent.change(await screen.findByLabelText("Ruleset version"), { target: { value: "v1" } });
 
-    expect(await screen.findByRole("button", { name: "ruleset.release" })).toHaveProperty("disabled", true);
-    expect(screen.getByRole("button", { name: "ruleset.new_draft_from_version" })).toHaveProperty("disabled", false);
+    expect(await screen.findByTestId("ruleset.release")).toHaveProperty("disabled", true);
+    expect(screen.getByTestId("ruleset.new_draft_from_version")).toHaveProperty("disabled", false);
   });
 
   // Stage 3 item 1: same real defect as ValidationRulesetManager.test.tsx's
@@ -169,14 +179,14 @@ describe("AnalysisRulesetManager", () => {
       return Promise.resolve(undefined);
     });
 
-    render(<AnalysisRulesetManager />);
+    renderManager();
     fireEvent.change(await screen.findByLabelText("Open existing ruleset"), { target: { value: "r1" } });
     fireEvent.change(await screen.findByLabelText("Ruleset version"), { target: { value: "v1" } });
-    expect(await screen.findByRole("button", { name: "ruleset.release" })).toHaveProperty("disabled", false);
+    expect(await screen.findByTestId("ruleset.release")).toHaveProperty("disabled", false);
 
-    fireEvent.click(screen.getByRole("button", { name: "ruleset.release" }));
+    fireEvent.click(screen.getByTestId("ruleset.release"));
 
-    await waitFor(() => expect(screen.getByRole("button", { name: "ruleset.release" })).toHaveProperty("disabled", true));
+    await waitFor(() => expect(screen.getByTestId("ruleset.release")).toHaveProperty("disabled", true));
   });
 
   it("AP-001's enable/delete controls are disabled even on a Draft version — the UI never invites a request the server would reject anyway", async () => {
@@ -199,13 +209,13 @@ describe("AnalysisRulesetManager", () => {
       list_analysis_ruleset_versions: [{ ruleset_version_id: "v1", version_number: 1, state: "Draft", procedure_count: 1 }],
       get_analysis_ruleset_version_procedures: procedures,
     });
-    render(<AnalysisRulesetManager />);
+    renderManager();
 
     fireEvent.change(await screen.findByLabelText("Open existing ruleset"), { target: { value: "r1" } });
     fireEvent.change(await screen.findByLabelText("Ruleset version"), { target: { value: "v1" } });
     await screen.findByText("Scope & Variable Role Setup");
 
     expect(screen.getByRole("button", { name: "enabled" })).toHaveProperty("disabled", true);
-    expect(screen.getByRole("button", { name: "ruleset.delete_procedure" })).toHaveProperty("disabled", true);
+    expect(screen.getByTestId("ruleset.delete_procedure")).toHaveProperty("disabled", true);
   });
 });

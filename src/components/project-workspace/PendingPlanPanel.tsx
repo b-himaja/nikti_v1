@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { loadPendingPlan, runPendingPlan, savePendingPlan } from "../../utils/ipc";
 import type { Dataset, PendingTransformationPlan } from "../../utils/ipc";
+import { Button, fieldControlClass, Panel, useToast } from "../ui";
 
 interface Props {
   projectId: string | null;
@@ -20,16 +21,16 @@ export function PendingPlanPanel({ projectId, dataset, onDatasetChange }: Props)
   const [dropColumn, setDropColumn] = useState("");
   const [loadPlanId, setLoadPlanId] = useState("");
   const [plan, setPlan] = useState<PendingTransformationPlan | null>(null);
-  const [message, setMessage] = useState("(no command run yet)");
+  const { show } = useToast();
 
   async function handleSave() {
     if (!projectId || !dataset) return;
     try {
       const saved = await savePendingPlan(projectId, dataset.id, planName, [{ DropColumns: { columns: [dropColumn] } }]);
       setPlan(saved);
-      setMessage(`pending_plan.save: ${JSON.stringify(saved)}`);
+      show(`Saved plan "${saved.name}".`);
     } catch (err) {
-      setMessage(`pending_plan.save: ${String(err)}`);
+      show(String(err), "error");
     }
   }
 
@@ -37,9 +38,9 @@ export function PendingPlanPanel({ projectId, dataset, onDatasetChange }: Props)
     try {
       const loaded = await loadPendingPlan(loadPlanId);
       setPlan(loaded);
-      setMessage(`pending_plan.load: ${JSON.stringify(loaded)}`);
+      show(`Loaded plan "${loaded.name}".`);
     } catch (err) {
-      setMessage(`pending_plan.load: ${String(err)}`);
+      show(String(err), "error");
     }
   }
 
@@ -48,9 +49,9 @@ export function PendingPlanPanel({ projectId, dataset, onDatasetChange }: Props)
     try {
       const updated = await runPendingPlan(plan.id);
       onDatasetChange(updated);
-      setMessage(`pending_plan.run: ${JSON.stringify(updated)}`);
+      show(`Plan applied — new Dataset "${updated.name}" created.`);
     } catch (err) {
-      setMessage(`pending_plan.run: ${String(err)}`);
+      show(String(err), "error");
     }
   }
 
@@ -58,15 +59,14 @@ export function PendingPlanPanel({ projectId, dataset, onDatasetChange }: Props)
     <section aria-label="Pending Plan Panel">
       <h2>Pending Plan</h2>
 
-      <fieldset>
-        <legend>pending_plan.save</legend>
+      <Panel title="Save Plan">
         <label>
           name
-          <input aria-label="name for pending_plan.save" value={planName} onChange={(e) => setPlanName(e.target.value)} />
+          <input className={fieldControlClass} aria-label="name for pending_plan.save" value={planName} onChange={(e) => setPlanName(e.target.value)} />
         </label>
         <label>
           column to drop
-          <select aria-label="column for pending_plan.save" value={dropColumn} onChange={(e) => setDropColumn(e.target.value)}>
+          <select className={fieldControlClass} aria-label="column for pending_plan.save" value={dropColumn} onChange={(e) => setDropColumn(e.target.value)}>
             <option value="">(select a column)</option>
             {(dataset?.schema.columns ?? []).map((c) => (
               <option key={c.name} value={c.name}>
@@ -75,21 +75,20 @@ export function PendingPlanPanel({ projectId, dataset, onDatasetChange }: Props)
             ))}
           </select>
         </label>
-        <button type="button" disabled={!projectId || !dataset || !planName || !dropColumn} onClick={handleSave}>
-          pending_plan.save
-        </button>
-      </fieldset>
+        <Button testId="pending_plan.save" disabled={!projectId || !dataset || !planName || !dropColumn} onClick={handleSave}>
+          Save Plan
+        </Button>
+      </Panel>
 
-      <fieldset>
-        <legend>pending_plan.load</legend>
+      <Panel title="Load Plan">
         <label>
           plan_id
-          <input aria-label="plan_id for pending_plan.load" value={loadPlanId} onChange={(e) => setLoadPlanId(e.target.value)} />
+          <input className={fieldControlClass} aria-label="plan_id for pending_plan.load" value={loadPlanId} onChange={(e) => setLoadPlanId(e.target.value)} />
         </label>
-        <button type="button" disabled={!loadPlanId} onClick={handleLoad}>
-          pending_plan.load
-        </button>
-      </fieldset>
+        <Button testId="pending_plan.load" disabled={!loadPlanId} onClick={handleLoad}>
+          Load Plan
+        </Button>
+      </Panel>
 
       {plan && (
         <dl aria-label="Loaded Pending Plan">
@@ -104,11 +103,9 @@ export function PendingPlanPanel({ projectId, dataset, onDatasetChange }: Props)
         </dl>
       )}
 
-      <button type="button" disabled={!plan} onClick={handleRun}>
-        pending_plan.run
-      </button>
-
-      <p role="status">{message}</p>
+      <Button testId="pending_plan.run" disabled={!plan} onClick={handleRun}>
+        Run Plan
+      </Button>
     </section>
   );
 }

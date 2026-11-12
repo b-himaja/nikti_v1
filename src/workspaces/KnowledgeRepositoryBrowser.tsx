@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { listAnalysisRulesetVersions, listAnalysisRulesets, listRecipeVersions, listRecipes, listValidationRulesetVersions, listValidationRulesets } from "../utils/ipc";
 import type { AnalysisRulesetSummary, AnalysisRulesetVersionSummary, RecipeSummary, RecipeVersionSummary, ValidationRulesetSummary, ValidationRulesetVersionSummary } from "../utils/ipc";
 import { useUiStore } from "../store/uiStore";
+import { Button, StatusPill, Tabs, fieldControlClass } from "../components/ui";
+import type { TabDef } from "../components/ui";
 
 type Tab = "validation" | "analysis" | "recipes";
 
@@ -21,6 +23,8 @@ function matches(query: string, fields: (string | number)[]): boolean {
 // reference a given ruleset/recipe) is not tracked anywhere in this
 // codebase — shown honestly as "not tracked" rather than fabricated,
 // same pattern ProjectNavigator already uses for Recipe References.
+//
+// Stage 5 item 3: plain-language action labels.
 export function KnowledgeRepositoryBrowser() {
   const navigateBack = useUiStore((s) => s.navigateBack);
   const loadRulesetIntoManager = useUiStore((s) => s.loadRulesetIntoManager);
@@ -78,38 +82,34 @@ export function KnowledgeRepositoryBrowser() {
   const selectedAnalysis = analysisRulesets.find((r) => r.ruleset_id === selectedAnalysisId);
   const selectedRecipe = recipes.find((r) => r.recipe_id === selectedRecipeId);
 
+  const tabs: TabDef<Tab>[] = [
+    { id: "validation", label: `Validation Rulesets (${filteredValidation.length})`, testId: "tab-validation-rulesets" },
+    { id: "analysis", label: `Analysis Rulesets (${filteredAnalysis.length})`, testId: "tab-analysis-rulesets" },
+    { id: "recipes", label: `Recipes (${filteredRecipes.length})`, testId: "tab-recipes" },
+  ];
+
   return (
     <section aria-label="Knowledge Repository Browser">
       <h1>Knowledge Repository</h1>
-      <button type="button" onClick={navigateBack}>
+      <Button variant="quiet" onClick={navigateBack}>
         Back
-      </button>
+      </Button>
 
       <label>
         Search (name / id / tag)
-        <input aria-label="Search Knowledge Repository" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input className={fieldControlClass} aria-label="Search Knowledge Repository" value={query} onChange={(e) => setQuery(e.target.value)} />
       </label>
 
-      <div role="tablist" aria-label="Knowledge Repository sections">
-        <button type="button" aria-pressed={tab === "validation"} onClick={() => setTab("validation")}>
-          Validation Rulesets ({filteredValidation.length})
-        </button>
-        <button type="button" aria-pressed={tab === "analysis"} onClick={() => setTab("analysis")}>
-          Analysis Rulesets ({filteredAnalysis.length})
-        </button>
-        <button type="button" aria-pressed={tab === "recipes"} onClick={() => setTab("recipes")}>
-          Recipes ({filteredRecipes.length})
-        </button>
-      </div>
+      <Tabs ariaLabel="Knowledge Repository sections" tabs={tabs} active={tab} onChange={setTab} />
 
       {tab === "validation" && (
         <div style={{ display: "flex", gap: "1rem" }}>
           <ul aria-label="Validation Ruleset list">
             {filteredValidation.map((r) => (
               <li key={r.ruleset_id}>
-                <button type="button" onClick={() => setSelectedValidationId(r.ruleset_id)}>
+                <Button variant="quiet" onClick={() => setSelectedValidationId(r.ruleset_id)}>
                   {r.name} ({r.state})
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
@@ -117,13 +117,15 @@ export function KnowledgeRepositoryBrowser() {
             <section aria-label="Validation Ruleset details">
               <h2>{selectedValidation.name}</h2>
               <dl>
-                <dt>id</dt>
-                <dd>{selectedValidation.ruleset_id}</dd>
-                <dt>state</dt>
-                <dd>{selectedValidation.state}</dd>
-                <dt>dependencies</dt>
+                <dt>ID</dt>
+                <dd className="mono">{selectedValidation.ruleset_id}</dd>
+                <dt>State</dt>
+                <dd>
+                  <StatusPill state={selectedValidation.state} />
+                </dd>
+                <dt>Dependencies</dt>
                 <dd>not tracked</dd>
-                <dt>usage</dt>
+                <dt>Usage</dt>
                 <dd>not tracked</dd>
               </dl>
               <h3>Versions</h3>
@@ -134,12 +136,12 @@ export function KnowledgeRepositoryBrowser() {
                   </li>
                 ))}
               </ul>
-              <button type="button" onClick={() => loadRulesetIntoManager(selectedValidation.ruleset_id)}>
-                knowledge.load_into_manager
-              </button>
-              <button type="button" onClick={() => loadRulesetIntoRun("validation", selectedValidation.ruleset_id)}>
-                knowledge.load_into_run
-              </button>
+              <Button testId="knowledge.load_into_manager" onClick={() => loadRulesetIntoManager(selectedValidation.ruleset_id)}>
+                Open in Manager
+              </Button>
+              <Button testId="knowledge.load_into_run" variant="quiet" onClick={() => loadRulesetIntoRun("validation", selectedValidation.ruleset_id)}>
+                Use in Run
+              </Button>
             </section>
           )}
         </div>
@@ -150,9 +152,9 @@ export function KnowledgeRepositoryBrowser() {
           <ul aria-label="Analysis Ruleset list">
             {filteredAnalysis.map((r) => (
               <li key={r.ruleset_id}>
-                <button type="button" onClick={() => setSelectedAnalysisId(r.ruleset_id)}>
+                <Button variant="quiet" onClick={() => setSelectedAnalysisId(r.ruleset_id)}>
                   {r.name} ({r.state})
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
@@ -160,13 +162,15 @@ export function KnowledgeRepositoryBrowser() {
             <section aria-label="Analysis Ruleset details">
               <h2>{selectedAnalysis.name}</h2>
               <dl>
-                <dt>id</dt>
-                <dd>{selectedAnalysis.ruleset_id}</dd>
-                <dt>state</dt>
-                <dd>{selectedAnalysis.state}</dd>
-                <dt>dependencies</dt>
+                <dt>ID</dt>
+                <dd className="mono">{selectedAnalysis.ruleset_id}</dd>
+                <dt>State</dt>
+                <dd>
+                  <StatusPill state={selectedAnalysis.state} />
+                </dd>
+                <dt>Dependencies</dt>
                 <dd>not tracked</dd>
-                <dt>usage</dt>
+                <dt>Usage</dt>
                 <dd>not tracked</dd>
               </dl>
               <h3>Versions</h3>
@@ -177,11 +181,13 @@ export function KnowledgeRepositoryBrowser() {
                   </li>
                 ))}
               </ul>
-              {/* No Analysis Ruleset Manager exists yet (Stage 2B item 9,
-                 not done this stage) — only Load into Run applies. */}
-              <button type="button" onClick={() => loadRulesetIntoRun("analysis", selectedAnalysis.ruleset_id)}>
-                knowledge.load_into_run
-              </button>
+              {/* No Analysis Ruleset Manager entry point exists from here
+                 (ANALYSIS_DESIGN_SPEC.md §3.3/§3.4, INV-009's amendment:
+                 Table Repository is the only authoring entry point) —
+                 only Use in Run applies. */}
+              <Button testId="knowledge.load_into_run" variant="quiet" onClick={() => loadRulesetIntoRun("analysis", selectedAnalysis.ruleset_id)}>
+                Use in Run
+              </Button>
             </section>
           )}
         </div>
@@ -192,9 +198,9 @@ export function KnowledgeRepositoryBrowser() {
           <ul aria-label="Recipe list">
             {filteredRecipes.map((r) => (
               <li key={r.recipe_id}>
-                <button type="button" onClick={() => setSelectedRecipeId(r.recipe_id)}>
+                <Button variant="quiet" onClick={() => setSelectedRecipeId(r.recipe_id)}>
                   {r.name} ({r.state})
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
@@ -202,13 +208,15 @@ export function KnowledgeRepositoryBrowser() {
             <section aria-label="Recipe details">
               <h2>{selectedRecipe.name}</h2>
               <dl>
-                <dt>id</dt>
-                <dd>{selectedRecipe.recipe_id}</dd>
-                <dt>state</dt>
-                <dd>{selectedRecipe.state}</dd>
-                <dt>source_project_recipe_snapshot_id</dt>
-                <dd>{selectedRecipe.source_project_recipe_snapshot_id}</dd>
-                <dt>usage</dt>
+                <dt>ID</dt>
+                <dd className="mono">{selectedRecipe.recipe_id}</dd>
+                <dt>State</dt>
+                <dd>
+                  <StatusPill state={selectedRecipe.state} />
+                </dd>
+                <dt>Source Project Recipe Snapshot</dt>
+                <dd className="mono">{selectedRecipe.source_project_recipe_snapshot_id}</dd>
+                <dt>Usage</dt>
                 <dd>not tracked</dd>
               </dl>
               <h3>Versions</h3>

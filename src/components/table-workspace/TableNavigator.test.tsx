@@ -44,7 +44,7 @@ describe("TableNavigator", () => {
     render(<TableNavigator tables={[]} selectedTableId={null} onSelect={() => {}} onTablesChanged={() => {}} />);
 
     fireEvent.change(screen.getByLabelText("Search tables"), { target: { value: "matched" } });
-    fireEvent.click(screen.getByRole("button", { name: "table.search" }));
+    fireEvent.click(screen.getByTestId("table.search"));
 
     expect(await screen.findByText(/matched/)).toBeInTheDocument();
     expect(invokeMock).toHaveBeenCalledWith("search_tables", { query: "matched" });
@@ -57,12 +57,12 @@ describe("TableNavigator", () => {
 
     render(<TableNavigator tables={[]} selectedTableId={null} onSelect={() => {}} onTablesChanged={onTablesChanged} />);
 
-    fireEvent.click(screen.getByRole("button", { name: "table.clear_search" }));
+    fireEvent.click(screen.getByTestId("table.clear_search"));
     expect(invokeMock).toHaveBeenCalledWith("clear_table_search", {});
     await waitFor(() => expect(onTablesChanged).toHaveBeenCalledTimes(1));
 
     invokeMock.mockResolvedValueOnce([]); // refresh_table_repository
-    fireEvent.click(screen.getByRole("button", { name: "table.refresh_repository" }));
+    fireEvent.click(screen.getByTestId("table.refresh_repository"));
     expect(invokeMock).toHaveBeenCalledWith("refresh_table_repository", {});
     await waitFor(() => expect(onTablesChanged).toHaveBeenCalledTimes(2));
   });

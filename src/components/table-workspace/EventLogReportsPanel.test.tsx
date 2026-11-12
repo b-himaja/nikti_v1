@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { makeComparisonReport, makeEventLog, makeInspectionReport } from "../../test/fixtures";
+import { ToastProvider } from "../ui";
 import { EventLogReportsPanel } from "./EventLogReportsPanel";
 
 const invokeMock = vi.fn();
@@ -17,7 +18,7 @@ describe("EventLogReportsPanel", () => {
   it("defaults to the Event Log tab, calling table.open_event_log and rendering real entries read-only", async () => {
     invokeMock.mockResolvedValueOnce(makeEventLog());
 
-    render(<EventLogReportsPanel tableId="t1" />);
+    render(<ToastProvider><EventLogReportsPanel tableId="t1" /></ToastProvider>);
 
     expect(await screen.findByText(/imported/)).toBeInTheDocument();
     expect(invokeMock).toHaveBeenCalledWith("open_table_event_log", { tableId: "t1" });
@@ -26,7 +27,7 @@ describe("EventLogReportsPanel", () => {
 
   it("switching to the Reports tab calls table.open_reports and renders the real AnyReport shape", async () => {
     invokeMock.mockResolvedValueOnce(makeEventLog());
-    render(<EventLogReportsPanel tableId="t1" />);
+    render(<ToastProvider><EventLogReportsPanel tableId="t1" /></ToastProvider>);
     await screen.findByText(/imported/);
 
     invokeMock.mockResolvedValueOnce([makeInspectionReport()]);
@@ -38,14 +39,14 @@ describe("EventLogReportsPanel", () => {
 
   it("is a single tabbed region — only one tablist for both Event Log and Reports", async () => {
     invokeMock.mockResolvedValueOnce(makeEventLog());
-    render(<EventLogReportsPanel tableId="t1" />);
+    render(<ToastProvider><EventLogReportsPanel tableId="t1" /></ToastProvider>);
     await screen.findByText(/imported/);
     expect(screen.getAllByRole("tablist")).toHaveLength(1);
   });
 
   it("disables Compare, with a message, when fewer than two same-kind reports exist", async () => {
     invokeMock.mockResolvedValueOnce(makeEventLog());
-    render(<EventLogReportsPanel tableId="t1" />);
+    render(<ToastProvider><EventLogReportsPanel tableId="t1" /></ToastProvider>);
     await screen.findByText(/imported/);
 
     invokeMock.mockResolvedValueOnce([makeInspectionReport(), makeComparisonReport()]);
@@ -60,7 +61,7 @@ describe("EventLogReportsPanel", () => {
     const reportA = makeInspectionReport("44444444-4444-4444-8444-444444444444");
     const reportB = makeInspectionReport("99999999-9999-4999-8999-999999999999");
     invokeMock.mockResolvedValueOnce(makeEventLog());
-    render(<EventLogReportsPanel tableId="t1" />);
+    render(<ToastProvider><EventLogReportsPanel tableId="t1" /></ToastProvider>);
     await screen.findByText(/imported/);
 
     invokeMock.mockResolvedValueOnce([reportA, reportB]);

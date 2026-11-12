@@ -1,4 +1,5 @@
 import type { Project } from "../../utils/ipc";
+import { IdChip, Panel } from "../ui";
 
 interface Props {
   project: Project | null;
@@ -17,19 +18,22 @@ export function ProjectProperties({ project }: Props) {
 
   return (
     <aside aria-label="Project Properties">
-      <h2>Project Properties</h2>
-      <dl>
-        <dt>id</dt>
-        <dd>{project.id}</dd>
-        <dt>name</dt>
-        <dd>{project.name}</dd>
-        <dt>created_at</dt>
-        <dd>{project.created_at}</dd>
-        <dt>dataset_ids</dt>
-        <dd>{project.dataset_ids.length}</dd>
-        <dt>operation_log entries</dt>
-        <dd>{project.operation_log.entries.length}</dd>
-      </dl>
+      <Panel title="Project Properties">
+        <dl>
+          <dt>ID</dt>
+          <dd>
+            <IdChip value={project.id} />
+          </dd>
+          <dt>Name</dt>
+          <dd>{project.name}</dd>
+          <dt>Created at</dt>
+          <dd className="mono">{project.created_at}</dd>
+          <dt>Datasets</dt>
+          <dd className="mono">{project.dataset_ids.length}</dd>
+          <dt>Operation Log entries</dt>
+          <dd className="mono">{project.operation_log.entries.length}</dd>
+        </dl>
+      </Panel>
     </aside>
   );
 }

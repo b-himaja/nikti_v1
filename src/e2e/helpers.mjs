@@ -145,6 +145,43 @@ export async function waitText(root, tag, text, { timeout = 10000 } = {}) {
   return el;
 }
 
+// Stage 5 item 3+: visible button/label text started changing to
+// plain-language ("Import CSV" instead of "table.import") as part of the
+// UI polish pass — every interactive control now also carries a stable
+// `data-testid` (the pre-polish command name, e.g. `data-testid="table.import"`)
+// specifically so this harness never has to re-match a moving target.
+// Prefer these two helpers over `byText`/`clickText`/`waitText` for any
+// control that has one.
+export async function byTestId(root, testId) {
+  const prefix = root.elementId ? ".//" : "//";
+  return root.$(`${prefix}*[@data-testid=${JSON.stringify(testId)}]`);
+}
+
+export async function clickTestId(root, testId, opts = {}) {
+  const el = await byTestId(root, testId);
+  await clickEl(el, opts);
+  return el;
+}
+
+export async function waitTestId(root, testId, { timeout = 10000 } = {}) {
+  const el = await byTestId(root, testId);
+  await el.waitForExist({ timeout });
+  return el;
+}
+
+// Stage 5 item 3's Toast region (`ui-toast-region`) nests each toast's
+// own `role="status"`/`role="alert"` <div> inside an ancestor <div> that
+// also contains the same text — a plain `byText(browser, "div", ...)`
+// match against the whole session therefore resolves to 2+ elements
+// (strict-mode violation) even with exactly one toast showing, and more
+// once an older toast is still fading out. Scoped to the toast's own
+// leaf role and takes the most recently shown match.
+export async function waitToast(browser, text, { timeout = 10000 } = {}) {
+  const el = await browser.$(`(//div[@role="status" or @role="alert"][contains(., ${JSON.stringify(text)})])[last()]`);
+  await el.waitForExist({ timeout });
+  return el;
+}
+
 // Same reasoning as `clickEl`: set a real `<input>`/`<textarea>`'s value
 // and dispatch a real `input` Event via JS rather than native WebDriver
 // `setValue`, for the same reliability reason found with native clicks.

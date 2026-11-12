@@ -3,8 +3,14 @@ import { useEffect, useState } from "react";
 import { ReportViewer } from "../shared/ReportViewer";
 import { generateComparison, openTableEventLog, openTableReports } from "../../utils/ipc";
 import type { AnyReport, RegistrationOutcome, TableEventLog } from "../../utils/ipc";
+import { Button, Tabs, useToast } from "../ui";
+import type { TabDef } from "../ui";
 
-type Tab = "Event Log" | "Reports";
+type Tab = "event-log" | "reports";
+const TABS: TabDef<Tab>[] = [
+  { id: "event-log", label: "Event Log", testId: "tab-event-log" },
+  { id: "reports", label: "Reports", testId: "tab-reports" },
+];
 
 interface Props {
   tableId: string;
@@ -24,16 +30,16 @@ function reportIdFromOutcome(outcome: RegistrationOutcome): string {
 // Every list here is read-only: no edit/delete/reorder affordance on any
 // entry, matching INV-021.
 export function EventLogReportsPanel({ tableId }: Props) {
-  const [tab, setTab] = useState<Tab>("Event Log");
+  const [tab, setTab] = useState<Tab>("event-log");
   const [eventLog, setEventLog] = useState<TableEventLog | null>(null);
   const [reports, setReports] = useState<AnyReport[] | null>(null);
   const [openReportId, setOpenReportId] = useState<string | null>(null);
   const [selectedForCompare, setSelectedForCompare] = useState<string[]>([]);
-  const [compareMessage, setCompareMessage] = useState<string | null>(null);
+  const { show } = useToast();
 
   useEffect(() => {
     let cancelled = false;
-    if (tab === "Event Log") {
+    if (tab === "event-log") {
       openTableEventLog(tableId).then((log) => {
         if (!cancelled) setEventLog(log);
       });
@@ -55,7 +61,6 @@ export function EventLogReportsPanel({ tableId }: Props) {
   const canCompare = selectedForCompare.length === 2 && selectedKinds[0] !== undefined && selectedKinds[0] === selectedKinds[1];
 
   function toggleSelectedForCompare(reportId: string) {
-    setCompareMessage(null);
     setSelectedForCompare((prev) => {
       if (prev.includes(reportId)) return prev.filter((id) => id !== reportId);
       // Stage 2B item 8: picking a third report swaps out the oldest
@@ -72,23 +77,15 @@ export function EventLogReportsPanel({ tableId }: Props) {
       const outcome = await generateComparison(reportAId, reportBId);
       setOpenReportId(reportIdFromOutcome(outcome));
       setSelectedForCompare([]);
-      setCompareMessage(null);
     } catch (err) {
-      setCompareMessage(String(err));
+      show(String(err), "error");
     }
   }
 
   return (
     <section aria-label="Event Log and Reports">
-      <div role="tablist" aria-label="Event Log and Reports tabs">
-        <button type="button" role="tab" aria-selected={tab === "Event Log"} onClick={() => setTab("Event Log")}>
-          Event Log
-        </button>
-        <button type="button" role="tab" aria-selected={tab === "Reports"} onClick={() => setTab("Reports")}>
-          Reports
-        </button>
-      </div>
-      {tab === "Event Log" && (
+      <Tabs ariaLabel="Event Log and Reports tabs" tabs={TABS} active={tab} onChange={setTab} />
+      {tab === "event-log" && (
         <ul aria-label="Table Event Log">
           {(eventLog?.entries ?? []).map((entry) => (
             <li key={entry.id}>
@@ -97,7 +94,7 @@ export function EventLogReportsPanel({ tableId }: Props) {
           ))}
         </ul>
       )}
-      {tab === "Reports" && (
+      {tab === "reports" && (
         <>
           <ul aria-label="Reports">
             {entries.map((entry) => (
@@ -111,9 +108,9 @@ export function EventLogReportsPanel({ tableId }: Props) {
                     onChange={() => toggleSelectedForCompare(entry.reportId)}
                   />
                 </label>
-                <button type="button" onClick={() => setOpenReportId(entry.reportId)}>
+                <Button variant="quiet" onClick={() => setOpenReportId(entry.reportId)}>
                   {entry.kind}: {entry.title} ({entry.state})
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
@@ -125,12 +122,11 @@ export function EventLogReportsPanel({ tableId }: Props) {
              explanatory message, whenever no same-kind pair exists at
              all — not just when the wrong two are picked. */}
           <section aria-label="Compare Reports">
-            <button type="button" disabled={!canCompare} onClick={handleCompare}>
+            <Button disabled={!canCompare} onClick={handleCompare}>
               Compare Selected Reports
-            </button>
+            </Button>
             {!hasComparablePair && <p>Need at least two reports of the same kind to compare.</p>}
             {hasComparablePair && selectedForCompare.length > 0 && !canCompare && <p>Select two reports of the same kind to compare.</p>}
-            {compareMessage && <p role="alert">{compareMessage}</p>}
           </section>
         </>
       )}

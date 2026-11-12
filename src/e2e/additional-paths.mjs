@@ -18,7 +18,7 @@
 // command-layer tests (validation_ruleset_import_export_tests.rs) — a
 // judgment call to not do that within this task's time budget, named
 // honestly here rather than silently skipped.
-import { assert, clickText, DEMO_CSV, screenshot, selectOptionContaining, setScreenshotScript, setValueEl, startSession, waitText, within } from "./helpers.mjs";
+import { assert, clickTestId, clickText, DEMO_CSV, screenshot, selectOptionContaining, setScreenshotScript, setValueEl, startSession, waitText, waitToast, within } from "./helpers.mjs";
 
 setScreenshotScript("additional-paths");
 
@@ -28,19 +28,19 @@ async function main() {
   try {
     // Setup: import + create a Project (not the point of this script,
     // just the real precondition every path below needs).
-    await browser.$("button=table.import").waitForExist({ timeout: 10000 });
-    await clickText(browser, "button", "table.import");
+    await browser.$(`[data-testid="table.import"]`).waitForExist({ timeout: 10000 });
+    await clickTestId(browser, "table.import");
     await waitText(browser, "button", "orders_messy");
     await clickText(browser, "button", "orders_messy");
-    await clickText(browser, "button", "table.create_project_from_table");
+    await clickTestId(browser, "table.create_project_from_table");
     await within(browser, "Dataset Workspace");
     console.log("Setup (import + create project) OK.");
 
     // Path A: author + release a real Validation ruleset in the Manager.
-    await clickText(browser, "button", "Open Validation Ruleset Manager");
+    await clickTestId(browser, "project.open_validation_ruleset_manager");
     const manager = await within(browser, "Validation Ruleset Manager");
     await setValueEl(await manager.$('input[aria-label="New ruleset name"]'), "E2E Authored Ruleset");
-    await clickText(manager, "button", "ruleset.create");
+    await clickTestId(manager, "ruleset.create");
     const versionSelect = await manager.$('select[aria-label="Ruleset version"]');
     await versionSelect.waitForExist({ timeout: 10000 });
     await selectOptionContaining(versionSelect, "v1");
@@ -49,13 +49,21 @@ async function main() {
     await setValueEl(await manager.$('textarea[aria-label="Rule parameters JSON"]'), '"NotMissing"');
     await setValueEl(await manager.$('input[aria-label="Rule target columns"]'), "order_id");
     await setValueEl(await manager.$('input[aria-label="Rule failure message"]'), "order_id is required");
-    await clickText(manager, "button", "ruleset.add_rule");
+    await clickTestId(manager, "ruleset.add_rule");
     await waitText(manager, "td", "Order ID required");
     await screenshot(browser, "validation-manager-rule-added");
-    await clickText(manager, "button", "ruleset.release");
+    await clickTestId(manager, "ruleset.release");
     await browser.pause(500);
-    const managerBody = await manager.getText();
-    assert(managerBody.includes("Active") || managerBody.includes("v1"), `expected the version to show Active after release, got: "${managerBody}"`);
+    // Stage 5B audit finding: the prior assertion here
+    // (`managerBody.includes("Active") || managerBody.includes("v1")`)
+    // was a near-tautological OR — "v1" is the version's own label and
+    // is present whether or not release actually succeeded, so a
+    // silently-failed release would still have passed this check.
+    // Fixed to read the real signal: the Version <select>'s own
+    // selected-option text, which only reads "— Active —" once the
+    // backend has genuinely re-reported this version's state.
+    const versionSelectedText = await browser.execute((sel) => sel.options[sel.selectedIndex]?.text ?? "", versionSelect);
+    assert(versionSelectedText.includes("— Active —"), `expected the version select's own option text to show Active after release, got: "${versionSelectedText}"`);
     await screenshot(browser, "validation-manager-released");
     console.log("Path A (author + release a Validation ruleset) OK.");
     passed++;
@@ -67,20 +75,24 @@ async function main() {
     const validationSelect = await datasetWorkspace.$('select[aria-label="Validation Ruleset for dataset.run_validation"]');
     await selectOptionContaining(validationSelect, "E2E Authored Ruleset");
     await browser.pause(500);
-    await clickText(datasetWorkspace, "button", "dataset.run_validation");
+    await clickTestId(datasetWorkspace, "dataset.run_validation");
     await browser.pause(1000);
-    const runMessage = await datasetWorkspace.getText();
-    assert(runMessage.includes("dataset.run_validation:"), "running the authored+released ruleset must dispatch for real, not just sit in the picker");
+    // Stage 5 item 3: the old debug-line assertion here
+    // (`runMessage.includes("dataset.run_validation:")`) depended on a
+    // raw "command: JSON" status line that no longer exists — results
+    // are real Toasts now. Waits on the actual real success Toast text
+    // instead.
+    await waitToast(browser, "Validation complete.");
     await screenshot(browser, "validation-run-with-authored-ruleset");
     console.log("Path A (run the authored ruleset) OK.");
     passed++;
 
     // Path B: Knowledge Repository browser -> load into Manager.
-    await clickText(browser, "button", "Open Knowledge Repository");
+    await clickTestId(browser, "nav-knowledge");
     const kb = await within(browser, "Knowledge Repository Browser");
     await waitText(kb, "button", "E2E Authored Ruleset");
     await clickText(kb, "button", "E2E Authored Ruleset");
-    await clickText(kb, "button", "knowledge.load_into_manager");
+    await clickTestId(kb, "knowledge.load_into_manager");
     const manager2 = await within(browser, "Validation Ruleset Manager");
     await browser.pause(500);
     const preselected = await manager2.$('select[aria-label="Open existing ruleset"]');
@@ -99,7 +111,7 @@ async function main() {
     const kb2 = await within(browser, "Knowledge Repository Browser");
     await waitText(kb2, "button", "E2E Authored Ruleset");
     await clickText(kb2, "button", "E2E Authored Ruleset");
-    await clickText(kb2, "button", "knowledge.load_into_run");
+    await clickTestId(kb2, "knowledge.load_into_run");
     const datasetWorkspace2 = await within(browser, "Dataset Workspace");
     await browser.pause(500);
     const preselectedRun = await datasetWorkspace2.$('select[aria-label="Validation Ruleset for dataset.run_validation"]');
@@ -110,7 +122,10 @@ async function main() {
     passed++;
 
     // Path D: Analysis Ruleset Manager from the Table Repository.
-    await clickText(browser, "button", "Back to Table Repository");
+    // Stage 5 item 2: the old "Back to Table Repository" in-page button
+    // was removed (redundant with the app shell's persistent nav rail);
+    // use the rail's own "Tables" entry instead.
+    await clickTestId(browser, "nav-tables");
     await clickText(browser, "button", "Open Analysis Ruleset Manager");
     await within(browser, "Analysis Ruleset Manager");
     await waitText(browser, "h1", "Analysis Ruleset Manager");

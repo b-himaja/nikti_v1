@@ -7,6 +7,14 @@ interface Props {
   tableId: string;
 }
 
+// Item 3: file names only, never a local filesystem path — the real
+// `source_label` is the raw import URI/path (see
+// `commands.rs::run_import_pipeline`'s `SourceProvenance`), which this
+// view must never show verbatim.
+function fileNameOf(path: string): string {
+  return path.split(/[/\\]/).pop() ?? path;
+}
+
 // Compact, read-only, calling table.open_information for the currently
 // selected table_id — nothing here decides anything; it only displays
 // what the command returns.
@@ -38,8 +46,8 @@ export function TableSummary({ tableId }: Props) {
         <dd>{table.admin_state.table_state}</dd>
         <dt>Source type</dt>
         <dd>{table.source_provenance.source_type}</dd>
-        <dt>Source label</dt>
-        <dd>{table.source_provenance.source_label}</dd>
+        <dt>Source file</dt>
+        <dd>{fileNameOf(table.source_provenance.source_label)}</dd>
         <dt>Row count</dt>
         <dd>{table.table_data_ref.row_count}</dd>
         <dt>Column count</dt>

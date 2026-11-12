@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { ReportViewer } from "../shared/ReportViewer";
 import { applyRecipe, duplicateProjectRecipeSnapshot, generateComparison, listRecipeVersions, listRecipes, openReport, promoteRecipeFromDatasetLineage, releaseRecipeVersion, validateRecipeDefinition } from "../../utils/ipc";
 import type { Dataset, Project, RecipeSummary, RecipeVersionSummary } from "../../utils/ipc";
+import { Button, fieldControlClass, Panel, StatusPill, Tabs, useToast } from "../ui";
+import type { TabDef } from "../ui";
 
 // Mirrors `reportEntry` in ReportViewer.tsx/EventLogReportsPanel.tsx —
 // `AnyReport` is an externally-tagged enum, so its one top-level key is
@@ -12,7 +14,12 @@ function reportKindAndTitle(report: { [key: string]: { report_title: string; rep
   return { kind, title: content.report_title, state: content.report_state };
 }
 
-type Tab = "Operation Log" | "Recipes" | "Dataset Reports";
+type Tab = "operation-log" | "recipes" | "dataset-reports";
+const TABS: TabDef<Tab>[] = [
+  { id: "operation-log", label: "Operation Log", testId: "tab-operation-log" },
+  { id: "recipes", label: "Recipes", testId: "tab-recipes" },
+  { id: "dataset-reports", label: "Dataset Reports", testId: "tab-dataset-reports" },
+];
 
 interface Props {
   project: Project | null;
@@ -29,21 +36,22 @@ interface Props {
 
 // Single tabbed bottom panel — Operation Log | Recipes | Dataset
 // Reports, same pattern as Table Repository's EventLogReportsPanel.
+//
+// Stage 5 item 3: plain-language button labels (command names survive
+// only as `data-testid`); every result is a Toast, never a persisted
+// debug `<p>`.
 export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, onDatasetChange, onProjectRefresh }: Props) {
-  const [tab, setTab] = useState<Tab>("Operation Log");
+  const [tab, setTab] = useState<Tab>("operation-log");
   const [snapshotName, setSnapshotName] = useState("");
-  const [promoteMessage, setPromoteMessage] = useState("");
   const [recipes, setRecipes] = useState<RecipeSummary[]>([]);
   const [newRecipeNameBySnapshot, setNewRecipeNameBySnapshot] = useState<Record<string, string>>({});
-  const [duplicateMessage, setDuplicateMessage] = useState("");
   const [selectedRecipeId, setSelectedRecipeId] = useState("");
   const [recipeVersions, setRecipeVersions] = useState<RecipeVersionSummary[]>([]);
   const [selectedVersionId, setSelectedVersionId] = useState("");
-  const [applyMessage, setApplyMessage] = useState("");
   const [openReportId, setOpenReportId] = useState<string | null>(null);
   const [reportMeta, setReportMeta] = useState<Record<string, { kind: string; title: string; state: string }>>({});
   const [selectedForCompare, setSelectedForCompare] = useState<string[]>([]);
-  const [compareMessage, setCompareMessage] = useState<string | null>(null);
+  const { show } = useToast();
 
   function refreshRecipes() {
     listRecipes().then(setRecipes);
@@ -76,11 +84,11 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
     if (!project || !activeDataset) return;
     try {
       const snapshot = await promoteRecipeFromDatasetLineage(project.id, activeDataset.id, snapshotName || `${activeDataset.name} Snapshot`);
-      setPromoteMessage(`project_operation_log.promote_to_recipe: created snapshot ${snapshot.project_recipe_snapshot_id} (${snapshot.steps.length} step(s))`);
+      show(`Promoted "${snapshot.snapshot_name}" (${snapshot.steps.length} step${snapshot.steps.length === 1 ? "" : "s"}).`);
       setSnapshotName("");
       onProjectRefresh();
     } catch (err) {
-      setPromoteMessage(`project_operation_log.promote_to_recipe: ${String(err)}`);
+      show(String(err), "error");
     }
   }
 
@@ -90,11 +98,11 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
     if (!newName) return;
     try {
       const recipe = await duplicateProjectRecipeSnapshot(project.id, snapshotId, newName);
-      setDuplicateMessage(`recipe.duplicate: created Recipe ${recipe.recipe_id} (${recipe.recipe_name})`);
+      show(`Created Recipe "${recipe.recipe_name}".`);
       setNewRecipeNameBySnapshot((prev) => ({ ...prev, [snapshotId]: "" }));
       refreshRecipes();
     } catch (err) {
-      setDuplicateMessage(`recipe.duplicate: ${String(err)}`);
+      show(String(err), "error");
     }
   }
 
@@ -105,14 +113,14 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
     try {
       const status = await validateRecipeDefinition(selectedRecipeId, selectedVersionId);
       if (status !== "Valid") {
-        setApplyMessage(`recipe.release: definition status is ${status}, not Valid — cannot release`);
+        show(`Definition status is ${status} — cannot release until it is Valid.`, "error");
         return;
       }
       await releaseRecipeVersion(selectedRecipeId, selectedVersionId);
-      setApplyMessage("recipe.release: released");
+      show("Recipe version released.");
       listRecipeVersions(selectedRecipeId).then(setRecipeVersions);
     } catch (err) {
-      setApplyMessage(`recipe.release: ${String(err)}`);
+      show(String(err), "error");
     }
   }
 
@@ -121,9 +129,9 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
     try {
       const dataset = await applyRecipe(activeDataset.id, selectedRecipeId, selectedVersionId);
       onDatasetChange(dataset);
-      setApplyMessage(`recipe.apply: produced new Dataset ${dataset.id}`);
+      show(`Recipe applied — new Dataset "${dataset.name}" created.`);
     } catch (err) {
-      setApplyMessage(`recipe.apply: ${String(err)}`);
+      show(String(err), "error");
     }
   }
 
@@ -177,7 +185,6 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
   const canCompare = selectedForCompare.length === 2 && selectedKinds[0] !== undefined && selectedKinds[0] === selectedKinds[1];
 
   function toggleSelectedForCompare(reportId: string) {
-    setCompareMessage(null);
     setSelectedForCompare((prev) => {
       if (prev.includes(reportId)) return prev.filter((id) => id !== reportId);
       if (prev.length >= 2) return [prev[1], reportId];
@@ -192,23 +199,16 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
       const newId = Object.values(outcome)[0].report_id;
       setOpenReportId(newId);
       setSelectedForCompare([]);
-      setCompareMessage(null);
     } catch (err) {
-      setCompareMessage(String(err));
+      show(String(err), "error");
     }
   }
 
   return (
     <section aria-label="Project Bottom Panel">
-      <div role="tablist" aria-label="Project Bottom Panel tabs">
-        {(["Operation Log", "Recipes", "Dataset Reports"] as const).map((t) => (
-          <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>
-            {t}
-          </button>
-        ))}
-      </div>
+      <Tabs ariaLabel="Project Bottom Panel tabs" tabs={TABS} active={tab} onChange={setTab} />
 
-      {tab === "Operation Log" && (
+      {tab === "operation-log" && (
         <section aria-label="Project Operation Log">
           {/* INV-005/INV-021: append-only, strictly read-only — no
              edit/reorder control anywhere on this list, no exceptions. */}
@@ -225,40 +225,40 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
              for) into an immutable Project Recipe Snapshot. */}
           <label>
             Snapshot name
-            <input aria-label="Snapshot name for promotion" value={snapshotName} onChange={(e) => setSnapshotName(e.target.value)} />
+            <input className={fieldControlClass} aria-label="Snapshot name for promotion" value={snapshotName} onChange={(e) => setSnapshotName(e.target.value)} />
           </label>
-          <button type="button" disabled={!activeDataset} onClick={handlePromote}>
-            project_operation_log.promote_to_recipe
-          </button>
-          {promoteMessage && <p role="status">{promoteMessage}</p>}
+          <Button testId="project_operation_log.promote_to_recipe" disabled={!activeDataset} onClick={handlePromote}>
+            Promote to Recipe
+          </Button>
 
-          <h3>Project Recipe Snapshots</h3>
-          {/* INV-004 Category A: immutable, read-only list — Duplicate
-             is the only action a Snapshot ever exposes (§5.4). */}
-          <ul aria-label="Project Recipe Snapshots">
-            {(project?.snapshots ?? []).map((snapshot) => (
-              <li key={snapshot.project_recipe_snapshot_id}>
-                {snapshot.snapshot_name} ({snapshot.steps.length} step(s), output Dataset {snapshot.output_dataset_id}){" "}
-                <input
-                  aria-label={`New recipe name for snapshot ${snapshot.project_recipe_snapshot_id}`}
-                  value={newRecipeNameBySnapshot[snapshot.project_recipe_snapshot_id] ?? ""}
-                  onChange={(e) => setNewRecipeNameBySnapshot((prev) => ({ ...prev, [snapshot.project_recipe_snapshot_id]: e.target.value }))}
-                />
-                <button type="button" disabled={!newRecipeNameBySnapshot[snapshot.project_recipe_snapshot_id]} onClick={() => handleDuplicate(snapshot.project_recipe_snapshot_id)}>
-                  recipe.duplicate
-                </button>
-              </li>
-            ))}
-          </ul>
-          {duplicateMessage && <p role="status">{duplicateMessage}</p>}
+          <Panel title="Project Recipe Snapshots">
+            {/* INV-004 Category A: immutable, read-only list — Duplicate
+               is the only action a Snapshot ever exposes (§5.4). */}
+            <ul aria-label="Project Recipe Snapshots">
+              {(project?.snapshots ?? []).map((snapshot) => (
+                <li key={snapshot.project_recipe_snapshot_id}>
+                  {snapshot.snapshot_name} ({snapshot.steps.length} step(s), output Dataset {snapshot.output_dataset_id}){" "}
+                  <input
+                    className={fieldControlClass}
+                    aria-label={`New recipe name for snapshot ${snapshot.project_recipe_snapshot_id}`}
+                    value={newRecipeNameBySnapshot[snapshot.project_recipe_snapshot_id] ?? ""}
+                    onChange={(e) => setNewRecipeNameBySnapshot((prev) => ({ ...prev, [snapshot.project_recipe_snapshot_id]: e.target.value }))}
+                  />
+                  <Button testId="recipe.duplicate" disabled={!newRecipeNameBySnapshot[snapshot.project_recipe_snapshot_id]} onClick={() => handleDuplicate(snapshot.project_recipe_snapshot_id)}>
+                    Duplicate into Recipe
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </Panel>
         </section>
       )}
 
-      {tab === "Recipes" && (
+      {tab === "recipes" && (
         <section aria-label="Recipes">
           <label>
             Recipe
-            <select aria-label="Select recipe to apply" value={selectedRecipeId} onChange={(e) => setSelectedRecipeId(e.target.value)}>
+            <select className={fieldControlClass} aria-label="Select recipe to apply" value={selectedRecipeId} onChange={(e) => setSelectedRecipeId(e.target.value)}>
               <option value="">— choose —</option>
               {recipes.map((r) => (
                 <option key={r.recipe_id} value={r.recipe_id}>
@@ -272,7 +272,7 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
             <>
               <label>
                 Version
-                <select aria-label="Recipe version" value={selectedVersionId} onChange={(e) => setSelectedVersionId(e.target.value)}>
+                <select className={fieldControlClass} aria-label="Recipe version" value={selectedVersionId} onChange={(e) => setSelectedVersionId(e.target.value)}>
                   <option value="">— choose —</option>
                   {recipeVersions.map((v) => (
                     <option key={v.recipe_version_id} value={v.recipe_version_id}>
@@ -281,27 +281,33 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
                   ))}
                 </select>
               </label>
+              {selectedVersion && <StatusPill state={selectedVersion.state} />}
 
               {selectedVersion && selectedVersion.state === "Draft" && (
-                <button type="button" onClick={handleValidateAndRelease}>
-                  recipe.validate_and_release
-                </button>
+                <Button testId="recipe.validate_and_release" onClick={handleValidateAndRelease}>
+                  Validate &amp; Release
+                </Button>
               )}
 
               {/* §10.2/§11.15 rule 2-3: Run is enabled only for an
                  Active, released version — Draft/Superseded/Archived
                  are blocked here the same way the server blocks them,
                  the UI never inviting a request the server would reject. */}
-              <button type="button" disabled={!activeDataset || !selectedVersion || selectedVersion.state !== "Active"} onClick={handleApplyRecipe}>
-                recipe.apply
-              </button>
+              <Button
+                testId="recipe.apply"
+                variant="primary"
+                disabled={!activeDataset || !selectedVersion || selectedVersion.state !== "Active"}
+                disabledReason={selectedVersion && selectedVersion.state !== "Active" ? "Only an Active, released version can be applied" : !activeDataset ? "Select a Dataset first" : undefined}
+                onClick={handleApplyRecipe}
+              >
+                Apply Recipe
+              </Button>
             </>
           )}
-          {applyMessage && <p role="status">{applyMessage}</p>}
         </section>
       )}
 
-      {tab === "Dataset Reports" && (
+      {tab === "dataset-reports" && (
         <section aria-label="Dataset Reports">
           {/* `dataset.report_refs` is real (Dataset carries it directly);
              report ids produced by dataset.run_validation/run_analysis
@@ -325,9 +331,9 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
                       onChange={() => toggleSelectedForCompare(id)}
                     />
                   </label>
-                  <button type="button" onClick={() => setOpenReportId(id)}>
+                  <Button variant="quiet" onClick={() => setOpenReportId(id)}>
                     {meta ? `${meta.kind}: ${meta.title} (${meta.state})` : id}
-                  </button>
+                  </Button>
                 </li>
               );
             })}
@@ -338,12 +344,11 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
              (EventLogReportsPanel.tsx) — see this file's own fix note
              above for why it was missing here. */}
           <section aria-label="Compare Reports">
-            <button type="button" disabled={!canCompare} onClick={handleCompare}>
+            <Button disabled={!canCompare} onClick={handleCompare}>
               Compare Selected Reports
-            </button>
+            </Button>
             {!hasComparablePair && reportIds.length > 0 && <p>Need at least two reports of the same kind to compare.</p>}
             {hasComparablePair && selectedForCompare.length > 0 && !canCompare && <p>Select two reports of the same kind to compare.</p>}
-            {compareMessage && <p role="alert">{compareMessage}</p>}
           </section>
         </section>
       )}

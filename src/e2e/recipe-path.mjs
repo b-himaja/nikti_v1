@@ -5,7 +5,7 @@
 // independent Dataset -> open the resulting Lineage Report. Nothing
 // mocked: every assertion is against real DOM content from the real
 // built app and the real backend commands it calls.
-import { assert, byText, clickText, DEMO_CSV, screenshot, selectOptionContaining, setScreenshotScript, startSession, waitText, within } from "./helpers.mjs";
+import { assert, byTestId, clickTestId, clickText, DEMO_CSV, screenshot, selectOptionContaining, setScreenshotScript, startSession, waitText, waitToast, within } from "./helpers.mjs";
 
 setScreenshotScript("recipe-path");
 
@@ -13,14 +13,14 @@ async function main() {
   const { browser, teardown } = await startSession({ importPath: DEMO_CSV });
   let passed = 0;
   try {
-    await browser.$("button=table.import").waitForExist({ timeout: 10000 });
+    await browser.$(`[data-testid="table.import"]`).waitForExist({ timeout: 10000 });
 
     // Setup: import, create a Project, land on the imported Dataset
     // (Dataset A) — same real path golden-path.mjs already proves.
-    await clickText(browser, "button", "table.import");
+    await clickTestId(browser, "table.import");
     await waitText(browser, "button", "orders_messy");
     await clickText(browser, "button", "orders_messy");
-    await clickText(browser, "button", "table.create_project_from_table");
+    await clickTestId(browser, "table.create_project_from_table");
     let datasetWorkspace = await within(browser, "Dataset Workspace");
     await screenshot(browser, "project-workspace-with-dataset-a");
     console.log("Setup (import + create_project_from_table) OK.");
@@ -28,7 +28,7 @@ async function main() {
     // Step 1: transform Dataset A via dataset.transform.drop_duplicates
     // -> a new output Dataset B becomes active. This is the lineage
     // we'll promote (RECIPE_SYSTEM_DESIGN_SPEC.md ch.3).
-    await clickText(datasetWorkspace, "button", "dataset.transform.drop_duplicates");
+    await clickTestId(datasetWorkspace, "dataset.transform.drop_duplicates");
     await browser.pause(1000);
     datasetWorkspace = await within(browser, "Dataset Workspace");
     await screenshot(browser, "dataset-b-after-transform");
@@ -50,8 +50,12 @@ async function main() {
       snapshotNameInput,
       "Dedupe Snapshot",
     );
-    await clickText(bottomPanel, "button", "project_operation_log.promote_to_recipe");
-    await waitText(bottomPanel, "section", "Dedupe Snapshot");
+    await clickTestId(bottomPanel, "project_operation_log.promote_to_recipe");
+    // Not "section" — the shared `Panel` component (Stage 5 item 1) now
+    // renders as a nested <section> inside this tab's own outer
+    // <section>, so both ancestor and inner Panel match the same text.
+    // The snapshot list item itself is unambiguous.
+    await waitText(bottomPanel, "li", "Dedupe Snapshot");
     await bottomPanel.scrollIntoView();
     await browser.pause(400);
     await screenshot(browser, "snapshot-promoted");
@@ -70,8 +74,8 @@ async function main() {
       newRecipeNameInput,
       "Dedupe Recipe",
     );
-    await clickText(bottomPanel, "button", "recipe.duplicate");
-    await waitText(bottomPanel, "p", "created Recipe");
+    await clickTestId(bottomPanel, "recipe.duplicate");
+    await waitToast(browser, "Created Recipe");
     await bottomPanel.scrollIntoView();
     await browser.pause(400);
     await screenshot(browser, "recipe-duplicated");
@@ -81,7 +85,7 @@ async function main() {
     // Step 4: open the Recipe in the Knowledge Repository browser
     // (read-only — §11.4/§11.15 rule 14: no execution/release from
     // here) and confirm it's really listed with its real Draft version.
-    await clickText(browser, "button", "Open Knowledge Repository");
+    await clickTestId(browser, "nav-knowledge");
     const knowledgeBrowser = await within(browser, "Knowledge Repository Browser");
     await clickText(knowledgeBrowser, "button", "Recipes");
     await screenshot(browser, "knowledge-repository-recipes-tab");
@@ -108,9 +112,9 @@ async function main() {
     await bottomPanel2.scrollIntoView();
     await browser.pause(400);
     await screenshot(browser, "recipe-draft-version-selected");
-    await clickText(bottomPanel2, "button", "recipe.validate_and_release");
+    await clickTestId(bottomPanel2, "recipe.validate_and_release");
     await browser.pause(500);
-    await waitText(bottomPanel2, "p", "released");
+    await waitToast(browser, "Recipe version released");
     await bottomPanel2.scrollIntoView();
     await browser.pause(400);
     await screenshot(browser, "recipe-validated-and-released");
@@ -131,7 +135,7 @@ async function main() {
       duplicateNameInput,
       "orders second target",
     );
-    await clickText(datasetWorkspace, "button", "dataset.duplicate");
+    await clickTestId(datasetWorkspace, "dataset.duplicate");
     await browser.pause(1000);
     datasetWorkspace = await within(browser, "Dataset Workspace");
     await screenshot(browser, "dataset-c-second-target");
@@ -143,15 +147,15 @@ async function main() {
     // is never mutated (§10.13/§11.15 rule 8).
     const bottomPanel3 = await within(browser, "Project Bottom Panel");
     await clickText(bottomPanel3, "button", "Recipes");
-    const applyButton = await byText(bottomPanel3, "button", "recipe.apply");
+    const applyButton = await byTestId(bottomPanel3, "recipe.apply");
     await applyButton.waitForExist({ timeout: 10000 });
     assert(await applyButton.isEnabled(), "recipe.apply must be enabled once the version is real and Active");
     await bottomPanel3.scrollIntoView();
     await browser.pause(400);
     await screenshot(browser, "recipe-apply-ready");
-    await clickText(bottomPanel3, "button", "recipe.apply");
+    await clickTestId(bottomPanel3, "recipe.apply");
     await browser.pause(1000);
-    await waitText(bottomPanel3, "p", "produced new Dataset");
+    await waitToast(browser, "Recipe applied");
     await bottomPanel3.scrollIntoView();
     await browser.pause(400);
     await screenshot(browser, "recipe-applied-dataset-d");
@@ -162,7 +166,7 @@ async function main() {
     // provenance chain (Table -> Dataset A -> Dataset B -> Snapshot ->
     // Recipe -> Dataset C -> Dataset D) is traceable end to end.
     datasetWorkspace = await within(browser, "Dataset Workspace");
-    await clickText(datasetWorkspace, "button", "dataset.generate_lineage_report");
+    await clickTestId(datasetWorkspace, "dataset.generate_lineage_report");
     await browser.pause(1000);
     const bottomPanel4 = await within(browser, "Project Bottom Panel");
     await clickText(bottomPanel4, "button", "Dataset Reports");

@@ -3,7 +3,18 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { makeDataset, makeProject } from "../test/fixtures";
 import { useUiStore } from "../store/uiStore";
+import { ToastProvider } from "../components/ui";
 import { ProjectWorkspace } from "./ProjectWorkspace";
+
+// Stage 5 item 3: DatasetWorkspace/ProjectBottomPanel call `useToast()` —
+// the same real ancestor every actual caller gets from main.tsx.
+function renderProjectWorkspace() {
+  return render(
+    <ToastProvider>
+      <ProjectWorkspace />
+    </ToastProvider>,
+  );
+}
 
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({
@@ -49,7 +60,7 @@ describe("ProjectWorkspace — Part B hand-off", () => {
       return Promise.resolve(undefined);
     });
 
-    render(<ProjectWorkspace />);
+    renderProjectWorkspace();
 
     // The exact handed-off Dataset's real name, not a guessed/default
     // one and not the old "(placeholder)" heading.
@@ -70,7 +81,7 @@ describe("ProjectWorkspace — Part B hand-off", () => {
 
   it("with no hand-off pending (e.g. a direct navigation), shows the real empty state rather than crashing or fabricating a Dataset", async () => {
     invokeMock.mockResolvedValue([]);
-    render(<ProjectWorkspace />);
+    renderProjectWorkspace();
     expect(screen.getByText(/No Dataset selected/)).toBeInTheDocument();
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("list_projects", {}));
   });
@@ -95,7 +106,7 @@ describe("ProjectWorkspace — Part B hand-off", () => {
       return Promise.resolve(undefined);
     });
 
-    render(<ProjectWorkspace />);
+    renderProjectWorkspace();
 
     expect(await screen.findByRole("heading", { name: "orders-survived-remount", level: 2 })).toBeInTheDocument();
     expect(screen.queryByText(/No Dataset selected/)).not.toBeInTheDocument();

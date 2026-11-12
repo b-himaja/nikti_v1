@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeDataset, makeRegistrationOutcome } from "../../test/fixtures";
 import { useUiStore } from "../../store/uiStore";
+import { ToastProvider } from "../ui";
 import { DatasetWorkspace } from "./DatasetWorkspace";
+import type { ComponentProps } from "react";
 
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({
@@ -28,6 +30,15 @@ function mockInvoke(responses: Record<string, unknown>) {
   });
 }
 
+// Stage 5 item 3: DatasetWorkspace now calls `useToast()`.
+function renderDataset(props: ComponentProps<typeof DatasetWorkspace>) {
+  return render(
+    <ToastProvider>
+      <DatasetWorkspace {...props} />
+    </ToastProvider>,
+  );
+}
+
 beforeEach(() => {
   mockInvoke({});
 });
@@ -39,22 +50,22 @@ afterEach(() => {
 
 describe("DatasetWorkspace", () => {
   it("shows an honest empty state, never a fabricated grid, when no Dataset is selected", () => {
-    render(<DatasetWorkspace dataset={null} onDatasetChange={() => {}} onOpenExportDialog={() => {}} onReportRegistered={() => {}} />);
+    renderDataset({ dataset: null, onDatasetChange: () => {}, onOpenExportDialog: () => {}, onReportRegistered: () => {} });
     expect(screen.getByText(/No Dataset selected/)).toBeInTheDocument();
   });
 
-  it("dataset.transform.drop_column dispatches transform_dataset with the real command name/args and calls onDatasetChange with the real returned Dataset", async () => {
+  it("dataset.transform.drop_column dispatches transform_dataset with the real command name/args, shows a plain-language success Toast, and calls onDatasetChange with the real returned Dataset", async () => {
     const dataset = makeDataset({ schema: { columns: [{ name: "id", data_type: "Int64" }, { name: "amount", data_type: "Float64" }] } });
     const updated = makeDataset({ id: dataset.id, schema: { columns: [{ name: "id", data_type: "Int64" }] } });
     mockInvoke({ transform_dataset: updated });
     const onDatasetChange = vi.fn();
 
-    render(<DatasetWorkspace dataset={dataset} onDatasetChange={onDatasetChange} onOpenExportDialog={() => {}} onReportRegistered={() => {}} />);
+    renderDataset({ dataset, onDatasetChange, onOpenExportDialog: () => {}, onReportRegistered: () => {} });
     fireEvent.change(screen.getByLabelText("Column for dataset.transform.drop_column"), { target: { value: "amount" } });
-    fireEvent.click(screen.getByRole("button", { name: "dataset.transform.drop_column" }));
+    fireEvent.click(screen.getByTestId("dataset.transform.drop_column"));
 
     expect(invokeMock).toHaveBeenCalledWith("transform_dataset", { datasetId: dataset.id, operation: { DropColumns: { columns: ["amount"] } } });
-    await screen.findByText(/dataset\.transform\.drop_column/);
+    await screen.findByText('Dropped column "amount".');
     expect(onDatasetChange).toHaveBeenCalledWith(updated);
   });
 
@@ -70,7 +81,7 @@ describe("DatasetWorkspace", () => {
     const onReportRegistered = vi.fn();
     const onDatasetChange = vi.fn();
 
-    render(<DatasetWorkspace dataset={dataset} onDatasetChange={onDatasetChange} onOpenExportDialog={() => {}} onReportRegistered={onReportRegistered} />);
+    renderDataset({ dataset, onDatasetChange, onOpenExportDialog: () => {}, onReportRegistered });
 
     expect(await screen.findByRole("option", { name: "Orders Quality Ruleset (Active)" })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Validation Ruleset for dataset.run_validation"), { target: { value: "r1" } });
@@ -78,7 +89,7 @@ describe("DatasetWorkspace", () => {
     expect(invokeMock).toHaveBeenCalledWith("list_validation_ruleset_versions", { rulesetId: "r1" });
     await waitFor(() => expect((screen.getByLabelText("Validation Ruleset Version for dataset.run_validation") as HTMLSelectElement).value).toBe("v1-active"));
 
-    fireEvent.click(screen.getByRole("button", { name: "dataset.run_validation" }));
+    fireEvent.click(screen.getByTestId("dataset.run_validation"));
 
     expect(invokeMock).toHaveBeenCalledWith("run_validation_on_dataset", { datasetId: dataset.id, rulesetId: "r1", rulesetVersionId: "v1-active" });
     await waitFor(() => expect(onReportRegistered).toHaveBeenCalledWith("report-1"));
@@ -87,9 +98,9 @@ describe("DatasetWorkspace", () => {
 
   it("Stage 2B item 4: dataset.open_validation_ruleset_manager navigates to the real Validation Ruleset Manager, remembering this screen to return to", () => {
     useUiStore.setState({ activeWorkspace: "project", previousWorkspace: "table-repository" });
-    render(<DatasetWorkspace dataset={makeDataset()} onDatasetChange={() => {}} onOpenExportDialog={() => {}} onReportRegistered={() => {}} />);
+    renderDataset({ dataset: makeDataset(), onDatasetChange: () => {}, onOpenExportDialog: () => {}, onReportRegistered: () => {} });
 
-    fireEvent.click(screen.getByRole("button", { name: "dataset.open_validation_ruleset_manager" }));
+    fireEvent.click(screen.getByTestId("dataset.open_validation_ruleset_manager"));
 
     expect(useUiStore.getState().activeWorkspace).toBe("validation-ruleset-manager");
     expect(useUiStore.getState().previousWorkspace).toBe("project");
@@ -107,7 +118,7 @@ describe("DatasetWorkspace", () => {
     const onReportRegistered = vi.fn();
     const onDatasetChange = vi.fn();
 
-    render(<DatasetWorkspace dataset={dataset} onDatasetChange={onDatasetChange} onOpenExportDialog={() => {}} onReportRegistered={onReportRegistered} />);
+    renderDataset({ dataset, onDatasetChange, onOpenExportDialog: () => {}, onReportRegistered });
 
     expect(await screen.findByRole("option", { name: "Orders Distribution Ruleset (Active)" })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Analysis Ruleset for dataset.run_analysis"), { target: { value: "a1" } });
@@ -115,7 +126,7 @@ describe("DatasetWorkspace", () => {
     expect(invokeMock).toHaveBeenCalledWith("list_analysis_ruleset_versions", { rulesetId: "a1" });
     await waitFor(() => expect((screen.getByLabelText("Analysis Ruleset Version for dataset.run_analysis") as HTMLSelectElement).value).toBe("a1-active"));
 
-    fireEvent.click(screen.getByRole("button", { name: "dataset.run_analysis" }));
+    fireEvent.click(screen.getByTestId("dataset.run_analysis"));
 
     expect(invokeMock).toHaveBeenCalledWith("run_analysis_on_dataset", { datasetId: dataset.id, rulesetId: "a1", rulesetVersionId: "a1-active" });
     await waitFor(() => expect(onReportRegistered).toHaveBeenCalledWith("analysis-report-1"));
@@ -128,11 +139,11 @@ describe("DatasetWorkspace", () => {
     mockInvoke({ transform_dataset: updated });
     const onDatasetChange = vi.fn();
 
-    render(<DatasetWorkspace dataset={dataset} onDatasetChange={onDatasetChange} onOpenExportDialog={() => {}} onReportRegistered={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "dataset.transform.drop_duplicates" }));
+    renderDataset({ dataset, onDatasetChange, onOpenExportDialog: () => {}, onReportRegistered: () => {} });
+    fireEvent.click(screen.getByTestId("dataset.transform.drop_duplicates"));
 
     expect(invokeMock).toHaveBeenCalledWith("transform_dataset", { datasetId: dataset.id, operation: { DropDuplicates: { subset: null } } });
-    await screen.findByText(/dataset\.transform\.drop_duplicates/);
+    await screen.findByText("Duplicate rows removed.");
     expect(onDatasetChange).toHaveBeenCalledWith(updated);
   });
 
@@ -142,8 +153,8 @@ describe("DatasetWorkspace", () => {
     mockInvoke({ generate_lineage_report: outcome });
     const onReportRegistered = vi.fn();
 
-    render(<DatasetWorkspace dataset={dataset} onDatasetChange={() => {}} onOpenExportDialog={() => {}} onReportRegistered={onReportRegistered} />);
-    fireEvent.click(screen.getByRole("button", { name: "dataset.generate_lineage_report" }));
+    renderDataset({ dataset, onDatasetChange: () => {}, onOpenExportDialog: () => {}, onReportRegistered });
+    fireEvent.click(screen.getByTestId("dataset.generate_lineage_report"));
 
     expect(invokeMock).toHaveBeenCalledWith("generate_lineage_report", { tableId: null, datasetId: dataset.id });
     await waitFor(() => expect(onReportRegistered).toHaveBeenCalledWith("lineage-report-1"));
@@ -151,15 +162,15 @@ describe("DatasetWorkspace", () => {
 
   it("dataset.export_as_table opens the export dialog rather than exporting inline — no direct export_dataset_as_table call from this toolbar", () => {
     const onOpenExportDialog = vi.fn();
-    render(<DatasetWorkspace dataset={makeDataset()} onDatasetChange={() => {}} onOpenExportDialog={onOpenExportDialog} onReportRegistered={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "dataset.export_as_table" }));
+    renderDataset({ dataset: makeDataset(), onDatasetChange: () => {}, onOpenExportDialog, onReportRegistered: () => {} });
+    fireEvent.click(screen.getByTestId("dataset.export_as_table"));
     expect(onOpenExportDialog).toHaveBeenCalled();
     expect(invokeMock).not.toHaveBeenCalledWith("export_dataset_as_table", expect.anything());
   });
 
   it("dataset.run_validation and dataset.run_analysis are both disabled until a ruleset AND a version are selected in their real pickers", () => {
-    render(<DatasetWorkspace dataset={makeDataset()} onDatasetChange={() => {}} onOpenExportDialog={() => {}} onReportRegistered={() => {}} />);
-    expect(screen.getByRole("button", { name: "dataset.run_validation" })).toHaveProperty("disabled", true);
-    expect(screen.getByRole("button", { name: "dataset.run_analysis" })).toHaveProperty("disabled", true);
+    renderDataset({ dataset: makeDataset(), onDatasetChange: () => {}, onOpenExportDialog: () => {}, onReportRegistered: () => {} });
+    expect(screen.getByTestId("dataset.run_validation")).toHaveProperty("disabled", true);
+    expect(screen.getByTestId("dataset.run_analysis")).toHaveProperty("disabled", true);
   });
 });

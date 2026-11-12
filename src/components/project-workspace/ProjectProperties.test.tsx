@@ -10,9 +10,13 @@ describe("ProjectProperties", () => {
     render(<ProjectProperties project={project} />);
 
     expect(screen.getByText("Orders Project")).toBeInTheDocument();
-    expect(screen.getByText(project.id)).toBeInTheDocument();
+    // IdChip shortens the visible text but always carries the real,
+    // untruncated id in its `title`.
+    expect(screen.getByTitle(project.id)).toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    // The one real button here is IdChip's own Copy action — never an
+    // edit/delete/save affordance on this working object's display.
+    expect(screen.queryByRole("button", { name: /edit|delete|save/i })).not.toBeInTheDocument();
   });
 
   it("shows a clear empty state when no Project is open", () => {

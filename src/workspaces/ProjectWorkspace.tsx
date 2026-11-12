@@ -81,7 +81,7 @@ export function ProjectWorkspace() {
          the rail's 4 areas, and VALIDATION_DESIGN_SPEC.md §2.3
          explicitly names Project Workspace as one of its real entry
          points — restyled with the shared Button rather than removed. */}
-      <Button variant="secondary" onClick={navigateToValidationRulesetManager}>
+      <Button testId="project.open_validation_ruleset_manager" variant="secondary" onClick={navigateToValidationRulesetManager}>
         Open Validation Ruleset Manager
       </Button>
 

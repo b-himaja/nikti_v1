@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 
 import { clearTableSearch, refreshTableRepository, searchTables } from "../../utils/ipc";
 import type { Table } from "../../utils/ipc";
+import { Button, fieldControlClass } from "../ui";
 
 type NavigatorView = "All Available Tables" | "Recent Tables" | "Archived Tables" | "Registered/Unavailable Tables" | "Search Results";
 
@@ -39,6 +40,8 @@ function tablesForView(view: NavigatorView, tables: Table[], searchResults: Tabl
   }
 }
 
+// Stage 5 item 3: plain-language labels (command names survive only as
+// `data-testid`).
 export function TableNavigator({ tables, selectedTableId, onSelect, onTablesChanged }: Props) {
   const [view, setView] = useState<NavigatorView>("All Available Tables");
   const [query, setQuery] = useState("");
@@ -71,15 +74,17 @@ export function TableNavigator({ tables, selectedTableId, onSelect, onTablesChan
       <h2>Table Navigator</h2>
       <form onSubmit={handleSearch}>
         <label htmlFor="table-search-input">Search tables</label>
-        <input id="table-search-input" value={query} onChange={(event) => setQuery(event.target.value)} />
-        <button type="submit">table.search</button>
-        <button type="button" onClick={handleClearSearch}>
-          table.clear_search
-        </button>
+        <input id="table-search-input" className={fieldControlClass} value={query} onChange={(event) => setQuery(event.target.value)} />
+        <Button testId="table.search" type="submit">
+          Search
+        </Button>
+        <Button testId="table.clear_search" variant="quiet" onClick={handleClearSearch}>
+          Clear
+        </Button>
       </form>
-      <button type="button" onClick={handleRefresh}>
-        table.refresh_repository
-      </button>
+      <Button testId="table.refresh_repository" variant="quiet" onClick={handleRefresh}>
+        Refresh
+      </Button>
       <div role="tablist" aria-label="Table Navigator views">
         {REQUIRED_V1_VIEWS.map((v) => (
           <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => setView(v)}>
@@ -90,9 +95,9 @@ export function TableNavigator({ tables, selectedTableId, onSelect, onTablesChan
       <ul aria-label={`${view} list`}>
         {visible.map((t) => (
           <li key={t.id}>
-            <button type="button" aria-current={selectedTableId === t.id} onClick={() => onSelect(t.id)}>
+            <Button variant="quiet" aria-current={selectedTableId === t.id} onClick={() => onSelect(t.id)}>
               {t.descriptive_metadata.table_name} ({t.admin_state.table_state})
-            </button>
+            </Button>
           </li>
         ))}
       </ul>

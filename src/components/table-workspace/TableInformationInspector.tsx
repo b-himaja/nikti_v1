@@ -7,6 +7,11 @@ interface Props {
   tableId: string;
 }
 
+// Item 3: file names only, never a local filesystem path.
+function fileNameOf(path: string): string {
+  return path.split(/[/\\]/).pop() ?? path;
+}
+
 function dictionaryLabel(nav: DictionaryNavigation | null): string {
   if (nav === null) return "…";
   if (nav === "NoDictionaryReferenced") return "No dictionary referenced";
@@ -80,7 +85,7 @@ export function TableInformationInspector({ tableId }: Props) {
         <h3>Source Provenance</h3>
         <dl>
           <dt>source_label</dt>
-          <dd>{table.source_provenance.source_label}</dd>
+          <dd>{fileNameOf(table.source_provenance.source_label)}</dd>
           <dt>source_type</dt>
           <dd>{table.source_provenance.source_type}</dd>
         </dl>

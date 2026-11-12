@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { duplicateDataset, generateLineageReport, listAnalysisRulesetVersions, listAnalysisRulesets, listValidationRulesetVersions, listValidationRulesets, runAnalysisOnDataset, runValidationOnDataset, transformDataset } from "../../utils/ipc";
 import type { AnalysisRulesetSummary, AnalysisRulesetVersionSummary, Dataset, RegistrationOutcome, ValidationRulesetSummary, ValidationRulesetVersionSummary } from "../../utils/ipc";
 import { useUiStore } from "../../store/uiStore";
+import { Button, fieldControlClass, IdChip, Panel, Toolbar, useToast } from "../ui";
 
 interface Props {
   dataset: Dataset | null;
@@ -32,8 +33,11 @@ function reportIdFromOutcome(outcome: RegistrationOutcome): string {
 // (never "the latest" — same discipline as Recipe versions). Both now
 // have real listing commands (Stage 2A item 4 for Validation, Stage 2B
 // item 3 for Analysis), so both pickers are real, not invented options.
+//
+// Stage 5 item 3: plain-language button labels (the command name
+// survives only as `data-testid`), real success/error Toasts instead of
+// a raw-JSON debug line.
 export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog, onReportRegistered }: Props) {
-  const [message, setMessage] = useState("(no command run yet)");
   const [duplicateName, setDuplicateName] = useState("");
   const [dropColumn, setDropColumn] = useState("");
   const [validationRulesets, setValidationRulesets] = useState<ValidationRulesetSummary[]>([]);
@@ -46,6 +50,7 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
   const [analysisVersionId, setAnalysisVersionId] = useState("");
   const navigateToValidationRulesetManager = useUiStore((s) => s.navigateToValidationRulesetManager);
   const consumePendingRunRuleset = useUiStore((s) => s.consumePendingRunRuleset);
+  const { show } = useToast();
 
   useEffect(() => {
     listValidationRulesets().then(setValidationRulesets);
@@ -87,13 +92,13 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
     });
   }, [analysisRulesetId]);
 
-  async function run(label: string, fn: () => Promise<unknown>) {
+  async function run(successMessage: string, fn: () => Promise<unknown>) {
     try {
       const result = await fn();
-      setMessage(`${label}: ${JSON.stringify(result)}`);
+      show(successMessage);
       return result;
     } catch (err) {
-      setMessage(`${label}: ${String(err)}`);
+      show(String(err), "error");
       return null;
     }
   }
@@ -106,15 +111,19 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
     <section aria-label="Dataset Workspace">
       <h2>{dataset.name}</h2>
 
-      <section aria-label="Dataset Metadata">
+      <Panel ariaLabel="Dataset Metadata">
         <dl>
-          <dt>id</dt>
-          <dd>{dataset.id}</dd>
-          <dt>row_count</dt>
-          <dd>{dataset.row_count}</dd>
-          <dt>content_fingerprint</dt>
-          <dd>{dataset.content_fingerprint}</dd>
-          <dt>columns</dt>
+          <dt>Identifier</dt>
+          <dd>
+            <IdChip value={dataset.id} />
+          </dd>
+          <dt>Rows</dt>
+          <dd className="mono">{dataset.row_count}</dd>
+          <dt>Content fingerprint</dt>
+          <dd>
+            <IdChip value={dataset.content_fingerprint} />
+          </dd>
+          <dt>Columns</dt>
           <dd>
             <ul>
               {dataset.schema.columns.map((c) => (
@@ -125,27 +134,27 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
             </ul>
           </dd>
         </dl>
-      </section>
+      </Panel>
 
-      <div role="toolbar" aria-label="Transformation Toolbar">
+      <Toolbar ariaLabel="Transformation Toolbar">
         <label>
           New name for duplicate
-          <input aria-label="Name for dataset.duplicate" value={duplicateName} onChange={(e) => setDuplicateName(e.target.value)} />
+          <input className={fieldControlClass} aria-label="Name for dataset.duplicate" value={duplicateName} onChange={(e) => setDuplicateName(e.target.value)} />
         </label>
-        <button
-          type="button"
+        <Button
+          testId="dataset.duplicate"
           disabled={!duplicateName}
           onClick={async () => {
-            const result = await run("dataset.duplicate", () => duplicateDataset(dataset.id, duplicateName));
+            const result = await run(`Duplicated as "${duplicateName}".`, () => duplicateDataset(dataset.id, duplicateName));
             if (result) onDatasetChange(result as Dataset);
           }}
         >
-          dataset.duplicate
-        </button>
+          Duplicate Dataset
+        </Button>
 
         <label>
           Column to drop
-          <select aria-label="Column for dataset.transform.drop_column" value={dropColumn} onChange={(e) => setDropColumn(e.target.value)}>
+          <select className={fieldControlClass} aria-label="Column for dataset.transform.drop_column" value={dropColumn} onChange={(e) => setDropColumn(e.target.value)}>
             <option value="">(select a column)</option>
             {dataset.schema.columns.map((c) => (
               <option key={c.name} value={c.name}>
@@ -154,65 +163,66 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
             ))}
           </select>
         </label>
-        <button
-          type="button"
+        <Button
+          testId="dataset.transform.drop_column"
           disabled={!dropColumn}
           onClick={async () => {
-            const result = await run("dataset.transform.drop_column", () => transformDataset(dataset.id, { DropColumns: { columns: [dropColumn] } }));
+            const column = dropColumn;
+            const result = await run(`Dropped column "${column}".`, () => transformDataset(dataset.id, { DropColumns: { columns: [column] } }));
             if (result) onDatasetChange(result as Dataset);
           }}
         >
-          dataset.transform.drop_column
-        </button>
+          Drop Column
+        </Button>
 
-        <button
-          type="button"
+        <Button
+          testId="dataset.transform.generate_row_number"
           onClick={async () => {
-            const result = await run("dataset.transform.generate_row_number", () => transformDataset(dataset.id, { GenerateRowNumber: { output_col: null, start: 1 } }));
+            const result = await run("Row numbers generated.", () => transformDataset(dataset.id, { GenerateRowNumber: { output_col: null, start: 1 } }));
             if (result) onDatasetChange(result as Dataset);
           }}
         >
-          dataset.transform.generate_row_number
-        </button>
+          Generate Row Numbers
+        </Button>
 
         {/* Stage 2B item 2: whole-row dedupe — keeps the first occurrence
            of each exact-duplicate row, preserving row order. */}
-        <button
-          type="button"
+        <Button
+          testId="dataset.transform.drop_duplicates"
           onClick={async () => {
-            const result = await run("dataset.transform.drop_duplicates", () => transformDataset(dataset.id, { DropDuplicates: { subset: null } }));
+            const result = await run("Duplicate rows removed.", () => transformDataset(dataset.id, { DropDuplicates: { subset: null } }));
             if (result) onDatasetChange(result as Dataset);
           }}
         >
-          dataset.transform.drop_duplicates
-        </button>
+          Remove Duplicate Rows
+        </Button>
 
-        <button type="button" onClick={onOpenExportDialog}>
-          dataset.export_as_table
-        </button>
+        <Button testId="dataset.export_as_table" onClick={onOpenExportDialog}>
+          Export as Table
+        </Button>
 
         {/* Stage 2A item 5: the generator was already fully real and
            correctly wired (Stage 1 audit confirmed) but had zero UI
            callers anywhere — this is that first caller. Reuses the same
            onReportRegistered hand-off as run_validation/run_analysis so
            the result opens in the Report Viewer the same way. */}
-        <button
-          type="button"
+        <Button
+          testId="dataset.generate_lineage_report"
           onClick={async () => {
-            const outcome = await run("dataset.generate_lineage_report", () => generateLineageReport(null, dataset.id));
+            const outcome = await run("Lineage Report generated.", () => generateLineageReport(null, dataset.id));
             if (outcome) onReportRegistered(reportIdFromOutcome(outcome as RegistrationOutcome));
           }}
         >
-          dataset.generate_lineage_report
-        </button>
-      </div>
+          Generate Lineage Report
+        </Button>
+      </Toolbar>
 
-      <div role="toolbar" aria-label="Validation and Analysis Toolbar">
+      <Toolbar ariaLabel="Validation and Analysis Toolbar">
         <fieldset>
-          <legend>dataset.run_validation</legend>
+          <legend>Run Validation</legend>
           <label>
             Validation Ruleset
-            <select aria-label="Validation Ruleset for dataset.run_validation" value={validationRulesetId} onChange={(e) => setValidationRulesetId(e.target.value)}>
+            <select className={fieldControlClass} aria-label="Validation Ruleset for dataset.run_validation" value={validationRulesetId} onChange={(e) => setValidationRulesetId(e.target.value)}>
               <option value="">(select a ruleset)</option>
               {validationRulesets.map((r) => (
                 <option key={r.ruleset_id} value={r.ruleset_id}>
@@ -223,7 +233,7 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
           </label>
           <label>
             Version
-            <select aria-label="Validation Ruleset Version for dataset.run_validation" value={validationVersionId} onChange={(e) => setValidationVersionId(e.target.value)} disabled={!validationRulesetId}>
+            <select className={fieldControlClass} aria-label="Validation Ruleset Version for dataset.run_validation" value={validationVersionId} onChange={(e) => setValidationVersionId(e.target.value)} disabled={!validationRulesetId}>
               <option value="">(select a version)</option>
               {validationVersions.map((v) => (
                 <option key={v.ruleset_version_id} value={v.ruleset_version_id}>
@@ -232,31 +242,31 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
               ))}
             </select>
           </label>
-          <button
-            type="button"
+          <Button
+            testId="dataset.run_validation"
             disabled={!validationRulesetId || !validationVersionId}
             onClick={async () => {
-              const outcome = await run("dataset.run_validation", () => runValidationOnDataset(dataset.id, validationRulesetId, validationVersionId));
+              const outcome = await run("Validation complete.", () => runValidationOnDataset(dataset.id, validationRulesetId, validationVersionId));
               if (outcome) onReportRegistered(reportIdFromOutcome(outcome as RegistrationOutcome));
             }}
           >
-            dataset.run_validation
-          </button>
+            Run Validation
+          </Button>
           {/* Stage 2B item 4: VALIDATION_DESIGN_SPEC.md §2.3's "Dataset
              context menu (opens Manager with Dataset context)" entry
              point — opens the Manager itself; it does not pre-select a
              ruleset for this Dataset (§2.12's context preview is
              explicitly non-authoritative and out of this item's scope). */}
-          <button type="button" onClick={navigateToValidationRulesetManager}>
-            dataset.open_validation_ruleset_manager
-          </button>
+          <Button testId="dataset.open_validation_ruleset_manager" variant="quiet" onClick={navigateToValidationRulesetManager}>
+            Open Validation Ruleset Manager
+          </Button>
         </fieldset>
 
         <fieldset>
-          <legend>dataset.run_analysis</legend>
+          <legend>Run Analysis</legend>
           <label>
             Analysis Ruleset
-            <select aria-label="Analysis Ruleset for dataset.run_analysis" value={analysisRulesetId} onChange={(e) => setAnalysisRulesetId(e.target.value)}>
+            <select className={fieldControlClass} aria-label="Analysis Ruleset for dataset.run_analysis" value={analysisRulesetId} onChange={(e) => setAnalysisRulesetId(e.target.value)}>
               <option value="">(select a ruleset)</option>
               {analysisRulesets.map((r) => (
                 <option key={r.ruleset_id} value={r.ruleset_id}>
@@ -267,7 +277,7 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
           </label>
           <label>
             Version
-            <select aria-label="Analysis Ruleset Version for dataset.run_analysis" value={analysisVersionId} onChange={(e) => setAnalysisVersionId(e.target.value)} disabled={!analysisRulesetId}>
+            <select className={fieldControlClass} aria-label="Analysis Ruleset Version for dataset.run_analysis" value={analysisVersionId} onChange={(e) => setAnalysisVersionId(e.target.value)} disabled={!analysisRulesetId}>
               <option value="">(select a version)</option>
               {analysisVersions.map((v) => (
                 <option key={v.ruleset_version_id} value={v.ruleset_version_id}>
@@ -276,20 +286,18 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
               ))}
             </select>
           </label>
-          <button
-            type="button"
+          <Button
+            testId="dataset.run_analysis"
             disabled={!analysisRulesetId || !analysisVersionId}
             onClick={async () => {
-              const outcome = await run("dataset.run_analysis", () => runAnalysisOnDataset(dataset.id, analysisRulesetId, analysisVersionId));
+              const outcome = await run("Analysis complete.", () => runAnalysisOnDataset(dataset.id, analysisRulesetId, analysisVersionId));
               if (outcome) onReportRegistered(reportIdFromOutcome(outcome as RegistrationOutcome));
             }}
           >
-            dataset.run_analysis
-          </button>
+            Run Analysis
+          </Button>
         </fieldset>
-      </div>
-
-      <p role="status">{message}</p>
+      </Toolbar>
     </section>
   );
 }

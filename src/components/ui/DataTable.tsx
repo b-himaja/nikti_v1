@@ -8,14 +8,16 @@ export interface DataTableColumn<Row> {
   /** Right-aligned, tabular-numeral monospace — §6.10's numeric-alignment
    * rule. */
   numeric?: boolean;
-  render: (row: Row) => ReactNode;
+  render: (row: Row, index: number) => ReactNode;
 }
 
 interface Props<Row> {
   ariaLabel: string;
   columns: DataTableColumn<Row>[];
   rows: Row[];
-  rowKey: (row: Row) => string;
+  /** Index is supplied for rows with no natural unique key of their own
+   * (e.g. a Diagnostic list) — prefer a real field when one exists. */
+  rowKey: (row: Row, index: number) => string;
   compact?: boolean;
   emptyMessage?: string;
 }
@@ -40,11 +42,11 @@ export function DataTable<Row>({ ariaLabel, columns, rows, rowKey, compact, empt
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
-            <tr key={rowKey(row)}>
+          {rows.map((row, index) => (
+            <tr key={rowKey(row, index)}>
               {columns.map((c) => (
                 <td key={c.key} className={c.numeric ? "ui-table__numeric" : undefined}>
-                  {c.render(row)}
+                  {c.render(row, index)}
                 </td>
               ))}
             </tr>

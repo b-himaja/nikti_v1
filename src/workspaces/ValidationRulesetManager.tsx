@@ -30,12 +30,19 @@ import type {
   ValidationRulesetVersionSummary,
 } from "../utils/ipc";
 import { useUiStore } from "../store/uiStore";
+import { Button, DataTable, Panel, StatusPill, fieldControlClass, useToast } from "../components/ui";
+import type { DataTableColumn } from "../components/ui";
 
 const SEVERITIES = ["Critical", "Error", "Warning", "Information"] as const;
 const NULL_POLICIES = ["FailIfMissing", "IgnoreMissing", "PassIfMissing", "EvaluateMissingAsValue", "InheritRulesetDefault"] as const;
 
 function ruleOutputToInput(r: ValidationRuleOutput): ValidationRuleInput {
   return { rule_name: r.rule_name, parameters: r.function, enabled: r.enabled, severity: r.severity, target_columns: r.target.target_columns, null_policy: r.null_policy, failure_message: r.failure_message_template };
+}
+
+// Item 3: file names only, never a local filesystem path, in any Toast.
+function fileNameOf(path: string): string {
+  return path.split(/[/\\]/).pop() ?? path;
 }
 
 // Stage 2B item 4: the Validation Ruleset Manager (VALIDATION_DESIGN_SPEC.md
@@ -50,9 +57,13 @@ function ruleOutputToInput(r: ValidationRuleOutput): ValidationRuleInput {
 // or {"BetweenValues":{"min":{"Float":0},"max":{"Float":100},"inclusive":true}}),
 // not the catalogue's snake_case function_id. A real, known rough edge of
 // this minimal implementation, not a silent gap.
+//
+// Stage 5 item 3: plain-language labels (command names survive only as
+// `data-testid`), every result is a Toast, never a raw-JSON debug line.
 export function ValidationRulesetManager() {
   const navigateBack = useUiStore((s) => s.navigateBack);
   const consumePendingManagerRulesetId = useUiStore((s) => s.consumePendingManagerRulesetId);
+  const { show } = useToast();
 
   const [catalogue, setCatalogue] = useState<FunctionCatalogueEntrySummary[]>([]);
   const [rulesets, setRulesets] = useState<ValidationRulesetSummary[]>([]);
@@ -61,7 +72,6 @@ export function ValidationRulesetManager() {
   const [selectedVersionId, setSelectedVersionId] = useState("");
   const [rules, setRules] = useState<ValidationRuleOutput[]>([]);
   const [diagnostics, setDiagnostics] = useState<Diagnostic[]>([]);
-  const [message, setMessage] = useState("(no command run yet)");
 
   const [newName, setNewName] = useState("");
   const [newDescription, setNewDescription] = useState("");
@@ -110,19 +120,23 @@ export function ValidationRulesetManager() {
   const selectedVersion = versions.find((v) => v.ruleset_version_id === selectedVersionId);
   const isDraft = selectedVersion?.state === "Draft";
 
-  async function run<T>(label: string, fn: () => Promise<T>): Promise<T | null> {
+  // `successMessage: ""` deliberately suppresses the automatic Toast —
+  // used only where the real caller needs to do its own follow-up work
+  // (e.g. writing the exported file) before it knows what to say.
+  async function run<T>(successMessage: string | ((result: T) => string), fn: () => Promise<T>): Promise<T | null> {
     try {
       const result = await fn();
-      setMessage(`${label}: ${JSON.stringify(result)}`);
+      const message = typeof successMessage === "function" ? successMessage(result) : successMessage;
+      if (message) show(message);
       return result;
     } catch (err) {
-      setMessage(`${label}: ${String(err)}`);
+      show(String(err), "error");
       return null;
     }
   }
 
   async function saveRules(nextRules: ValidationRuleInput[]) {
-    const result = await run("ruleset.save_draft", () => saveValidationRulesetDraft(selectedRulesetId, selectedVersionId, nextRules));
+    const result = await run("Draft saved.", () => saveValidationRulesetDraft(selectedRulesetId, selectedVersionId, nextRules));
     if (result) {
       setDiagnostics(result);
       getValidationRulesetVersionRules(selectedRulesetId, selectedVersionId).then(setRules);
@@ -131,16 +145,57 @@ export function ValidationRulesetManager() {
     }
   }
 
+  const ruleColumns: DataTableColumn<ValidationRuleOutput>[] = [
+    { key: "name", header: "Name", render: (r) => r.rule_name },
+    { key: "function", header: "Function", render: (r) => (typeof r.function === "string" ? r.function : Object.keys(r.function as object)[0]) },
+    { key: "severity", header: "Severity", render: (r) => r.severity },
+    { key: "columns", header: "Columns", render: (r) => r.target.target_columns.join(", ") },
+    {
+      key: "enabled",
+      header: "Enabled",
+      render: (r) => (
+        <Button
+          testId="ruleset.toggle_rule"
+          disabled={!isDraft}
+          disabledReason={!isDraft ? "Only a Draft version can be edited" : undefined}
+          onClick={() => {
+            const updated = rules.map((x) => (x.rule_id === r.rule_id ? { ...x, enabled: !x.enabled } : x));
+            saveRules(updated.map(ruleOutputToInput));
+          }}
+        >
+          {r.enabled ? "enabled" : "disabled"}
+        </Button>
+      ),
+    },
+    {
+      key: "delete",
+      header: "",
+      render: (r) => (
+        <Button
+          testId="ruleset.delete_rule"
+          disabled={!isDraft}
+          disabledReason={!isDraft ? "Only a Draft version can be edited" : undefined}
+          onClick={() => {
+            const remaining = rules.filter((x) => x.rule_id !== r.rule_id);
+            saveRules(remaining.map(ruleOutputToInput));
+          }}
+        >
+          Delete
+        </Button>
+      ),
+    },
+  ];
+
   return (
     <section aria-label="Validation Ruleset Manager">
       <h1>Validation Ruleset Manager</h1>
-      <button type="button" onClick={navigateBack}>
+      <Button variant="quiet" onClick={navigateBack}>
         Back
-      </button>
+      </Button>
 
       <label>
         Open existing ruleset
-        <select aria-label="Open existing ruleset" value={selectedRulesetId} onChange={(e) => setSelectedRulesetId(e.target.value)}>
+        <select className={fieldControlClass} aria-label="Open existing ruleset" value={selectedRulesetId} onChange={(e) => setSelectedRulesetId(e.target.value)}>
           <option value="">(select a ruleset)</option>
           {rulesets.map((r) => (
             <option key={r.ruleset_id} value={r.ruleset_id}>
@@ -150,21 +205,21 @@ export function ValidationRulesetManager() {
         </select>
       </label>
 
-      <fieldset>
-        <legend>ruleset.create</legend>
+      <Panel title="Create Ruleset">
         <label>
           Name
-          <input aria-label="New ruleset name" value={newName} onChange={(e) => setNewName(e.target.value)} />
+          <input className={fieldControlClass} aria-label="New ruleset name" value={newName} onChange={(e) => setNewName(e.target.value)} />
         </label>
         <label>
           Description
-          <input aria-label="New ruleset description" value={newDescription} onChange={(e) => setNewDescription(e.target.value)} />
+          <input className={fieldControlClass} aria-label="New ruleset description" value={newDescription} onChange={(e) => setNewDescription(e.target.value)} />
         </label>
-        <button
-          type="button"
+        <Button
+          testId="ruleset.create"
+          variant="primary"
           disabled={!newName}
           onClick={async () => {
-            const created = await run("ruleset.create", () => createValidationRuleset(newName, newDescription, []));
+            const created = await run<ValidationRulesetSummary>((r) => `Created ruleset "${r.name}".`, () => createValidationRuleset(newName, newDescription, []));
             if (created) {
               setRulesets((prev) => [...prev, created]);
               setSelectedRulesetId(created.ruleset_id);
@@ -173,54 +228,49 @@ export function ValidationRulesetManager() {
             }
           }}
         >
-          ruleset.create
-        </button>
-      </fieldset>
+          Create Ruleset
+        </Button>
+      </Panel>
 
       {/* Stage 2B item 6: VALIDATION_DESIGN_SPEC.md ch. 6. Import is a
          two-step flow (pick a file -> real server-side preview -> confirm
          a mode) matching §6.13's Import Summary Dialog, never a silent
          one-click overwrite (§6.8/§6.15). */}
-      <fieldset>
-        <legend>ruleset.import</legend>
-        <button
-          type="button"
+      <Panel title="Import">
+        <Button
+          testId="ruleset.import"
           onClick={async () => {
             const path = await open({ multiple: false, filters: [{ name: "Validation Ruleset Package", extensions: ["nikti-vruleset"] }] });
             if (!path || Array.isArray(path)) return;
             try {
               const text = await readTextFile(path);
               const pkg = JSON.parse(text) as ValidationRulesetPackage;
-              const preview = await run("ruleset.preview_import", () => previewValidationRulesetPackageImport(pkg));
-              if (preview) {
-                setPendingImport({ pkg, preview });
-                setSelectedImportMode(preview.allowed_modes[0] ?? "");
-              }
+              const preview = await previewValidationRulesetPackageImport(pkg);
+              setPendingImport({ pkg, preview });
+              setSelectedImportMode(preview.allowed_modes[0] ?? "");
             } catch (err) {
-              setMessage(`ruleset.import: ${String(err)}`);
+              show(String(err), "error");
             }
           }}
         >
-          ruleset.import
-        </button>
+          Import Package
+        </Button>
 
         {pendingImport && (
           <div role="group" aria-label="Import summary">
             <dl>
-              <dt>ruleset_name</dt>
+              <dt>Ruleset name</dt>
               <dd>{pendingImport.preview.ruleset_name}</dd>
-              <dt>source_ruleset_id</dt>
-              <dd>{pendingImport.preview.source_ruleset_id}</dd>
-              <dt>included_version_count</dt>
-              <dd>{pendingImport.preview.included_version_count}</dd>
-              <dt>total_rule_count</dt>
-              <dd>{pendingImport.preview.total_rule_count}</dd>
-              <dt>conflict</dt>
-              <dd>{pendingImport.preview.conflict ? "yes — a Ruleset with this id already exists locally" : "no"}</dd>
+              <dt>Versions included</dt>
+              <dd className="mono">{pendingImport.preview.included_version_count}</dd>
+              <dt>Total rules</dt>
+              <dd className="mono">{pendingImport.preview.total_rule_count}</dd>
+              <dt>Conflict</dt>
+              <dd>{pendingImport.preview.conflict ? "Yes — a Ruleset with this id already exists locally" : "No"}</dd>
             </dl>
             <label>
               Import mode
-              <select aria-label="Import mode" value={selectedImportMode} onChange={(e) => setSelectedImportMode(e.target.value as ImportMode)}>
+              <select className={fieldControlClass} aria-label="Import mode" value={selectedImportMode} onChange={(e) => setSelectedImportMode(e.target.value as ImportMode)}>
                 {pendingImport.preview.allowed_modes.map((m) => (
                   <option key={m} value={m}>
                     {m}
@@ -228,12 +278,13 @@ export function ValidationRulesetManager() {
                 ))}
               </select>
             </label>
-            <button
-              type="button"
+            <Button
+              testId="ruleset.confirm_import"
+              variant="primary"
               disabled={!selectedImportMode}
               onClick={async () => {
                 if (!selectedImportMode) return;
-                const outcome = await run("ruleset.confirm_import", () => importValidationRulesetPackage(pendingImport.pkg, selectedImportMode));
+                const outcome = await run("Ruleset imported as a new Draft.", () => importValidationRulesetPackage(pendingImport.pkg, selectedImportMode));
                 if (outcome) {
                   const refreshed = await listValidationRulesets();
                   setRulesets(refreshed);
@@ -242,20 +293,20 @@ export function ValidationRulesetManager() {
                 }
               }}
             >
-              ruleset.confirm_import
-            </button>
-            <button type="button" onClick={() => setPendingImport(null)}>
-              ruleset.cancel_import
-            </button>
+              Confirm Import
+            </Button>
+            <Button testId="ruleset.cancel_import" variant="quiet" onClick={() => setPendingImport(null)}>
+              Cancel
+            </Button>
           </div>
         )}
-      </fieldset>
+      </Panel>
 
       {selectedRulesetId && (
         <>
           <label>
             Version
-            <select aria-label="Ruleset version" value={selectedVersionId} onChange={(e) => setSelectedVersionId(e.target.value)}>
+            <select className={fieldControlClass} aria-label="Ruleset version" value={selectedVersionId} onChange={(e) => setSelectedVersionId(e.target.value)}>
               <option value="">(select a version)</option>
               {versions.map((v) => (
                 <option key={v.ruleset_version_id} value={v.ruleset_version_id}>
@@ -265,92 +316,46 @@ export function ValidationRulesetManager() {
             </select>
           </label>
 
-          <fieldset>
-            <legend>ruleset.export</legend>
+          <Panel title="Export">
             <label>
               Export mode
-              <select aria-label="Export mode" value={exportMode} onChange={(e) => setExportMode(e.target.value as ExportMode)}>
+              <select className={fieldControlClass} aria-label="Export mode" value={exportMode} onChange={(e) => setExportMode(e.target.value as ExportMode)}>
                 <option value="CurrentVersion">Export Current Version</option>
                 <option value="AllVersions">Export All Versions</option>
               </select>
             </label>
-            <button
-              type="button"
+            <Button
+              testId="ruleset.export"
               onClick={async () => {
                 const targetPath = await save({ defaultPath: `${rulesets.find((r) => r.ruleset_id === selectedRulesetId)?.name ?? "ruleset"}.nikti-vruleset`, filters: [{ name: "Validation Ruleset Package", extensions: ["nikti-vruleset"] }] });
                 if (!targetPath) return;
-                const pkg = await run("ruleset.export", () => exportValidationRuleset(selectedRulesetId, exportMode));
+                const pkg = await run("", () => exportValidationRuleset(selectedRulesetId, exportMode));
                 if (pkg) {
                   await writeTextFile(targetPath, JSON.stringify(pkg, null, 2));
-                  setMessage(`ruleset.export: wrote ${targetPath}`);
+                  show(`Exported to "${fileNameOf(targetPath)}".`);
                 }
               }}
             >
-              ruleset.export
-            </button>
-          </fieldset>
+              Export
+            </Button>
+          </Panel>
         </>
       )}
 
       {selectedVersionId && (
         <>
           <h2>Rules</h2>
-          <table>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Function</th>
-                <th>Severity</th>
-                <th>Columns</th>
-                <th>Enabled</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {rules.map((r) => (
-                <tr key={r.rule_id}>
-                  <td>{r.rule_name}</td>
-                  <td>{typeof r.function === "string" ? r.function : Object.keys(r.function as object)[0]}</td>
-                  <td>{r.severity}</td>
-                  <td>{r.target.target_columns.join(", ")}</td>
-                  <td>
-                    <button
-                      type="button"
-                      disabled={!isDraft}
-                      onClick={() => {
-                        const updated = rules.map((x) => (x.rule_id === r.rule_id ? { ...x, enabled: !x.enabled } : x));
-                        saveRules(updated.map(ruleOutputToInput));
-                      }}
-                    >
-                      {r.enabled ? "enabled" : "disabled"}
-                    </button>
-                  </td>
-                  <td>
-                    <button
-                      type="button"
-                      disabled={!isDraft}
-                      onClick={() => {
-                        const remaining = rules.filter((x) => x.rule_id !== r.rule_id);
-                        saveRules(remaining.map(ruleOutputToInput));
-                      }}
-                    >
-                      ruleset.delete_rule
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <DataTable ariaLabel="Validation rules" columns={ruleColumns} rows={rules} rowKey={(r) => r.rule_id} emptyMessage="No rules yet." />
 
           <fieldset disabled={!isDraft}>
-            <legend>ruleset.add_rule</legend>
+            <legend>Add Rule</legend>
             <label>
               Rule name
-              <input aria-label="New rule name" value={ruleName} onChange={(e) => setRuleName(e.target.value)} />
+              <input className={fieldControlClass} aria-label="New rule name" value={ruleName} onChange={(e) => setRuleName(e.target.value)} />
             </label>
             <label>
               Function (reference only — catalogue of {catalogue.length} real functions; parameters below use the real `ValidationFunctionParams` shape, not this id)
-              <select aria-label="Function catalogue reference">
+              <select className={fieldControlClass} aria-label="Function catalogue reference">
                 <option value="">(browse the catalogue)</option>
                 {catalogue.map((f) => (
                   <option key={f.function_id} value={f.function_id}>
@@ -362,15 +367,15 @@ export function ValidationRulesetManager() {
             <label>
               Parameters (JSON, e.g. &quot;NotMissing&quot; or {"{"}&quot;BetweenValues&quot;:{"{"}&quot;min&quot;:{"{"}&quot;Float&quot;:0{"}"},&quot;max&quot;:{"{"}&quot;Float&quot;:100{"}"},&quot;inclusive&quot;:true{"}"}
               {"}"})
-              <textarea aria-label="Rule parameters JSON" value={parametersJson} onChange={(e) => setParametersJson(e.target.value)} />
+              <textarea className={fieldControlClass} aria-label="Rule parameters JSON" value={parametersJson} onChange={(e) => setParametersJson(e.target.value)} />
             </label>
             <label>
               Target columns (comma-separated)
-              <input aria-label="Rule target columns" value={targetColumns} onChange={(e) => setTargetColumns(e.target.value)} />
+              <input className={fieldControlClass} aria-label="Rule target columns" value={targetColumns} onChange={(e) => setTargetColumns(e.target.value)} />
             </label>
             <label>
               Severity
-              <select aria-label="Rule severity" value={severity} onChange={(e) => setSeverity(e.target.value as (typeof SEVERITIES)[number])}>
+              <select className={fieldControlClass} aria-label="Rule severity" value={severity} onChange={(e) => setSeverity(e.target.value as (typeof SEVERITIES)[number])}>
                 {SEVERITIES.map((s) => (
                   <option key={s} value={s}>
                     {s}
@@ -380,7 +385,7 @@ export function ValidationRulesetManager() {
             </label>
             <label>
               Null policy
-              <select aria-label="Rule null policy" value={nullPolicy} onChange={(e) => setNullPolicy(e.target.value as (typeof NULL_POLICIES)[number])}>
+              <select className={fieldControlClass} aria-label="Rule null policy" value={nullPolicy} onChange={(e) => setNullPolicy(e.target.value as (typeof NULL_POLICIES)[number])}>
                 {NULL_POLICIES.map((p) => (
                   <option key={p} value={p}>
                     {p}
@@ -390,17 +395,18 @@ export function ValidationRulesetManager() {
             </label>
             <label>
               Failure message
-              <input aria-label="Rule failure message" value={failureMessage} onChange={(e) => setFailureMessage(e.target.value)} />
+              <input className={fieldControlClass} aria-label="Rule failure message" value={failureMessage} onChange={(e) => setFailureMessage(e.target.value)} />
             </label>
-            <button
-              type="button"
+            <Button
+              testId="ruleset.add_rule"
+              variant="primary"
               disabled={!ruleName || !parametersJson}
               onClick={() => {
                 let parsedParams: unknown;
                 try {
                   parsedParams = JSON.parse(parametersJson);
                 } catch {
-                  setMessage("ruleset.add_rule: parameters must be valid JSON");
+                  show("Parameters must be valid JSON.", "error");
                   return;
                 }
                 const newRule: ValidationRuleInput = {
@@ -423,23 +429,24 @@ export function ValidationRulesetManager() {
                 });
               }}
             >
-              ruleset.add_rule
-            </button>
+              Add Rule
+            </Button>
           </fieldset>
 
           <div role="toolbar" aria-label="Validation Ruleset Manager toolbar">
-            <button
-              type="button"
+            <Button
+              testId="ruleset.validate_definition"
               onClick={async () => {
-                const d = await run("ruleset.validate_definition", () => validateValidationRulesetDefinition(selectedRulesetId, selectedVersionId));
+                const d = await run<Diagnostic[]>((result) => (result.length === 0 ? "No definition errors detected." : `${result.length} definition issue(s) found.`), () => validateValidationRulesetDefinition(selectedRulesetId, selectedVersionId));
                 if (d) setDiagnostics(d);
               }}
             >
-              ruleset.validate_definition
-            </button>
-            <button
-              type="button"
+              Validate Definition
+            </Button>
+            <Button
+              testId="ruleset.release"
               disabled={!isDraft}
+              disabledReason={!isDraft ? "Only a Draft version can be released" : undefined}
               onClick={async () => {
                 // Stage 3 item 1 (real defect found via the genuine
                 // WebDriver run): `releaseValidationRulesetVersion`
@@ -454,17 +461,18 @@ export function ValidationRulesetManager() {
                 // success it shows the real new state; on failure it
                 // just re-shows the same unchanged state, which is
                 // harmless.
-                await run("ruleset.release", () => releaseValidationRulesetVersion(selectedRulesetId, selectedVersionId));
+                await run("Version released.", () => releaseValidationRulesetVersion(selectedRulesetId, selectedVersionId));
                 listValidationRulesetVersions(selectedRulesetId).then(setVersions);
               }}
             >
-              ruleset.release
-            </button>
-            <button
-              type="button"
+              Release Version
+            </Button>
+            <Button
+              testId="ruleset.new_draft_from_version"
               disabled={isDraft}
+              disabledReason={isDraft ? "This version is already a Draft" : undefined}
               onClick={async () => {
-                const newVersionId = await run("ruleset.new_draft_from_version", () => createNewDraftValidationRulesetVersion(selectedRulesetId, selectedVersionId));
+                const newVersionId = await run("Created a new Draft version.", () => createNewDraftValidationRulesetVersion(selectedRulesetId, selectedVersionId));
                 if (newVersionId) {
                   const refreshed = await listValidationRulesetVersions(selectedRulesetId);
                   setVersions(refreshed);
@@ -472,37 +480,28 @@ export function ValidationRulesetManager() {
                 }
               }}
             >
-              ruleset.new_draft_from_version
-            </button>
+              New Draft from This Version
+            </Button>
           </div>
 
           <h3>Definition Validation</h3>
+          {selectedVersion && <StatusPill state={selectedVersion.state} />}
           {diagnostics.length === 0 ? (
             <p>No definition errors detected.</p>
           ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th>Level</th>
-                  <th>Location</th>
-                  <th>Message</th>
-                </tr>
-              </thead>
-              <tbody>
-                {diagnostics.map((d, i) => (
-                  <tr key={i}>
-                    <td>{d.severity}</td>
-                    <td>{d.subject_id ?? "(version-level)"}</td>
-                    <td>{d.message}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <DataTable
+              ariaLabel="Definition diagnostics"
+              columns={[
+                { key: "level", header: "Level", render: (d: Diagnostic) => d.severity },
+                { key: "location", header: "Location", render: (d: Diagnostic) => d.subject_id ?? "(version-level)" },
+                { key: "message", header: "Message", render: (d: Diagnostic) => d.message },
+              ]}
+              rows={diagnostics}
+              rowKey={(_, i) => String(i)}
+            />
           )}
         </>
       )}
-
-      <p role="status">{message}</p>
     </section>
   );
 }

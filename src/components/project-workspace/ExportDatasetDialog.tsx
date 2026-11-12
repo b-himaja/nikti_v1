@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { exportDatasetAsTable } from "../../utils/ipc";
 import type { Dataset, Table } from "../../utils/ipc";
+import { Button, fieldControlClass, IdChip } from "../ui";
 
 interface Props {
   dataset: Dataset;
@@ -35,24 +36,32 @@ export function ExportDatasetDialog({ dataset, onClose }: Props) {
     <div role="dialog" aria-label="Export Dataset as Table">
       <h2>Export Dataset as Table</h2>
       <label>
-        table_name
-        <input aria-label="table_name for dataset.export_as_table" value={tableName} onChange={(e) => setTableName(e.target.value)} />
+        Table name
+        <input className={fieldControlClass} aria-label="table_name for dataset.export_as_table" value={tableName} onChange={(e) => setTableName(e.target.value)} />
       </label>
-      <button type="button" disabled={!tableName} onClick={handleExport}>
-        dataset.export_as_table
-      </button>
-      <button type="button" onClick={onClose}>
+      <Button testId="dataset.export_as_table" variant="primary" disabled={!tableName} onClick={handleExport}>
+        Export
+      </Button>
+      <Button variant="quiet" onClick={onClose}>
         Close
-      </button>
+      </Button>
 
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p role="alert">
+          {error}
+        </p>
+      )}
 
       {result && (
         <dl aria-label="Exported Table">
-          <dt>table_id</dt>
-          <dd>{result.id}</dd>
-          <dt>data_fingerprint</dt>
-          <dd>{result.table_data_ref.data_fingerprint}</dd>
+          <dt>Table</dt>
+          <dd>
+            <IdChip value={result.id} label="id" />
+          </dd>
+          <dt>Content fingerprint</dt>
+          <dd>
+            <IdChip value={result.table_data_ref.data_fingerprint} />
+          </dd>
         </dl>
       )}
     </div>

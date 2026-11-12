@@ -43,9 +43,9 @@ describe("KnowledgeRepositoryBrowser", () => {
     });
     render(<KnowledgeRepositoryBrowser />);
 
-    expect(await screen.findByRole("button", { name: "Validation Rulesets (1)" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Analysis Rulesets (1)" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Recipes (1)" })).toBeInTheDocument();
+    expect(await screen.findByRole("tab", { name: "Validation Rulesets (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Analysis Rulesets (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Recipes (1)" })).toBeInTheDocument();
 
     expect(await screen.findByText("Orders Quality Ruleset (Active)")).toBeInTheDocument();
   });
@@ -64,7 +64,7 @@ describe("KnowledgeRepositoryBrowser", () => {
 
     expect(screen.getByText("Orders Quality Ruleset (Active)")).toBeInTheDocument();
     expect(screen.queryByText("Customer Checks (Draft)")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Validation Rulesets (1)" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Validation Rulesets (1)" })).toBeInTheDocument();
   });
 
   it("selecting a Validation Ruleset shows its real version list and details; knowledge.load_into_manager dispatches the real hand-off", async () => {
@@ -77,7 +77,7 @@ describe("KnowledgeRepositoryBrowser", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Orders Quality Ruleset (Active)" }));
     expect(await screen.findByText(/v1 — Active — 5 rules/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "knowledge.load_into_manager" }));
+    fireEvent.click(screen.getByTestId("knowledge.load_into_manager"));
 
     expect(useUiStore.getState().activeWorkspace).toBe("validation-ruleset-manager");
     expect(useUiStore.getState().pendingManagerRulesetId).toBe("v1");
@@ -90,9 +90,9 @@ describe("KnowledgeRepositoryBrowser", () => {
     });
     render(<KnowledgeRepositoryBrowser />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Analysis Rulesets (1)" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Analysis Rulesets (1)" }));
     fireEvent.click(await screen.findByRole("button", { name: "Orders Distribution Ruleset (Active)" }));
-    fireEvent.click(await screen.findByRole("button", { name: "knowledge.load_into_run" }));
+    fireEvent.click(await screen.findByTestId("knowledge.load_into_run"));
 
     expect(useUiStore.getState().activeWorkspace).toBe("project");
     expect(useUiStore.getState().pendingRunRuleset).toEqual({ kind: "analysis", rulesetId: "a1" });
@@ -106,7 +106,7 @@ describe("KnowledgeRepositoryBrowser", () => {
     });
     render(<KnowledgeRepositoryBrowser />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "Recipes (1)" }));
+    fireEvent.click(await screen.findByRole("tab", { name: "Recipes (1)" }));
     fireEvent.click(await screen.findByRole("button", { name: "Drop amount (Active)" }));
 
     expect(await screen.findByText("snap-1")).toBeInTheDocument();

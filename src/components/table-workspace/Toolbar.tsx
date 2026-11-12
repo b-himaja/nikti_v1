@@ -18,13 +18,19 @@ import {
   routeTableValidation,
 } from "../../utils/ipc";
 import { importTableWorkspace } from "../../utils/ipc";
-import type { AllowedActions, Dataset, ProjectSummary } from "../../utils/ipc";
+import type { AllowedActions, Dataset, ProjectSummary, Table } from "../../utils/ipc";
 import { useUiStore } from "../../store/uiStore";
+import { Button, fieldControlClass, useToast } from "../ui";
 
 interface Props {
   tableId: string | null;
   allowed: AllowedActions | null;
   onAfterAction: () => void;
+}
+
+function tableName(result: unknown): string | null {
+  const t = result as Partial<Table> | null;
+  return t?.descriptive_metadata?.table_name ?? null;
 }
 
 // Part B/Part C: every button here dispatches exactly one canonical
@@ -38,11 +44,18 @@ interface Props {
 // second button here for the same three would be a second UI entry point
 // for the same command, not new logic, but redundant, so they're omitted
 // here per Part B's own component split.
+//
+// Stage 5 item 3: every button's visible text is now a plain-language
+// action, never the bare command name — the command name survives only
+// as `data-testid`, so the WebDriver harness keeps a stable selector
+// while the text itself is free to read like a real product. Command
+// results surface as Toasts (never a raw-JSON debug line) and name only
+// the Table's real file name, never a local filesystem path.
 export function Toolbar({ tableId, allowed, onAfterAction }: Props) {
-  const [message, setMessage] = useState("(no command run yet)");
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>("");
   const navigateToProject = useUiStore((s) => s.navigateToProject);
+  const { show } = useToast();
 
   // Real target-project list for table.load_into_project — previously
   // this action had no way to supply a real project id at all (it called
@@ -53,16 +66,17 @@ export function Toolbar({ tableId, allowed, onAfterAction }: Props) {
     listProjects().then(setProjects);
   }, []);
 
-  async function run(label: string, fn: () => Promise<unknown>) {
+  async function run(successMessage: (result: unknown) => string, fn: () => Promise<unknown>) {
     try {
       const result = await fn();
-      setMessage(`${label}: ${JSON.stringify(result)}`);
+      show(successMessage(result));
       return result;
     } catch (err) {
       // Part D: honest incompleteness — e.g. table.import/reimport_as_new
       // surface as errors until a CSV-parsing pipeline exists; this is
-      // never hidden or silently retried.
-      setMessage(`${label}: ${String(err)}`);
+      // never hidden or silently retried. `CommandError`'s own Display
+      // text is already a plain sentence, never a raw stack trace.
+      show(String(err), "error");
       return null;
     } finally {
       onAfterAction();
@@ -100,50 +114,56 @@ export function Toolbar({ tableId, allowed, onAfterAction }: Props) {
     return pickDataFilePath();
   }
 
+  // Item 3: file names only, never a local filesystem path, anywhere a
+  // picked path might otherwise leak into a Toast.
+  function fileNameOf(path: string): string {
+    return path.split(/[/\\]/).pop() ?? path;
+  }
+
   return (
     <div role="toolbar" aria-label="Table Repository Workspace toolbar">
-      <button
-        type="button"
+      <Button
+        testId="table.import"
         onClick={async () => {
           const path = await pickImportPath();
           if (!path) return;
           if (!isCsvPath(path)) {
-            setMessage("table.import: Excel import is not available in this version — choose a .csv file");
+            show("Excel import is not available in this version — choose a .csv file.", "error");
             return;
           }
-          await run("table.import", () => importTableWorkspace(path));
+          await run((result) => `Imported "${tableName(result) ?? fileNameOf(path)}".`, () => importTableWorkspace(path));
         }}
       >
-        table.import
-      </button>
-      <button
-        type="button"
+        Import CSV
+      </Button>
+      <Button
+        testId="table.reimport_as_new"
         disabled={noSelection}
         onClick={async () => {
           if (!tableId) return;
           const path = await pickDataFilePath();
           if (!path) return;
           if (!isCsvPath(path)) {
-            setMessage("table.reimport_as_new: Excel import is not available in this version — choose a .csv file");
+            show("Excel import is not available in this version — choose a .csv file.", "error");
             return;
           }
-          await run("table.reimport_as_new", () => reimportTableAsNew(tableId, path));
+          await run((result) => `Re-imported as a new Table: "${tableName(result) ?? fileNameOf(path)}".`, () => reimportTableAsNew(tableId, path));
         }}
       >
-        table.reimport_as_new
-      </button>
-      <button
-        type="button"
+        Re-import as New
+      </Button>
+      <Button
+        testId="table.open_readonly"
         disabled={noSelection || !allowed?.open_readonly}
-        title={allowed && !allowed.open_readonly ? "Not allowed for this Table's current state" : undefined}
-        onClick={() => tableId && run("table.open_readonly", () => openTableReadonly(tableId))}
+        disabledReason={allowed && !allowed.open_readonly ? "Not allowed for this Table's current state" : undefined}
+        onClick={() => tableId && run((result) => `Opened "${tableName(result) ?? "Table"}" read-only.`, () => openTableReadonly(tableId))}
       >
-        table.open_readonly
-      </button>
-      <button type="button" disabled={noSelection} onClick={() => tableId && run("table.open_dictionary", () => openTableDictionary(tableId))}>
-        table.open_dictionary
-      </button>
-      <select aria-label="Target project for table.load_into_project" value={selectedProjectId} onChange={(e) => setSelectedProjectId(e.target.value)}>
+        Open Read-Only
+      </Button>
+      <Button testId="table.open_dictionary" disabled={noSelection} onClick={() => tableId && run(() => "Data Dictionary is not yet available for this Table.", () => openTableDictionary(tableId))}>
+        Open Data Dictionary
+      </Button>
+      <select className={fieldControlClass} aria-label="Target project" data-testid="table.load_into_project.target" value={selectedProjectId} onChange={(e) => setSelectedProjectId(e.target.value)}>
         <option value="">(select a project)</option>
         {projects.map((p) => (
           <option key={p.project_id} value={p.project_id}>
@@ -151,13 +171,13 @@ export function Toolbar({ tableId, allowed, onAfterAction }: Props) {
           </option>
         ))}
       </select>
-      <button
-        type="button"
+      <Button
+        testId="table.load_into_project"
         disabled={noSelection || !allowed?.load_into_project || !selectedProjectId}
-        title={allowed && !allowed.load_into_project ? "Not allowed for this Table's current state" : undefined}
+        disabledReason={allowed && !allowed.load_into_project ? "Not allowed for this Table's current state" : undefined}
         onClick={async () => {
           if (!tableId || !selectedProjectId) return;
-          const dataset = await run("table.load_into_project", () => loadTableIntoProject(tableId, selectedProjectId));
+          const dataset = await run(() => "Loaded into Project.", () => loadTableIntoProject(tableId, selectedProjectId));
           // Part B: real navigation to the newly-created Dataset, not
           // just a JSON dump of the result — the actual hand-off.
           if (dataset && typeof dataset === "object" && "id" in dataset) {
@@ -166,23 +186,23 @@ export function Toolbar({ tableId, allowed, onAfterAction }: Props) {
           }
         }}
       >
-        table.load_into_project
-      </button>
-      <button
-        type="button"
+        Load into Project
+      </Button>
+      <Button
+        testId="table.create_project_from_table"
         disabled={noSelection || !allowed?.load_into_project}
-        title={allowed && !allowed.load_into_project ? "Not allowed for this Table's current state" : undefined}
+        disabledReason={allowed && !allowed.load_into_project ? "Not allowed for this Table's current state" : undefined}
         onClick={async () => {
           if (!tableId) return;
-          const outcome = await run("table.create_project_from_table", () => createProjectFromTable(tableId, "New Project"));
+          const outcome = await run((result) => `Created Project "${(result as [{ name: string }, Dataset] | null)?.[0]?.name ?? ""}".`, () => createProjectFromTable(tableId, "New Project"));
           if (Array.isArray(outcome) && outcome.length === 2) {
             const [project, dataset] = outcome as [{ id: string; name: string }, Dataset];
             navigateToProject(project.id, project.name, dataset);
           }
         }}
       >
-        table.create_project_from_table
-      </button>
+        Create Project from Table
+      </Button>
       {/* Stage 2A item 2: unconditionally disabled, not state-gated — this
          used to be a live crash risk (an enabled button wired straight to
          a `todo!()`, the Stage 1 audit's top stability finding). Manual
@@ -192,48 +212,47 @@ export function Toolbar({ tableId, allowed, onAfterAction }: Props) {
          its one Inspection Report automatically at import time — the
          same honest "not yet available" pattern already used for
          Promote-to-Recipe and the Data Dictionary action. */}
-      <button type="button" disabled title="Manual re-inspection is not available — Inspection is automatic and non-configurable (CLAUDE.md INV-011); every Table already received its Inspection Report at import time">
-        table.route_inspection
-      </button>
-      <button
-        type="button"
+      <Button testId="table.route_inspection" disabled disabledReason="Manual re-inspection is not available — Inspection is automatic and non-configurable; every Table already received its Inspection Report at import time">
+        Re-run Inspection
+      </Button>
+      <Button
+        testId="table.route_validation"
         disabled={noSelection || !allowed?.route_validation}
-        title={allowed && !allowed.route_validation ? "Not allowed for this Table's current state" : undefined}
-        onClick={() => tableId && run("table.route_validation", () => routeTableValidation(tableId, null))}
+        disabledReason={allowed && !allowed.route_validation ? "Not allowed for this Table's current state" : undefined}
+        onClick={() => tableId && run(() => "Opened the Validation Ruleset Manager.", () => routeTableValidation(tableId, null))}
       >
-        table.route_validation
-      </button>
-      <button
-        type="button"
+        Validate
+      </Button>
+      <Button
+        testId="table.route_analysis"
         disabled={noSelection || !allowed?.route_analysis}
-        title={allowed && !allowed.route_analysis ? "Not allowed for this Table's current state" : undefined}
-        onClick={() => tableId && run("table.route_analysis", () => routeTableAnalysis(tableId, null))}
+        disabledReason={allowed && !allowed.route_analysis ? "Not allowed for this Table's current state" : undefined}
+        onClick={() => tableId && run(() => "Opened the Analysis Ruleset Manager.", () => routeTableAnalysis(tableId, null))}
       >
-        table.route_analysis
-      </button>
-      <button
-        type="button"
+        Analyze
+      </Button>
+      <Button
+        testId="table.archive"
         disabled={noSelection || !allowed?.archive}
-        title={allowed && !allowed.archive ? "Not allowed for this Table's current state" : undefined}
-        onClick={() => tableId && run("table.archive", () => archiveTable(tableId))}
+        disabledReason={allowed && !allowed.archive ? "Not allowed for this Table's current state" : undefined}
+        onClick={() => tableId && run((result) => `Archived "${tableName(result) ?? "Table"}".`, () => archiveTable(tableId))}
       >
-        table.archive
-      </button>
-      <button
-        type="button"
+        Archive
+      </Button>
+      <Button
+        testId="table.restore"
         disabled={noSelection || !allowed?.restore}
-        title={allowed && !allowed.restore ? "Not allowed for this Table's current state" : undefined}
-        onClick={() => tableId && run("table.restore", () => restoreTable(tableId))}
+        disabledReason={allowed && !allowed.restore ? "Not allowed for this Table's current state" : undefined}
+        onClick={() => tableId && run((result) => `Restored "${tableName(result) ?? "Table"}".`, () => restoreTable(tableId))}
       >
-        table.restore
-      </button>
-      <button type="button" disabled={noSelection} onClick={() => tableId && run("table.retry_availability_check", () => retryTableAvailabilityCheck(tableId))}>
-        table.retry_availability_check
-      </button>
-      <button type="button" disabled={noSelection} onClick={() => tableId && run("table.copy_id", () => copyTableId(tableId))}>
-        table.copy_id
-      </button>
-      <p role="status">{message}</p>
+        Restore
+      </Button>
+      <Button testId="table.retry_availability_check" disabled={noSelection} onClick={() => tableId && run(() => "Availability check complete.", () => retryTableAvailabilityCheck(tableId))}>
+        Retry Availability Check
+      </Button>
+      <Button testId="table.copy_id" disabled={noSelection} onClick={() => tableId && run(() => "Table ID copied.", () => copyTableId(tableId))}>
+        Copy Table ID
+      </Button>
     </div>
   );
 }

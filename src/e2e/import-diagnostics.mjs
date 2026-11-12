@@ -5,7 +5,7 @@
 // deliberately ragged, dedicated fixture instead — real WebDriver
 // automation against the real built app, same as golden-path.mjs.
 import { writeFileSync } from "node:fs";
-import { assert, clickText, screenshot, setScreenshotScript, startSession, waitText, within } from "./helpers.mjs";
+import { assert, clickText, clickTestId, screenshot, setScreenshotScript, startSession, waitText, within } from "./helpers.mjs";
 
 setScreenshotScript("import-diagnostics");
 
@@ -17,14 +17,14 @@ writeFileSync(RAGGED_CSV_PATH, "id,name,amount\n1,alice,10.5\n2,bob,20.0\n3,caro
 async function main() {
   const { browser, teardown } = await startSession({ importPath: RAGGED_CSV_PATH });
   try {
-    await browser.$("button=table.import").waitForExist({ timeout: 10000 });
-    await clickText(browser, "button", "table.import");
+    await browser.$(`[data-testid="table.import"]`).waitForExist({ timeout: 10000 });
+    await clickTestId(browser, "table.import");
     await waitText(browser, "button", "nikti-e2e-ragged");
     await screenshot(browser, "ragged-csv-imported");
 
     await clickText(browser, "button", "nikti-e2e-ragged");
     const reportsPanel = await within(browser, "Event Log and Reports");
-    await clickText(reportsPanel, "button", "Reports");
+    await clickTestId(reportsPanel, "tab-reports");
     await waitText(reportsPanel, "button", "Inspection Report");
     await clickText(reportsPanel, "button", "Inspection Report");
     const reportViewer = await within(browser, "Report Viewer");
@@ -41,7 +41,7 @@ async function main() {
 
     // Also verify the Table Event Log itself got the real second entry
     // (not just the Inspection Report content).
-    await clickText(reportsPanel, "button", "Event Log");
+    await clickTestId(reportsPanel, "tab-event-log");
     const eventLogText = await reportsPanel.getText();
     assert(eventLogText.includes("rows_excluded_at_import"), `expected the real Table Event Log entry, got: "${eventLogText}"`);
     assert(eventLogText.includes("affected rows: 3"), `event log entry must name the real affected row number, got: "${eventLogText}"`);
