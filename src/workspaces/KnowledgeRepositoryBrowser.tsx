@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { listAnalysisRulesetVersions, listAnalysisRulesets, listRecipeVersions, listRecipes, listValidationRulesetVersions, listValidationRulesets } from "../utils/ipc";
 import type { AnalysisRulesetSummary, AnalysisRulesetVersionSummary, RecipeSummary, RecipeVersionSummary, ValidationRulesetSummary, ValidationRulesetVersionSummary } from "../utils/ipc";
 import { useUiStore } from "../store/uiStore";
-import { Button, StatusPill, Tabs, fieldControlClass } from "../components/ui";
+import { Button, IdChip, Panel, StatusPill, Tabs, fieldControlClass } from "../components/ui";
 import type { TabDef } from "../components/ui";
 
 type Tab = "validation" | "analysis" | "recipes";
@@ -103,22 +103,25 @@ export function KnowledgeRepositoryBrowser() {
       <Tabs ariaLabel="Knowledge Repository sections" tabs={tabs} active={tab} onChange={setTab} />
 
       {tab === "validation" && (
-        <div style={{ display: "flex", gap: "1rem" }}>
-          <ul aria-label="Validation Ruleset list">
-            {filteredValidation.map((r) => (
-              <li key={r.ruleset_id}>
-                <Button variant="quiet" onClick={() => setSelectedValidationId(r.ruleset_id)}>
-                  {r.name} ({r.state})
-                </Button>
-              </li>
-            ))}
-          </ul>
+        <div className="ui-columns">
+          <Panel title="Validation Ruleset list" ariaLabel="Validation Ruleset list">
+            <ul>
+              {filteredValidation.map((r) => (
+                <li key={r.ruleset_id}>
+                  <Button variant="quiet" onClick={() => setSelectedValidationId(r.ruleset_id)}>
+                    {r.name} ({r.state})
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </Panel>
           {selectedValidation && (
-            <section aria-label="Validation Ruleset details">
-              <h2>{selectedValidation.name}</h2>
+            <Panel title={selectedValidation.name} ariaLabel="Validation Ruleset details">
               <dl>
                 <dt>ID</dt>
-                <dd className="mono">{selectedValidation.ruleset_id}</dd>
+                <dd>
+                  <IdChip value={selectedValidation.ruleset_id} />
+                </dd>
                 <dt>State</dt>
                 <dd>
                   <StatusPill state={selectedValidation.state} />
@@ -132,7 +135,7 @@ export function KnowledgeRepositoryBrowser() {
               <ul>
                 {selectedValidationVersions.map((v) => (
                   <li key={v.ruleset_version_id}>
-                    v{v.version_number} — {v.state} — {v.rule_count} rules
+                    v{v.version_number} — <StatusPill state={v.state} /> — {v.rule_count} rules
                   </li>
                 ))}
               </ul>
@@ -142,28 +145,31 @@ export function KnowledgeRepositoryBrowser() {
               <Button testId="knowledge.load_into_run" variant="quiet" onClick={() => loadRulesetIntoRun("validation", selectedValidation.ruleset_id)}>
                 Use in Run
               </Button>
-            </section>
+            </Panel>
           )}
         </div>
       )}
 
       {tab === "analysis" && (
-        <div style={{ display: "flex", gap: "1rem" }}>
-          <ul aria-label="Analysis Ruleset list">
-            {filteredAnalysis.map((r) => (
-              <li key={r.ruleset_id}>
-                <Button variant="quiet" onClick={() => setSelectedAnalysisId(r.ruleset_id)}>
-                  {r.name} ({r.state})
-                </Button>
-              </li>
-            ))}
-          </ul>
+        <div className="ui-columns">
+          <Panel title="Analysis Ruleset list" ariaLabel="Analysis Ruleset list">
+            <ul>
+              {filteredAnalysis.map((r) => (
+                <li key={r.ruleset_id}>
+                  <Button variant="quiet" onClick={() => setSelectedAnalysisId(r.ruleset_id)}>
+                    {r.name} ({r.state})
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </Panel>
           {selectedAnalysis && (
-            <section aria-label="Analysis Ruleset details">
-              <h2>{selectedAnalysis.name}</h2>
+            <Panel title={selectedAnalysis.name} ariaLabel="Analysis Ruleset details">
               <dl>
                 <dt>ID</dt>
-                <dd className="mono">{selectedAnalysis.ruleset_id}</dd>
+                <dd>
+                  <IdChip value={selectedAnalysis.ruleset_id} />
+                </dd>
                 <dt>State</dt>
                 <dd>
                   <StatusPill state={selectedAnalysis.state} />
@@ -177,7 +183,7 @@ export function KnowledgeRepositoryBrowser() {
               <ul>
                 {selectedAnalysisVersions.map((v) => (
                   <li key={v.ruleset_version_id}>
-                    v{v.version_number} — {v.state} — {v.procedure_count} procedures
+                    v{v.version_number} — <StatusPill state={v.state} /> — {v.procedure_count} procedures
                   </li>
                 ))}
               </ul>
@@ -188,34 +194,39 @@ export function KnowledgeRepositoryBrowser() {
               <Button testId="knowledge.load_into_run" variant="quiet" onClick={() => loadRulesetIntoRun("analysis", selectedAnalysis.ruleset_id)}>
                 Use in Run
               </Button>
-            </section>
+            </Panel>
           )}
         </div>
       )}
 
       {tab === "recipes" && (
-        <div style={{ display: "flex", gap: "1rem" }}>
-          <ul aria-label="Recipe list">
-            {filteredRecipes.map((r) => (
-              <li key={r.recipe_id}>
-                <Button variant="quiet" onClick={() => setSelectedRecipeId(r.recipe_id)}>
-                  {r.name} ({r.state})
-                </Button>
-              </li>
-            ))}
-          </ul>
+        <div className="ui-columns">
+          <Panel title="Recipe list" ariaLabel="Recipe list">
+            <ul>
+              {filteredRecipes.map((r) => (
+                <li key={r.recipe_id}>
+                  <Button variant="quiet" onClick={() => setSelectedRecipeId(r.recipe_id)}>
+                    {r.name} ({r.state})
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </Panel>
           {selectedRecipe && (
-            <section aria-label="Recipe details">
-              <h2>{selectedRecipe.name}</h2>
+            <Panel title={selectedRecipe.name} ariaLabel="Recipe details">
               <dl>
                 <dt>ID</dt>
-                <dd className="mono">{selectedRecipe.recipe_id}</dd>
+                <dd>
+                  <IdChip value={selectedRecipe.recipe_id} />
+                </dd>
                 <dt>State</dt>
                 <dd>
                   <StatusPill state={selectedRecipe.state} />
                 </dd>
                 <dt>Source Project Recipe Snapshot</dt>
-                <dd className="mono">{selectedRecipe.source_project_recipe_snapshot_id}</dd>
+                <dd>
+                  <IdChip value={selectedRecipe.source_project_recipe_snapshot_id} />
+                </dd>
                 <dt>Usage</dt>
                 <dd>not tracked</dd>
               </dl>
@@ -223,7 +234,7 @@ export function KnowledgeRepositoryBrowser() {
               <ul>
                 {selectedRecipeVersions.map((v) => (
                   <li key={v.recipe_version_id}>
-                    v{v.version_number} — {v.state} — {v.step_count} step(s) — {v.definition_status}
+                    v{v.version_number} — <StatusPill state={v.state} /> — {v.step_count} step(s) — {v.definition_status}
                   </li>
                 ))}
               </ul>
@@ -233,7 +244,7 @@ export function KnowledgeRepositoryBrowser() {
                  RECIPE_SYSTEM_DESIGN_SPEC.md §11.4/§11.15 rule 14 keeps
                  execution out of the Knowledge Repository entirely;
                  Apply Recipe lives in Project Workspace's Recipes tab. */}
-            </section>
+            </Panel>
           )}
         </div>
       )}

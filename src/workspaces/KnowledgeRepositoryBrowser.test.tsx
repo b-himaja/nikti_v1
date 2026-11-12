@@ -75,7 +75,11 @@ describe("KnowledgeRepositoryBrowser", () => {
     render(<KnowledgeRepositoryBrowser />);
 
     fireEvent.click(await screen.findByRole("button", { name: "Orders Quality Ruleset (Active)" }));
-    expect(await screen.findByText(/v1 — Active — 5 rules/)).toBeInTheDocument();
+    // The version's state renders as its own StatusPill element, so the
+    // full line only appears in the panel's real (recursive) textContent,
+    // not via getByText (which only looks at an element's direct text).
+    const details = await screen.findByLabelText("Validation Ruleset details");
+    expect(details).toHaveTextContent(/v1 — Active — 5 rules/);
 
     fireEvent.click(screen.getByTestId("knowledge.load_into_manager"));
 
@@ -109,8 +113,12 @@ describe("KnowledgeRepositoryBrowser", () => {
     fireEvent.click(await screen.findByRole("tab", { name: "Recipes (1)" }));
     fireEvent.click(await screen.findByRole("button", { name: "Drop amount (Active)" }));
 
-    expect(await screen.findByText("snap-1")).toBeInTheDocument();
-    expect(await screen.findByText(/v1\.0\.0 — Active — 1 step\(s\) — Valid/)).toBeInTheDocument();
+    // IdChip always carries the real, untruncated value in its `title`.
+    expect(await screen.findByTitle("snap-1")).toBeInTheDocument();
+    // The version's state renders as its own StatusPill element, so the
+    // full line only appears in the panel's real (recursive) textContent,
+    // not via getByText (which only looks at an element's direct text).
+    expect(screen.getByLabelText("Recipe details")).toHaveTextContent(/v1\.0\.0 — Active — 1 step\(s\) — Valid/);
     expect(screen.getAllByText("not tracked").length).toBeGreaterThan(0);
   });
 });
