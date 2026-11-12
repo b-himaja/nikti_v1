@@ -2,6 +2,10 @@ import { useEffect, useState } from "react";
 
 import { openReport } from "../../utils/ipc";
 import type { AnyReport, AnyReportKind, ReportWithContent } from "../../utils/ipc";
+import { formatTimestamp } from "../../utils/format";
+import { Button, Panel } from "../ui";
+import { InspectionReportView } from "./InspectionReportView";
+import type { InspectionResultsShape } from "./InspectionReportView";
 
 interface Props {
   reportId: string;
@@ -36,26 +40,6 @@ function GenericContentView({ contentObj }: { contentObj: Record<string, unknown
       ))}
       {Object.keys(contentObj).length === 0 && <p>(no content body)</p>}
     </>
-  );
-}
-
-// Stage 3 item 2: INSPECTION_REPORT_DESIGN_SPEC.md §2.2 (Import Health)
-// lists "Rows skipped"/"Parse errors"/"Unreadable records" as V1
-// Essential — the count was already present inside the generic JSON
-// dump below, but a user should not have to read raw JSON to notice
-// rows were excluded. This is the smallest honest addition: a plain-
-// language notice, shown only when there is something to report,
-// naming the real count and the first few real row numbers (never row
-// content) straight from `nikti_core::engines::inspection::sections::ImportHealth`.
-function ImportHealthNotice({ contentObj }: { contentObj: Record<string, unknown> }) {
-  const importHealth = contentObj.import_health as { rows_rejected?: number; excluded_row_numbers?: number[] } | undefined;
-  if (!importHealth || !importHealth.rows_rejected) return null;
-  const rowNumbers = importHealth.excluded_row_numbers ?? [];
-  return (
-    <p role="status" aria-label="Rows excluded at import notice">
-      {importHealth.rows_rejected} row(s) were excluded as malformed/unreadable during import.
-      {rowNumbers.length > 0 && ` First affected row number(s): ${rowNumbers.join(", ")}.`}
-    </p>
   );
 }
 
@@ -247,12 +231,7 @@ function renderReportContent(kind: AnyReportKind, contentObj: Record<string, unk
     case "Lineage":
       return <LineageContentView contentObj={contentObj} />;
     case "Inspection":
-      return (
-        <>
-          <ImportHealthNotice contentObj={contentObj} />
-          <GenericContentView contentObj={contentObj} />
-        </>
-      );
+      return <InspectionReportView content={contentObj as InspectionResultsShape} />;
     case "Validation":
     case "Analysis":
     case "Audit":
@@ -289,9 +268,9 @@ export function ReportViewer({ reportId, onClose }: Props) {
 
   return (
     <div role="dialog" aria-label="Report Viewer">
-      <button type="button" onClick={onClose}>
+      <Button testId="report.close" variant="quiet" onClick={onClose}>
         Close
-      </button>
+      </Button>
 
       {error && <p role="alert">{error}</p>}
       {!result && !error && <p>Loading…</p>}
@@ -303,18 +282,20 @@ export function ReportViewer({ reportId, onClose }: Props) {
           return (
             <>
               <h2>{entry.title}</h2>
-              <dl aria-label="Report Metadata">
-                <dt>report_type</dt>
-                <dd>{entry.kind}</dd>
-                <dt>report_state</dt>
-                <dd>{entry.state}</dd>
-                <dt>generated_by_engine</dt>
-                <dd>{entry.engine}</dd>
-                <dt>created_by</dt>
-                <dd>{entry.createdBy}</dd>
-                <dt>created_at</dt>
-                <dd>{entry.createdAt}</dd>
-              </dl>
+              <Panel ariaLabel="Report Metadata">
+                <dl>
+                  <dt>report_type</dt>
+                  <dd>{entry.kind}</dd>
+                  <dt>report_state</dt>
+                  <dd>{entry.state}</dd>
+                  <dt>generated_by_engine</dt>
+                  <dd>{entry.engine}</dd>
+                  <dt>created_by</dt>
+                  <dd>{entry.createdBy}</dd>
+                  <dt>created_at</dt>
+                  <dd>{formatTimestamp(entry.createdAt)}</dd>
+                </dl>
+              </Panel>
 
               <section aria-label="Report Content">
                 <h3>Content</h3>

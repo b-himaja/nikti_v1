@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { makeComparisonReport, makeLineageReport, makeReportWithContent } from "../../test/fixtures";
+import { makeComparisonReport, makeInspectionReport, makeLineageReport, makeReportWithContent } from "../../test/fixtures";
 import { ReportViewer } from "./ReportViewer";
 
 const invokeMock = vi.fn();
@@ -21,7 +21,7 @@ describe("ReportViewer", () => {
     render(<ReportViewer reportId="report-1" onClose={() => {}} />);
 
     expect(invokeMock).toHaveBeenCalledWith("open_report", { reportId: "report-1" });
-    expect(await screen.findByText("Inspection Report")).toBeInTheDocument();
+    expect(await screen.findByText("Audit Report")).toBeInTheDocument();
     expect(screen.getByText("Available")).toBeInTheDocument();
     expect(screen.getByText("measurements")).toBeInTheDocument();
     expect(screen.getByText(/"row_count": 3/)).toBeInTheDocument();
@@ -113,7 +113,8 @@ describe("ReportViewer", () => {
   // be able to see that rows were excluded without reading raw JSON.
   it("shows a plain-language notice naming the count and row numbers when an Inspection Report's import_health has rejected rows", async () => {
     const result = makeReportWithContent({
-      content: { measurements: { row_count: 3, column_count: 2 }, import_health: { rows_read: 3, rows_rejected: 2, parse_error_count: 2, encoding: "utf-8", excluded_row_numbers: [3, 7] } },
+      report: makeInspectionReport(),
+      content: { import_health: { rows_read: 3, rows_rejected: 2, parse_error_count: 2, encoding: "utf-8", excluded_row_numbers: [3, 7] } },
     });
     invokeMock.mockResolvedValueOnce(result);
 
@@ -124,7 +125,8 @@ describe("ReportViewer", () => {
 
   it("shows no rows-excluded notice when import_health.rows_rejected is zero", async () => {
     const result = makeReportWithContent({
-      content: { measurements: { row_count: 3, column_count: 2 }, import_health: { rows_read: 3, rows_rejected: 0, parse_error_count: 0, encoding: "utf-8", excluded_row_numbers: [] } },
+      report: makeInspectionReport(),
+      content: { import_health: { rows_read: 3, rows_rejected: 0, parse_error_count: 0, encoding: "utf-8", excluded_row_numbers: [] } },
     });
     invokeMock.mockResolvedValueOnce(result);
 

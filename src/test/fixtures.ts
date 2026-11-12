@@ -79,6 +79,40 @@ export function makeInspectionReport(reportId = "44444444-4444-4444-8444-4444444
   };
 }
 
+// Same baseline shape as `makeInspectionReport`, keyed `Audit` instead —
+// Audit has no kind-specific rendering view (unlike Inspection as of
+// Stage 5 item 5), so it's the fixture used wherever a test needs to
+// exercise `ReportViewer`'s generic, by-top-level-key JSON rendering
+// path on purpose.
+export function makeAuditReport(): AnyReport {
+  return {
+    Audit: {
+      report_id: "88888888-8888-4888-8888-888888888888",
+      report_type: "Audit",
+      report_title: "Audit Report",
+      report_state: "Available",
+      report_schema_version: "1.0",
+      created_at: 1_700_000_000_000,
+      created_by: "tester",
+      generated_by_engine: "report_engine",
+      source_context: { source_context_type: "Table", table_id: "11111111-1111-4111-8111-111111111111", project_dataset_id: null, project_id: null },
+      source_event_ref: {
+        source_event_type: "inspection_run",
+        source_execution_id: "55555555-5555-4555-8555-555555555555",
+        source_engine: "inspection_engine",
+        source_engine_version: { rust_core: "0.1.0", python_env_hash: null },
+        source_execution_status: "completed",
+      },
+      content_ref: "audit-report-content/abc.json",
+      content_format: "application/json",
+      content_hash: "abc",
+      repository_registered_at: 1_700_000_000_000,
+      knowledge_refs: [],
+      log_refs: ["33333333-3333-4333-8333-333333333333"],
+    },
+  };
+}
+
 // Same baseline shape as `makeInspectionReport`, plus Comparison's own
 // two extra fields (`compared_report_a_id`/`compared_report_b_id`) —
 // cross-referenced against report_comparison.rs's `ComparisonReport`.
@@ -297,9 +331,13 @@ export function makeRegistrationOutcome(overrides: Partial<{ report_id: string }
 
 // `nikti_core::commands::ReportWithContent` — real metadata (the same
 // AnyReport shape openTableReports returns) plus real parsed content.
+// Defaults to an Audit report (generic JSON-rendering path) rather than
+// Inspection, since Stage 5 item 5 gave Inspection its own structured
+// view — a test that wants Inspection-specific rendering overrides
+// `report` explicitly.
 export function makeReportWithContent(overrides: Partial<ReportWithContent> = {}): ReportWithContent {
   return {
-    report: makeInspectionReport(),
+    report: makeAuditReport(),
     content: { measurements: { row_count: 3, column_count: 2 } },
     ...overrides,
   };

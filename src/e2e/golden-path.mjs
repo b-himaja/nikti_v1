@@ -42,7 +42,9 @@ async function main() {
     // of that notice, against a deliberately ragged CSV.
     const inspectionBody = await reportViewer1.getText();
     assert(!inspectionBody.includes("were excluded as malformed"), "this real CSV has zero malformed rows — the notice must not appear for it");
-    assert(inspectionBody.includes('"rows_rejected": 0'), "import_health.rows_rejected must be the real, honest 0 for this file");
+    const importHealthPanel = await within(reportViewer1, "Import Health");
+    const importHealthText = await importHealthPanel.getText();
+    assert(importHealthText.includes("Rows Rejected0"), "import_health.rows_rejected must be the real, honest 0 for this file");
     await screenshot(browser, "inspection-report-open");
     await clickText(reportViewer1, "button", "Close");
     console.log("Step 2 (Inspection Report; real rows_rejected=0 for this well-formed CSV) OK.");
