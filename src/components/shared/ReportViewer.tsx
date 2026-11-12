@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { openReport } from "../../utils/ipc";
 import type { AnyReport, AnyReportKind, ReportWithContent } from "../../utils/ipc";
 import { formatTimestamp } from "../../utils/format";
-import { Button, DataTable, Panel } from "../ui";
+import { Button, DataTable, Notice, Panel } from "../ui";
 import type { DataTableColumn } from "../ui";
 import { InspectionReportView } from "./InspectionReportView";
 import type { InspectionResultsShape } from "./InspectionReportView";
@@ -250,8 +250,8 @@ export function ReportViewer({ reportId, onClose }: Props) {
         Close
       </Button>
 
-      {error && <p role="alert">{error}</p>}
-      {!result && !error && <p>Loading…</p>}
+      {error && <Notice kind="error">{error}</Notice>}
+      {!result && !error && <p className="ui-loading">Loading…</p>}
 
       {result &&
         (() => {

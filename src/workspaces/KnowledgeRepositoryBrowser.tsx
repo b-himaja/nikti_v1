@@ -105,15 +105,19 @@ export function KnowledgeRepositoryBrowser() {
       {tab === "validation" && (
         <div className="ui-columns">
           <Panel title="Validation Ruleset list" ariaLabel="Validation Ruleset list">
-            <ul>
-              {filteredValidation.map((r) => (
-                <li key={r.ruleset_id}>
-                  <Button variant="quiet" onClick={() => setSelectedValidationId(r.ruleset_id)}>
-                    {r.name} ({r.state})
-                  </Button>
-                </li>
-              ))}
-            </ul>
+            {filteredValidation.length === 0 ? (
+              <p>No Validation Rulesets found.</p>
+            ) : (
+              <ul>
+                {filteredValidation.map((r) => (
+                  <li key={r.ruleset_id}>
+                    <Button variant="quiet" onClick={() => setSelectedValidationId(r.ruleset_id)}>
+                      {r.name} ({r.state})
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </Panel>
           {selectedValidation && (
             <Panel title={selectedValidation.name} ariaLabel="Validation Ruleset details">
@@ -153,15 +157,19 @@ export function KnowledgeRepositoryBrowser() {
       {tab === "analysis" && (
         <div className="ui-columns">
           <Panel title="Analysis Ruleset list" ariaLabel="Analysis Ruleset list">
-            <ul>
-              {filteredAnalysis.map((r) => (
-                <li key={r.ruleset_id}>
-                  <Button variant="quiet" onClick={() => setSelectedAnalysisId(r.ruleset_id)}>
-                    {r.name} ({r.state})
-                  </Button>
-                </li>
-              ))}
-            </ul>
+            {filteredAnalysis.length === 0 ? (
+              <p>No Analysis Rulesets found.</p>
+            ) : (
+              <ul>
+                {filteredAnalysis.map((r) => (
+                  <li key={r.ruleset_id}>
+                    <Button variant="quiet" onClick={() => setSelectedAnalysisId(r.ruleset_id)}>
+                      {r.name} ({r.state})
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </Panel>
           {selectedAnalysis && (
             <Panel title={selectedAnalysis.name} ariaLabel="Analysis Ruleset details">
@@ -202,15 +210,19 @@ export function KnowledgeRepositoryBrowser() {
       {tab === "recipes" && (
         <div className="ui-columns">
           <Panel title="Recipe list" ariaLabel="Recipe list">
-            <ul>
-              {filteredRecipes.map((r) => (
-                <li key={r.recipe_id}>
-                  <Button variant="quiet" onClick={() => setSelectedRecipeId(r.recipe_id)}>
-                    {r.name} ({r.state})
-                  </Button>
-                </li>
-              ))}
-            </ul>
+            {filteredRecipes.length === 0 ? (
+              <p>No Recipes found.</p>
+            ) : (
+              <ul>
+                {filteredRecipes.map((r) => (
+                  <li key={r.recipe_id}>
+                    <Button variant="quiet" onClick={() => setSelectedRecipeId(r.recipe_id)}>
+                      {r.name} ({r.state})
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </Panel>
           {selectedRecipe && (
             <Panel title={selectedRecipe.name} ariaLabel="Recipe details">

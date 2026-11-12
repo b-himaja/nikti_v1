@@ -57,7 +57,11 @@ export function TableInformationInspector({ tableId }: Props) {
   }, [tableId]);
 
   if (!table) {
-    return <aside aria-label="Table Information Inspector">Loading…</aside>;
+    return (
+      <aside aria-label="Table Information Inspector">
+        <p className="ui-loading">Loading…</p>
+      </aside>
+    );
   }
 
   return (

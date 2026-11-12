@@ -35,7 +35,11 @@ export function TableSummary({ tableId }: Props) {
   }, [tableId]);
 
   if (!table) {
-    return <section aria-label="Selected Table Summary">Loading…</section>;
+    return (
+      <section aria-label="Selected Table Summary">
+        <p className="ui-loading">Loading…</p>
+      </section>
+    );
   }
 
   return (

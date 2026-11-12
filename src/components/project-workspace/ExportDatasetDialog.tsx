@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { exportDatasetAsTable } from "../../utils/ipc";
 import type { Dataset, Table } from "../../utils/ipc";
-import { Button, fieldControlClass, IdChip } from "../ui";
+import { Button, Notice, fieldControlClass, IdChip } from "../ui";
 
 interface Props {
   dataset: Dataset;
@@ -46,11 +46,7 @@ export function ExportDatasetDialog({ dataset, onClose }: Props) {
         Close
       </Button>
 
-      {error && (
-        <p role="alert">
-          {error}
-        </p>
-      )}
+      {error && <Notice kind="error">{error}</Notice>}
 
       {result && (
         <dl aria-label="Exported Table">

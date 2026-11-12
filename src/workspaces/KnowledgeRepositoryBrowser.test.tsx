@@ -26,6 +26,11 @@ afterEach(() => {
 });
 
 describe("KnowledgeRepositoryBrowser", () => {
+  it("Stage 5 item 9: shows an honest empty-state message, not a silently blank list, when there is nothing to show", async () => {
+    render(<KnowledgeRepositoryBrowser />);
+    expect(await screen.findByText("No Validation Rulesets found.")).toBeInTheDocument();
+  });
+
   it("Back dispatches the real navigateBack action, returning to whichever screen opened it", () => {
     useUiStore.setState({ activeWorkspace: "knowledge-repository-browser", previousWorkspace: "project" });
     render(<KnowledgeRepositoryBrowser />);

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { duplicateDataset, generateLineageReport, listAnalysisRulesetVersions, listAnalysisRulesets, listValidationRulesetVersions, listValidationRulesets, runAnalysisOnDataset, runValidationOnDataset, transformDataset } from "../../utils/ipc";
 import type { AnalysisRulesetSummary, AnalysisRulesetVersionSummary, Dataset, RegistrationOutcome, ValidationRulesetSummary, ValidationRulesetVersionSummary } from "../../utils/ipc";
 import { useUiStore } from "../../store/uiStore";
-import { Button, fieldControlClass, IdChip, Panel, Toolbar, useToast } from "../ui";
+import { Button, EmptyState, fieldControlClass, IdChip, Panel, Toolbar, useToast } from "../ui";
 
 interface Props {
   dataset: Dataset | null;
@@ -104,7 +104,11 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
   }
 
   if (!dataset) {
-    return <section aria-label="Dataset Workspace">No Dataset selected. Load one from the Table Repository, or select one from the Project Navigator.</section>;
+    return (
+      <section aria-label="Dataset Workspace">
+        <EmptyState title="No Dataset selected" description="Load one from the Table Repository, or select one from the Project Navigator." />
+      </section>
+    );
   }
 
   return (

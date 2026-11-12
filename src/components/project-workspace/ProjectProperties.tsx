@@ -1,6 +1,6 @@
 import type { Project } from "../../utils/ipc";
 import { formatTimestamp } from "../../utils/format";
-import { IdChip, Panel } from "../ui";
+import { EmptyState, IdChip, Panel } from "../ui";
 
 interface Props {
   project: Project | null;
@@ -14,7 +14,11 @@ interface Props {
 // field edited in place here.
 export function ProjectProperties({ project }: Props) {
   if (!project) {
-    return <aside aria-label="Project Properties">No project open.</aside>;
+    return (
+      <aside aria-label="Project Properties">
+        <EmptyState title="No project open." description="Select a Project from the Project Navigator, or create one from the Table Repository." />
+      </aside>
+    );
   }
 
   return (

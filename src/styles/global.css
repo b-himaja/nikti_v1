@@ -158,6 +158,15 @@ textarea {
   align-items: flex-start;
 }
 
+/* Stage 5 item 9: a bare "Loading…" string rendered in default text color
+ * reads as a forgotten debug placeholder — this is the one shared
+ * treatment for every transient loading state app-wide (never a
+ * decorative spinner/animation, per this stage's own rule). */
+.ui-loading {
+  color: var(--color-text-secondary);
+  font-style: italic;
+}
+
 /* Screen-reader-only utility — used where a control needs an accessible
  * name but the visual design doesn't show one (e.g. an icon-only button
  * whose label is already obvious from context). */
