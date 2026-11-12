@@ -273,3 +273,14 @@ CSV parsing entirely rather than degrading gracefully. Both were fixed
 in the committed file (proper quoting). Worth remembering if anyone
 edits this CSV by hand later: a genuinely messy real-world file can
 defeat the import pipeline this same way.
+
+**Stage 5 — Investor-Grade UI Polish (items 1-10), complete.** Every
+screen in this demo now runs through the DataSutra design system
+(tokens, shared `components/ui/` library) instead of raw command
+identifiers and indented-JSON dumps — the Inspection/Validation/Analysis
+Report screenshots above are the real, current output, not a mockup. See
+`docs/STAGE5_UI_POLISH_VERIFICATION.md` for the full per-item report
+(commits, spec citations, backend gaps identified but not worked around,
+and remaining visual debt ranked by demo visibility) and
+`demo/screenshots/polish/{before,after}/` for a direct before/after
+comparison.
