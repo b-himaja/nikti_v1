@@ -30,7 +30,7 @@ import type {
   ValidationRulesetVersionSummary,
 } from "../utils/ipc";
 import { useUiStore } from "../store/uiStore";
-import { Button, DataTable, Panel, StatusPill, fieldControlClass, useToast } from "../components/ui";
+import { Button, DataTable, Panel, StatusPill, Toolbar, fieldControlClass, useToast } from "../components/ui";
 import type { DataTableColumn } from "../components/ui";
 
 const SEVERITIES = ["Critical", "Error", "Warning", "Information"] as const;
@@ -148,7 +148,7 @@ export function ValidationRulesetManager() {
   const ruleColumns: DataTableColumn<ValidationRuleOutput>[] = [
     { key: "name", header: "Name", render: (r) => r.rule_name },
     { key: "function", header: "Function", render: (r) => (typeof r.function === "string" ? r.function : Object.keys(r.function as object)[0]) },
-    { key: "severity", header: "Severity", render: (r) => r.severity },
+    { key: "severity", header: "Severity", render: (r) => <StatusPill state={r.severity} /> },
     { key: "columns", header: "Columns", render: (r) => r.target.target_columns.join(", ") },
     {
       key: "enabled",
@@ -315,6 +315,7 @@ export function ValidationRulesetManager() {
               ))}
             </select>
           </label>
+          {selectedVersion && <StatusPill state={selectedVersion.state} />}
 
           <Panel title="Export">
             <label>
@@ -344,8 +345,9 @@ export function ValidationRulesetManager() {
 
       {selectedVersionId && (
         <>
-          <h2>Rules</h2>
-          <DataTable ariaLabel="Validation rules" columns={ruleColumns} rows={rules} rowKey={(r) => r.rule_id} emptyMessage="No rules yet." />
+          <Panel title="Rules" ariaLabel="Rules">
+            <DataTable ariaLabel="Validation rules" columns={ruleColumns} rows={rules} rowKey={(r) => r.rule_id} emptyMessage="No rules yet." />
+          </Panel>
 
           <fieldset disabled={!isDraft}>
             <legend>Add Rule</legend>
@@ -433,7 +435,7 @@ export function ValidationRulesetManager() {
             </Button>
           </fieldset>
 
-          <div role="toolbar" aria-label="Validation Ruleset Manager toolbar">
+          <Toolbar ariaLabel="Validation Ruleset Manager toolbar">
             <Button
               testId="ruleset.validate_definition"
               onClick={async () => {
@@ -482,24 +484,24 @@ export function ValidationRulesetManager() {
             >
               New Draft from This Version
             </Button>
-          </div>
+          </Toolbar>
 
-          <h3>Definition Validation</h3>
-          {selectedVersion && <StatusPill state={selectedVersion.state} />}
-          {diagnostics.length === 0 ? (
-            <p>No definition errors detected.</p>
-          ) : (
-            <DataTable
-              ariaLabel="Definition diagnostics"
-              columns={[
-                { key: "level", header: "Level", render: (d: Diagnostic) => d.severity },
-                { key: "location", header: "Location", render: (d: Diagnostic) => d.subject_id ?? "(version-level)" },
-                { key: "message", header: "Message", render: (d: Diagnostic) => d.message },
-              ]}
-              rows={diagnostics}
-              rowKey={(_, i) => String(i)}
-            />
-          )}
+          <Panel title="Definition Validation" ariaLabel="Definition Validation">
+            {diagnostics.length === 0 ? (
+              <p>No definition errors detected.</p>
+            ) : (
+              <DataTable
+                ariaLabel="Definition diagnostics"
+                columns={[
+                  { key: "level", header: "Level", render: (d: Diagnostic) => <StatusPill state={d.severity} /> },
+                  { key: "location", header: "Location", render: (d: Diagnostic) => d.subject_id ?? "(version-level)" },
+                  { key: "message", header: "Message", render: (d: Diagnostic) => d.message },
+                ]}
+                rows={diagnostics}
+                rowKey={(_, i) => String(i)}
+              />
+            )}
+          </Panel>
         </>
       )}
     </section>

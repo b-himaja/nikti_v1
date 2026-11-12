@@ -20,7 +20,7 @@ import type {
   Diagnostic,
 } from "../utils/ipc";
 import { useUiStore } from "../store/uiStore";
-import { Button, DataTable, Panel, StatusPill, fieldControlClass, useToast } from "../components/ui";
+import { Button, DataTable, Panel, StatusPill, Toolbar, fieldControlClass, useToast } from "../components/ui";
 import type { DataTableColumn } from "../components/ui";
 
 function procedureOutputToInput(p: AnalysisProcedureOutput): AnalysisProcedureInput {
@@ -215,23 +215,27 @@ export function AnalysisRulesetManager() {
       </Panel>
 
       {selectedRulesetId && (
-        <label>
-          Version
-          <select className={fieldControlClass} aria-label="Ruleset version" value={selectedVersionId} onChange={(e) => setSelectedVersionId(e.target.value)}>
-            <option value="">(select a version)</option>
-            {versions.map((v) => (
-              <option key={v.ruleset_version_id} value={v.ruleset_version_id}>
-                v{v.version_number} — {v.state} — {v.procedure_count} procedures
-              </option>
-            ))}
-          </select>
-        </label>
+        <>
+          <label>
+            Version
+            <select className={fieldControlClass} aria-label="Ruleset version" value={selectedVersionId} onChange={(e) => setSelectedVersionId(e.target.value)}>
+              <option value="">(select a version)</option>
+              {versions.map((v) => (
+                <option key={v.ruleset_version_id} value={v.ruleset_version_id}>
+                  v{v.version_number} — {v.state} — {v.procedure_count} procedures
+                </option>
+              ))}
+            </select>
+          </label>
+          {selectedVersion && <StatusPill state={selectedVersion.state} />}
+        </>
       )}
 
       {selectedVersionId && (
         <>
-          <h2>Procedures</h2>
-          <DataTable ariaLabel="Analysis procedures" columns={procedureColumns} rows={procedures} rowKey={(p) => p.procedure_id} emptyMessage="No procedures yet." />
+          <Panel title="Procedures" ariaLabel="Procedures">
+            <DataTable ariaLabel="Analysis procedures" columns={procedureColumns} rows={procedures} rowKey={(p) => p.procedure_id} emptyMessage="No procedures yet." />
+          </Panel>
 
           <fieldset disabled={!isDraft}>
             <legend>Add Procedure</legend>
@@ -297,7 +301,7 @@ export function AnalysisRulesetManager() {
             </Button>
           </fieldset>
 
-          <div role="toolbar" aria-label="Analysis Ruleset Manager toolbar">
+          <Toolbar ariaLabel="Analysis Ruleset Manager toolbar">
             <Button
               testId="ruleset.validate_definition"
               onClick={async () => {
@@ -340,24 +344,24 @@ export function AnalysisRulesetManager() {
             >
               New Draft from This Version
             </Button>
-          </div>
+          </Toolbar>
 
-          <h3>Definition Validation</h3>
-          {selectedVersion && <StatusPill state={selectedVersion.state} />}
-          {diagnostics.length === 0 ? (
-            <p>No definition errors detected.</p>
-          ) : (
-            <DataTable
-              ariaLabel="Definition diagnostics"
-              columns={[
-                { key: "level", header: "Level", render: (d: Diagnostic) => d.severity },
-                { key: "location", header: "Location", render: (d: Diagnostic) => d.subject_id ?? "(version-level)" },
-                { key: "message", header: "Message", render: (d: Diagnostic) => d.message },
-              ]}
-              rows={diagnostics}
-              rowKey={(_, i) => String(i)}
-            />
-          )}
+          <Panel title="Definition Validation" ariaLabel="Definition Validation">
+            {diagnostics.length === 0 ? (
+              <p>No definition errors detected.</p>
+            ) : (
+              <DataTable
+                ariaLabel="Definition diagnostics"
+                columns={[
+                  { key: "level", header: "Level", render: (d: Diagnostic) => <StatusPill state={d.severity} /> },
+                  { key: "location", header: "Location", render: (d: Diagnostic) => d.subject_id ?? "(version-level)" },
+                  { key: "message", header: "Message", render: (d: Diagnostic) => d.message },
+                ]}
+                rows={diagnostics}
+                rowKey={(_, i) => String(i)}
+              />
+            )}
+          </Panel>
         </>
       )}
     </section>
