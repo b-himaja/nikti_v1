@@ -64,6 +64,16 @@ async function main() {
     // backend has genuinely re-reported this version's state.
     const versionSelectedText = await browser.execute((sel) => sel.options[sel.selectedIndex]?.text ?? "", versionSelect);
     assert(versionSelectedText.includes("— Active —"), `expected the version select's own option text to show Active after release, got: "${versionSelectedText}"`);
+    // Stage 4C item 3: strengthens this further per the task's own ask —
+    // assert the real Active StatusPill badge (Stage 5 item 7) next to
+    // the version picker, and that the Release control itself is now
+    // disabled (only a Draft version can be released) — two more
+    // independent signals a silently-failed release could not fake.
+    const versionBadge = await manager.$("span.ui-badge--active");
+    await versionBadge.waitForExist({ timeout: 5000 });
+    assert((await versionBadge.getText()) === "Active", `expected the real Active StatusPill badge next to the version picker, got: "${await versionBadge.getText()}"`);
+    const releaseButton = await manager.$('[data-testid="ruleset.release"]');
+    assert(!(await releaseButton.isEnabled()), "expected the Release control to be disabled after a real release — only a Draft version can be released");
     await screenshot(browser, "validation-manager-released");
     console.log("Path A (author + release a Validation ruleset) OK.");
     passed++;
