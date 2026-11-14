@@ -82,6 +82,83 @@ mod tests {
         assert!(commands::list_validation_rulesets(&target_repo).await.unwrap().is_empty(), "a rejected package must not partially import");
     }
 
+    // Stage 4C item 2: the original `compute_package_hash` covered only
+    // `ruleset_id`/`ruleset_name`/`versions` — every other manifest field
+    // could be silently altered after export. These four prove the real
+    // gap is closed: tamper each field the old hash never covered,
+    // individually, and confirm each one is now rejected before any
+    // repository write, with the same typed `InvalidPackage` error the
+    // existing `ruleset_name` tamper test already used.
+    #[tokio::test]
+    async fn tampering_manifest_exported_at_is_rejected_and_nothing_is_imported() {
+        let source_repo = InMemoryKnowledgeRepository::new();
+        let ruleset_id = seed_ruleset(&source_repo, "R").await;
+        let mut package = commands::export_validation_ruleset(&source_repo, ruleset_id, ExportMode::CurrentVersion, 5_000).await.unwrap();
+        package.manifest.exported_at = 999_999;
+
+        let target_repo = InMemoryKnowledgeRepository::new();
+        let result = commands::import_validation_ruleset_package(&target_repo, package, ImportMode::NewRuleset, 6_000, "importer".to_string()).await;
+
+        assert!(matches!(result, Err(CommandError::InvalidPackage(_))));
+        assert!(commands::list_validation_rulesets(&target_repo).await.unwrap().is_empty(), "a rejected package must not partially import");
+    }
+
+    #[tokio::test]
+    async fn tampering_manifest_source_app_version_is_rejected_and_nothing_is_imported() {
+        let source_repo = InMemoryKnowledgeRepository::new();
+        let ruleset_id = seed_ruleset(&source_repo, "R").await;
+        let mut package = commands::export_validation_ruleset(&source_repo, ruleset_id, ExportMode::CurrentVersion, 5_000).await.unwrap();
+        package.manifest.source_app_version = "9.9.9-tampered".to_string();
+
+        let target_repo = InMemoryKnowledgeRepository::new();
+        let result = commands::import_validation_ruleset_package(&target_repo, package, ImportMode::NewRuleset, 6_000, "importer".to_string()).await;
+
+        assert!(matches!(result, Err(CommandError::InvalidPackage(_))));
+        assert!(commands::list_validation_rulesets(&target_repo).await.unwrap().is_empty(), "a rejected package must not partially import");
+    }
+
+    #[tokio::test]
+    async fn tampering_manifest_included_version_ids_is_rejected_and_nothing_is_imported() {
+        let source_repo = InMemoryKnowledgeRepository::new();
+        let ruleset_id = seed_ruleset(&source_repo, "R").await;
+        let mut package = commands::export_validation_ruleset(&source_repo, ruleset_id, ExportMode::CurrentVersion, 5_000).await.unwrap();
+        package.manifest.included_version_ids.push(Uuid::new_v4());
+
+        let target_repo = InMemoryKnowledgeRepository::new();
+        let result = commands::import_validation_ruleset_package(&target_repo, package, ImportMode::NewRuleset, 6_000, "importer".to_string()).await;
+
+        assert!(matches!(result, Err(CommandError::InvalidPackage(_))));
+        assert!(commands::list_validation_rulesets(&target_repo).await.unwrap().is_empty(), "a rejected package must not partially import");
+    }
+
+    #[tokio::test]
+    async fn tampering_the_versions_payload_is_rejected_and_nothing_is_imported() {
+        let source_repo = InMemoryKnowledgeRepository::new();
+        let ruleset_id = seed_ruleset(&source_repo, "R").await;
+        let mut package = commands::export_validation_ruleset(&source_repo, ruleset_id, ExportMode::CurrentVersion, 5_000).await.unwrap();
+        // Swap in a second, differently-shaped version's rule list —
+        // tampers the hashed `versions` payload itself, not the manifest.
+        package.versions[0] = ValidationRulesetVersion::new(Uuid::new_v4(), 1, 1_000, "author".to_string(), "initial".to_string(), "1.0".to_string(), "1.0.0".to_string(), "hash-1".to_string(), vec![rule("r1"), rule("r2")], vec![], vec![], vec![], vec![], RulesetMissingValuePolicy::default());
+
+        let target_repo = InMemoryKnowledgeRepository::new();
+        let result = commands::import_validation_ruleset_package(&target_repo, package, ImportMode::NewRuleset, 6_000, "importer".to_string()).await;
+
+        assert!(matches!(result, Err(CommandError::InvalidPackage(_))));
+        assert!(commands::list_validation_rulesets(&target_repo).await.unwrap().is_empty(), "a rejected package must not partially import");
+    }
+
+    #[tokio::test]
+    async fn tampering_manifest_package_schema_version_is_rejected() {
+        let source_repo = InMemoryKnowledgeRepository::new();
+        let ruleset_id = seed_ruleset(&source_repo, "R").await;
+        let mut package = commands::export_validation_ruleset(&source_repo, ruleset_id, ExportMode::CurrentVersion, 5_000).await.unwrap();
+        package.manifest.package_schema_version = "9.9.9".to_string();
+
+        let target_repo = InMemoryKnowledgeRepository::new();
+        let result = commands::import_validation_ruleset_package(&target_repo, package, ImportMode::NewRuleset, 6_000, "importer".to_string()).await;
+        assert!(matches!(result, Err(CommandError::InvalidPackage(_))));
+    }
+
     #[tokio::test]
     async fn an_unsupported_package_type_or_schema_version_is_blocked() {
         let source_repo = InMemoryKnowledgeRepository::new();

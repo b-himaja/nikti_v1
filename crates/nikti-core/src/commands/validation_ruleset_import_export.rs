@@ -50,9 +50,9 @@ pub enum ExportMode {
     AllVersions,
 }
 
-/// §6.6's manifest shape, field-for-field (`package_hash` covers
-/// `ruleset_id`/`ruleset_name`/the full `versions` payload — see
-/// `compute_package_hash`).
+/// §6.6's manifest shape, field-for-field (`package_hash` covers every
+/// other field here plus the full `versions` payload — see
+/// `compute_package_hash`/`HashableManifest`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ValidationRulesetPackageManifest {
     pub package_type: String,
@@ -71,14 +71,37 @@ pub struct ValidationRulesetPackage {
     pub versions: Vec<ValidationRulesetVersion>,
 }
 
-fn compute_package_hash(ruleset_id: ValidationRulesetId, ruleset_name: &str, versions: &[ValidationRulesetVersion]) -> String {
+/// Stage 4C item 2: every manifest field except `package_hash` itself,
+/// in a fixed order — the thing `compute_package_hash` actually hashes.
+/// `package_hash` is deliberately excluded (hashing a value that
+/// includes itself is circular); every other field is included,
+/// matching VALIDATION_DESIGN_SPEC.md ch. 6's "hash validation" rule
+/// against the *whole* package, not a hand-picked subset of it.
+///
+/// Canonicalization: a plain struct (never a `HashMap`), so
+/// `serde_json::to_vec` always emits these fields in this exact
+/// declaration order — no key-order ambiguity — and `serde_json::to_vec`
+/// itself never emits insignificant whitespace. Combined with
+/// `versions` serializing the same deterministic way (`Vec<T>` is
+/// insertion-order-stable, and `ValidationRulesetVersion`'s own field
+/// order is fixed by its struct definition), the exact byte sequence
+/// hashed is therefore fully determined by the manifest+versions
+/// content — the same determinism `data_fingerprint` already relies on
+/// elsewhere in this codebase.
+#[derive(Serialize)]
+struct HashableManifest<'a> {
+    package_type: &'a str,
+    package_schema_version: &'a str,
+    exported_at: Timestamp,
+    source_app_version: &'a str,
+    ruleset_id: ValidationRulesetId,
+    ruleset_name: &'a str,
+    included_version_ids: &'a [Uuid],
+}
+
+fn compute_package_hash(manifest: &HashableManifest, versions: &[ValidationRulesetVersion]) -> String {
     let mut hasher = Sha256::new();
-    hasher.update(ruleset_id.as_bytes());
-    hasher.update(ruleset_name.as_bytes());
-    // `serde_json::to_vec` over a `Vec<T>` is insertion-order-stable and
-    // `ValidationRulesetVersion`'s own field order is fixed by its
-    // struct definition — the same determinism `data_fingerprint`
-    // already relies on elsewhere in this codebase.
+    hasher.update(serde_json::to_vec(manifest).expect("HashableManifest always serializes"));
     hasher.update(serde_json::to_vec(versions).expect("ValidationRulesetVersion always serializes"));
     format!("sha256:{}", hex::encode(hasher.finalize()))
 }
@@ -91,15 +114,23 @@ pub async fn export_validation_ruleset(knowledge_repo: &impl KnowledgeRepository
         ExportMode::CurrentVersion => vec![ruleset.version(ruleset.current_version_id()).cloned().ok_or(CommandError::NotFound)?],
         ExportMode::AllVersions => ruleset.versions().to_vec(),
     };
-    let package_hash = compute_package_hash(ruleset_id, ruleset.ruleset_name(), &versions);
+    let package_type = PACKAGE_TYPE.to_string();
+    let package_schema_version = SUPPORTED_PACKAGE_SCHEMA_VERSIONS[0].to_string();
+    let source_app_version = env!("CARGO_PKG_VERSION").to_string();
+    let ruleset_name = ruleset.ruleset_name().to_string();
+    let included_version_ids: Vec<Uuid> = versions.iter().map(|v| v.ruleset_version_id()).collect();
+    let package_hash = compute_package_hash(
+        &HashableManifest { package_type: &package_type, package_schema_version: &package_schema_version, exported_at, source_app_version: &source_app_version, ruleset_id, ruleset_name: &ruleset_name, included_version_ids: &included_version_ids },
+        &versions,
+    );
     let manifest = ValidationRulesetPackageManifest {
-        package_type: PACKAGE_TYPE.to_string(),
-        package_schema_version: SUPPORTED_PACKAGE_SCHEMA_VERSIONS[0].to_string(),
+        package_type,
+        package_schema_version,
         exported_at,
-        source_app_version: env!("CARGO_PKG_VERSION").to_string(),
+        source_app_version,
         ruleset_id,
-        ruleset_name: ruleset.ruleset_name().to_string(),
-        included_version_ids: versions.iter().map(|v| v.ruleset_version_id()).collect(),
+        ruleset_name,
+        included_version_ids,
         package_hash,
     };
     Ok(ValidationRulesetPackage { manifest, versions })
@@ -118,7 +149,18 @@ fn validate_package_envelope(package: &ValidationRulesetPackage) -> Result<(), C
     if !SUPPORTED_PACKAGE_SCHEMA_VERSIONS.contains(&package.manifest.package_schema_version.as_str()) {
         return Err(CommandError::InvalidPackage(format!("unsupported package_schema_version '{}'", package.manifest.package_schema_version)));
     }
-    let recomputed = compute_package_hash(package.manifest.ruleset_id, &package.manifest.ruleset_name, &package.versions);
+    let recomputed = compute_package_hash(
+        &HashableManifest {
+            package_type: &package.manifest.package_type,
+            package_schema_version: &package.manifest.package_schema_version,
+            exported_at: package.manifest.exported_at,
+            source_app_version: &package.manifest.source_app_version,
+            ruleset_id: package.manifest.ruleset_id,
+            ruleset_name: &package.manifest.ruleset_name,
+            included_version_ids: &package.manifest.included_version_ids,
+        },
+        &package.versions,
+    );
     if recomputed != package.manifest.package_hash {
         return Err(CommandError::InvalidPackage("package_hash mismatch — the package was modified after export or is corrupt".to_string()));
     }
