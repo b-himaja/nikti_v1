@@ -37,7 +37,7 @@ function spawnLogged(cmd, args, env) {
 // the app process's own environment (inherited by tauri-driver ->
 // WebKitWebDriver -> the app binary it launches) — the one sanctioned
 // escape hatch for the native file dialog WebDriver cannot drive.
-export async function startSession({ importPath } = {}) {
+export async function startSession({ importPath, appBinary = APP_BINARY } = {}) {
   const xvfb = spawnLogged("Xvfb", [DISPLAY, "-screen", "0", "1280x1024x24"], {});
   await sleep(1500);
 
@@ -49,7 +49,7 @@ export async function startSession({ importPath } = {}) {
   const browser = await remote({
     hostname: "localhost",
     port: TAURI_DRIVER_PORT,
-    capabilities: { "tauri:options": { application: APP_BINARY } },
+    capabilities: { "tauri:options": { application: appBinary } },
     logLevel: "warn",
   });
   activeBrowser = browser;

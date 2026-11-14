@@ -75,6 +75,20 @@ pub async fn import_table(
 /// *which path to pass* to that same real command, used only by
 /// `e2e/` and never reachable in a normal run (the env var is never set
 /// outside that harness).
+///
+/// Stage 4C item 1 (Audit 4 finding 1): this was previously registered
+/// unconditionally — present, callable, and in the binary in every
+/// build, release included, even though nothing outside `e2e/` ever set
+/// the env var it reads. Gated behind the `e2e-test-hooks` Cargo
+/// feature (off by default) so the function itself does not exist in a
+/// normal build at all, not just "returns None" — see
+/// `main.rs`'s matching `#[cfg(feature = "e2e-test-hooks")]` on this
+/// command's `generate_handler!` entry, and the frontend's own
+/// `import.meta.env.VITE_E2E` gate in `Toolbar.tsx`, which keeps a
+/// normal frontend bundle from ever calling it even when both sides
+/// happen to be present (defense in depth, not redundancy — either gate
+/// alone is sufficient, but a normal build has both).
+#[cfg(feature = "e2e-test-hooks")]
 #[tauri::command]
 pub async fn e2e_test_only_import_path() -> Option<String> {
     std::env::var("NIKTI_E2E_IMPORT_PATH").ok()

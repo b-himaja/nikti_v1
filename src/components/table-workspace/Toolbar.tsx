@@ -108,9 +108,20 @@ export function Toolbar({ tableId, allowed, onAfterAction }: Props) {
   // `pickDataFilePath` opens — this checks the one test-only escape
   // hatch first (never set outside e2e/), falling back to the real
   // dialog for every normal run.
+  //
+  // Stage 4C item 1 (Audit 4 finding 1): the backend command this calls
+  // is now feature-gated out of a normal build entirely (see
+  // `ipc_commands.rs`'s `#[cfg(feature = "e2e-test-hooks")]`), but that
+  // alone only protects a normal *build*. This `import.meta.env.VITE_E2E`
+  // check is the matching build-time frontend gate, set to `"true"` only
+  // by `e2e-build.sh` — a normal `npm run build`/`vite build` never sets
+  // it, so a normal bundle never even calls `e2eTestOnlyImportPath()`,
+  // regardless of which backend it happens to be talking to.
   async function pickImportPath(): Promise<string | null> {
-    const testPath = await e2eTestOnlyImportPath();
-    if (testPath) return testPath;
+    if (import.meta.env.VITE_E2E === "true") {
+      const testPath = await e2eTestOnlyImportPath();
+      if (testPath) return testPath;
+    }
     return pickDataFilePath();
   }
 

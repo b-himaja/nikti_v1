@@ -54,6 +54,7 @@ afterEach(() => {
   invokeMock.mockReset();
   openDialogMock.mockReset();
   useUiStore.setState({ activeWorkspace: "table-repository", activeProjectId: null, handoffDataset: null });
+  vi.unstubAllEnvs();
 });
 
 describe("Toolbar", () => {
@@ -187,6 +188,10 @@ describe("Toolbar", () => {
     });
 
     it("Stage 3 item 1: table.import uses the real e2e_test_only_import_path override when set, never opening the native dialog", async () => {
+      // Stage 4C item 1: the override is now also gated behind the
+      // build-time `VITE_E2E` flag — stub it the way `e2e-build.sh` sets
+      // it, so this test still exercises the real override path.
+      vi.stubEnv("VITE_E2E", "true");
       const table = makeTable();
       mockInvoke({ import_table: table, e2e_test_only_import_path: "/home/user/demo/orders_messy.csv" });
       renderToolbar({ tableId: null, allowed: null, onAfterAction: () => {} });
@@ -196,6 +201,20 @@ describe("Toolbar", () => {
       await screen.findByText(/Imported/);
       expect(invokeMock).toHaveBeenCalledWith("import_table", { uri: "/home/user/demo/orders_messy.csv" });
       expect(openDialogMock).not.toHaveBeenCalled();
+    });
+
+    it("Stage 4C item 1: never calls e2e_test_only_import_path outside a VITE_E2E build, even if the backend happens to support it", async () => {
+      const table = makeTable();
+      mockInvoke({ import_table: table, e2e_test_only_import_path: "/home/user/demo/orders_messy.csv" });
+      openDialogMock.mockResolvedValue("/home/user/orders.csv");
+      renderToolbar({ tableId: null, allowed: null, onAfterAction: () => {} });
+
+      fireEvent.click(screen.getByTestId("table.import"));
+
+      await screen.findByText(/Imported/);
+      expect(invokeMock).not.toHaveBeenCalledWith("e2e_test_only_import_path", expect.anything());
+      expect(openDialogMock).toHaveBeenCalled();
+      expect(invokeMock).toHaveBeenCalledWith("import_table", { uri: "/home/user/orders.csv" });
     });
 
     it("table.import: picking a non-csv file shows the honest Excel-unavailable message and never calls import_table", async () => {

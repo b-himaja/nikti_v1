@@ -3,6 +3,16 @@ name = "nikti-app"
 edition.workspace = true
 version.workspace = true
 
+# Stage 4C item 1: `e2e-test-hooks` gates every test-only IPC command
+# (currently just `e2e_test_only_import_path`) out of a normal build —
+# off by default, so neither the Rust function nor its
+# `generate_handler!` dispatch arm exist in a release binary unless this
+# feature is explicitly enabled. The E2E build script (`e2e-build.sh`)
+# is the only thing that enables it.
+[features]
+default = []
+e2e-test-hooks = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
