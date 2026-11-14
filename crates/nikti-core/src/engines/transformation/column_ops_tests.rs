@@ -82,6 +82,39 @@ mod tests {
         assert_eq!(out.row_count(), 5);
     }
 
+    // Stage 4C item 4 (Audit 4 finding 4): `discretise_column`'s
+    // `Fixed { bins }` path used to call `partial_cmp(...).unwrap()`
+    // while sorting the bin edges — a NaN edge panicked the whole
+    // process instead of producing a typed error. These prove the fix:
+    // NaN and either infinity are rejected as a real `InvalidParams`
+    // error, and a normal finite edge set still works (regression guard
+    // for the fix's own `total_cmp` sort).
+    #[test]
+    fn discretise_column_fixed_bins_rejects_nan_edge_instead_of_panicking() {
+        let err = discretise_column(sample(), "amount", None, &DiscretiseMethod::Fixed { bins: vec![25.0, f64::NAN] }, None).unwrap_err();
+        assert!(matches!(err, TransformError::InvalidParams(_)), "expected a typed InvalidParams error, got {err:?}");
+    }
+
+    #[test]
+    fn discretise_column_fixed_bins_rejects_positive_infinity_edge() {
+        let err = discretise_column(sample(), "amount", None, &DiscretiseMethod::Fixed { bins: vec![25.0, f64::INFINITY] }, None).unwrap_err();
+        assert!(matches!(err, TransformError::InvalidParams(_)), "expected a typed InvalidParams error, got {err:?}");
+    }
+
+    #[test]
+    fn discretise_column_fixed_bins_rejects_negative_infinity_edge() {
+        let err = discretise_column(sample(), "amount", None, &DiscretiseMethod::Fixed { bins: vec![25.0, f64::NEG_INFINITY] }, None).unwrap_err();
+        assert!(matches!(err, TransformError::InvalidParams(_)), "expected a typed InvalidParams error, got {err:?}");
+    }
+
+    #[test]
+    fn discretise_column_fixed_bins_sorts_out_of_order_finite_edges_correctly() {
+        // Regression guard for the fix's `total_cmp` sort — unsorted,
+        // genuinely finite edges must still bin correctly.
+        let out = discretise_column(sample(), "amount", None, &DiscretiseMethod::Fixed { bins: vec![35.0, 15.0, 25.0] }, None).unwrap();
+        assert_eq!(out.row_count(), 5);
+    }
+
     #[test]
     fn discretise_column_equal_width_computes_breakpoints_from_data() {
         // amount ranges 10..50; equal_width with 2 bins -> single breakpoint at 30.

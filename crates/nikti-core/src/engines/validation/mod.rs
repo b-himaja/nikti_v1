@@ -183,15 +183,55 @@ pub enum LogRoute {
     ProjectOperationLog { project_id: ProjectId },
 }
 
-pub fn log_route_for(metadata: &ValidationExecutionMetadata) -> LogRoute {
+/// Stage 4C item 4 (Audit 4 finding 4): traced every real construction
+/// path — the one Tauri-registered caller of this engine
+/// (`commands::project_workspace::run_validation_on_dataset`) never even
+/// calls this function; it builds `ValidationTarget::Dataset { project_id, .. }`
+/// directly (a required field on that enum variant, so the type system
+/// itself makes a `Dataset` target with no `project_id` unconstructable)
+/// and appends to the Project Operation Log using that same `project_id`
+/// in scope, not this helper's output. So today, `metadata.project_id`
+/// is always consistent with `metadata.target_object_type` for every
+/// `ValidationExecutionMetadata` this codebase actually constructs (only
+/// `validate_standard`'s own `metadata_base` closure does, and it reads
+/// `project_id` from the same `ValidationTarget` that determined
+/// `target_object_type`). But `log_route_for` is `pub`, and
+/// `ValidationExecutionMetadata`'s two fields are independent — nothing
+/// stops a future caller (or a value that round-tripped through
+/// deserialization) from passing a `Dataset`-typed metadata with
+/// `project_id: None`. Converted to a typed error rather than resting on
+/// "nothing does that today."
+pub fn log_route_for(metadata: &ValidationExecutionMetadata) -> Result<LogRoute, ValidationError> {
     match metadata.target_object_type {
-        TargetObjectType::Table => LogRoute::TableEventLog,
-        TargetObjectType::Dataset => LogRoute::ProjectOperationLog {
-            project_id: metadata.project_id.expect("C.6: project_id is mandatory for a Dataset target"),
+        TargetObjectType::Table => Ok(LogRoute::TableEventLog),
+        TargetObjectType::Dataset => match metadata.project_id {
+            Some(project_id) => Ok(LogRoute::ProjectOperationLog { project_id }),
+            None => Err(ValidationError::Request("C.6: project_id is mandatory for a Dataset target".to_string())),
         },
     }
 }
 
+/// Stage 4C item 4 (found via the broader scan this item required,
+/// tracing `functions.rs::count_outcomes`'s own
+/// `unreachable!("resolved to a concrete policy before function
+/// execution")`): `RulesetMissingValuePolicy.default_null_policy` has no
+/// validating constructor — its own doc comment already names this real,
+/// previously-unfixed gap (SPEC_DIVERGENCES.md#V-1): "nothing anywhere
+/// rejects `default_null_policy: RuleNullPolicy::InheritRulesetDefault`."
+/// A rule whose own `null_policy` is `InheritRulesetDefault`, bound to a
+/// ruleset version whose `default_null_policy` is (invalidly) also
+/// `InheritRulesetDefault`, used to resolve to `InheritRulesetDefault`
+/// here too — unresolved — and panic the instant that rule actually
+/// executed. Reachable today via `import_validation_ruleset_package`,
+/// which deserializes an externally supplied `.nikti-vruleset` file
+/// straight into `ValidationRulesetVersion`'s fully-`pub` fields; the
+/// package envelope's hash check (item 2) proves the bytes weren't
+/// altered in transit, but never validated this semantic constraint.
+/// Falls back to the same safe default `RulesetMissingValuePolicy::
+/// default()` already documents (`FailIfMissing`) instead of
+/// propagating an unresolved value — this function can now never return
+/// `InheritRulesetDefault`, which is what makes `count_outcomes`'s
+/// `unreachable!()` actually unreachable, rather than merely untested.
 fn resolve_policy(rule_policy: RuleNullPolicy, ruleset_default: RuleNullPolicy) -> RuleNullPolicy {
     match rule_policy {
         RuleNullPolicy::InheritRulesetDefault => ruleset_default,

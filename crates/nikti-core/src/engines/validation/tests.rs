@@ -487,7 +487,33 @@ fn dataset_target_requires_project_id_and_routes_to_project_operation_log() {
     let (_results, meta, __detail) =
         validate_standard(ValidationTarget::Dataset { content, project_id }, Uuid::new_v4(), &version, "tester".to_string(), 1_000, "0.1.0", &|_| false);
     assert_eq!(meta.project_id, Some(project_id));
-    assert_eq!(super::log_route_for(&meta), super::LogRoute::ProjectOperationLog { project_id });
+    assert_eq!(super::log_route_for(&meta).unwrap(), super::LogRoute::ProjectOperationLog { project_id });
+}
+
+// Stage 4C item 4: `log_route_for`'s real behavior when a `Dataset`-typed
+// metadata is missing its `project_id` — provably impossible via the one
+// real constructor (`validate_standard`), but `log_route_for` is `pub`
+// and the two fields are independent, so this is exercised directly
+// against a hand-built metadata value instead of relying on that.
+#[test]
+fn log_route_for_rejects_a_dataset_target_with_no_project_id_instead_of_panicking() {
+    let meta = super::ValidationExecutionMetadata {
+        execution_id: Uuid::new_v4(),
+        target_object_type: super::TargetObjectType::Dataset,
+        target_object_id: Uuid::new_v4(),
+        project_id: None,
+        target_fingerprint: None,
+        ruleset_id: Uuid::new_v4(),
+        ruleset_version_id: Uuid::new_v4(),
+        ruleset_hash: "h".to_string(),
+        function_catalogue_version: "1.0.0".to_string(),
+        engine_version: "0.1.0".to_string(),
+        started_at: 1_000,
+        completed_at: 1_000,
+        actor: "tester".to_string(),
+    };
+    let err = super::log_route_for(&meta).unwrap_err();
+    assert!(matches!(err, super::ValidationError::Request(_)), "expected a typed Request error, got {err:?}");
 }
 
 #[test]
@@ -498,7 +524,7 @@ fn table_target_has_no_project_id_and_routes_to_table_event_log() {
     let version = version_with(vec![rule]);
     let (_results, meta, __detail) = validate_standard(ValidationTarget::Table(content), Uuid::new_v4(), &version, "tester".to_string(), 1_000, "0.1.0", &|_| false);
     assert_eq!(meta.project_id, None);
-    assert_eq!(super::log_route_for(&meta), super::LogRoute::TableEventLog);
+    assert_eq!(super::log_route_for(&meta).unwrap(), super::LogRoute::TableEventLog);
 }
 
 const BANNED_WORDS: &[&str] = &["bad", "poor", "suspicious", "problem", "risk", "recommended", "quality score"];

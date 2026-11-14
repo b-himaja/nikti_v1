@@ -253,12 +253,25 @@ pub enum LogRoute {
     ProjectOperationLog { project_id: ProjectId },
 }
 
-pub fn log_route_for(metadata: &AnalysisExecutionMetadata) -> LogRoute {
+/// Stage 4C item 4 (Audit 4 finding 4): same reasoning as Validation's
+/// `log_route_for` — traced the one Tauri-registered caller
+/// (`commands::project_workspace::run_analysis_on_dataset`), which never
+/// calls this function at all; it builds `AnalysisTarget::Dataset
+/// { project_id, .. }` directly (a required field, so a `Dataset` target
+/// with no `project_id` is unconstructable) and appends to the Project
+/// Operation Log using that same `project_id`, not this helper's output.
+/// So every `AnalysisExecutionMetadata` this codebase actually
+/// constructs today has `project_id` consistent with
+/// `target_object_type` — but `log_route_for` is `pub` and the two
+/// fields are independent, so this is a typed error rather than resting
+/// on "nothing does that today."
+pub fn log_route_for(metadata: &AnalysisExecutionMetadata) -> Result<LogRoute, AnalysisError> {
     match metadata.target_object_type {
-        AnalysisTargetObjectType::Table => LogRoute::TableEventLog,
-        AnalysisTargetObjectType::Dataset => {
-            LogRoute::ProjectOperationLog { project_id: metadata.project_id.expect("project_id is mandatory for a Dataset target") }
-        }
+        AnalysisTargetObjectType::Table => Ok(LogRoute::TableEventLog),
+        AnalysisTargetObjectType::Dataset => match metadata.project_id {
+            Some(project_id) => Ok(LogRoute::ProjectOperationLog { project_id }),
+            None => Err(AnalysisError::Request("project_id is mandatory for a Dataset target".to_string())),
+        },
     }
 }
 

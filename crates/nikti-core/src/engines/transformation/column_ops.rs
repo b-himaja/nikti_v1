@@ -120,8 +120,20 @@ pub fn discretise_column(
     // same as the eager legacy implementation.
     let breakpoints: Vec<f64> = match method {
         DiscretiseMethod::Fixed { bins } => {
+            // Stage 4C item 4 (Audit 4 finding 4): `partial_cmp(...).unwrap()`
+            // panics the whole process the moment a caller passes a NaN
+            // bin edge — `f64::partial_cmp` returns `None` exactly when
+            // either operand is NaN, never for +/-infinity (those compare
+            // fine under the normal total order). Rejected explicitly as
+            // a typed error instead, covering infinite edges too (a
+            // user-supplied +/-inf breakpoint is meaningless — Polars'
+            // `cut` already implies open-ended outer bins), then sorted
+            // with `total_cmp`, which never panics.
+            if let Some(bad) = bins.iter().find(|v| !v.is_finite()) {
+                return Err(TransformError::InvalidParams(format!("fixed bin edges must be finite numbers, got {bad}")));
+            }
             let mut b = bins.clone();
-            b.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            b.sort_by(f64::total_cmp);
             b
         }
         DiscretiseMethod::EqualWidth { n_bins } => {

@@ -753,7 +753,32 @@ fn dataset_target_requires_project_id_and_routes_to_project_operation_log() {
     let v = version(vec![p]);
     let (_result, meta, __detail) = analyse_standard(AnalysisTarget::Dataset { content, project_id }, Uuid::new_v4(), &v, "tester".to_string(), 1_000, "0.1.0", &|_| false);
     assert_eq!(meta.project_id, Some(project_id));
-    assert_eq!(super::log_route_for(&meta), super::LogRoute::ProjectOperationLog { project_id });
+    assert_eq!(super::log_route_for(&meta).unwrap(), super::LogRoute::ProjectOperationLog { project_id });
+}
+
+// Stage 4C item 4: `log_route_for`'s real behavior when a `Dataset`-typed
+// metadata is missing its `project_id` — provably impossible via the one
+// real constructor (`analyse_standard`), but `log_route_for` is `pub`
+// and the two fields are independent, so this is exercised directly
+// against a hand-built metadata value instead of relying on that.
+#[test]
+fn log_route_for_rejects_a_dataset_target_with_no_project_id_instead_of_panicking() {
+    let meta = super::AnalysisExecutionMetadata {
+        execution_id: Uuid::new_v4(),
+        target_object_type: super::AnalysisTargetObjectType::Dataset,
+        target_object_id: Uuid::new_v4(),
+        project_id: None,
+        analysis_ruleset_id: Uuid::new_v4(),
+        analysis_ruleset_version_id: Uuid::new_v4(),
+        ruleset_hash: "h".to_string(),
+        analysis_procedure_catalogue_version: "1.0.0".to_string(),
+        engine_version: crate::types::common::EngineVersion { rust_core: "0.1.0".to_string(), python_env_hash: None },
+        started_at: 1_000,
+        completed_at: 1_000,
+        actor: "tester".to_string(),
+    };
+    let err = super::log_route_for(&meta).unwrap_err();
+    assert!(matches!(err, super::AnalysisError::Request(_)), "expected a typed Request error, got {err:?}");
 }
 
 #[test]
@@ -764,7 +789,7 @@ fn table_target_has_no_project_id_and_routes_to_table_event_log() {
     let v = version(vec![p]);
     let (_result, meta, __detail) = analyse_standard(AnalysisTarget::Table(content), Uuid::new_v4(), &v, "tester".to_string(), 1_000, "0.1.0", &|_| false);
     assert_eq!(meta.project_id, None);
-    assert_eq!(super::log_route_for(&meta), super::LogRoute::TableEventLog);
+    assert_eq!(super::log_route_for(&meta).unwrap(), super::LogRoute::TableEventLog);
 }
 
 /// C.3: nothing from the excluded Future/Advanced list is reachable
