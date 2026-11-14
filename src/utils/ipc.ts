@@ -606,6 +606,15 @@ export function openTableReports(tableId: string): Promise<AnyReport[]> {
   return invoke("open_table_reports", { tableId });
 }
 
+// Stage 4C-lite item 0: `commands::list_visible_reports` — real "default
+// view" filter (Available only, per §1.8), newly wired to Tauri. Takes
+// one `ReportKind` at a time (the real command's own signature); the
+// Reports workspace calls this once per `REPORT_KINDS` entry and merges
+// the results, since there is no "all kinds at once" command.
+export function listVisibleReports(kind: ReportKindName): Promise<AnyReport[]> {
+  return invoke("list_visible_reports", { kind });
+}
+
 export function loadTableIntoProject(tableId: string, projectId: string): Promise<Dataset> {
   return invoke("load_table_into_project", { tableId, projectId });
 }

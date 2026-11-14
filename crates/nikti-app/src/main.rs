@@ -99,6 +99,7 @@ fn main() {
             ipc_commands::archive_report,
             ipc_commands::restore_report,
             ipc_commands::list_archived_reports,
+            ipc_commands::list_visible_reports,
             ipc_commands::load_table_into_project,
             ipc_commands::create_project_from_table,
             ipc_commands::route_table_inspection,

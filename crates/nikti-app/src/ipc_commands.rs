@@ -366,6 +366,16 @@ pub async fn list_archived_reports(report_repo: tauri::State<'_, InMemoryReportR
     commands::list_archived_reports(report_repo.inner(), kind).await.map_err(|e| e.to_string())
 }
 
+/// Stage 4C-lite item 0: `commands::list_visible_reports` already
+/// existed and was already tested in the Rust command layer (same
+/// status `list_archived_reports` above had) — it was just never wired
+/// to a Tauri command, which is why the Reports nav area was a stub.
+/// Thin wrapper, identical shape to `list_archived_reports` above.
+#[tauri::command]
+pub async fn list_visible_reports(report_repo: tauri::State<'_, InMemoryReportRepository>, kind: ReportKind) -> Result<Vec<AnyReport>, String> {
+    commands::list_visible_reports(report_repo.inner(), kind).await.map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn load_table_into_project(
     table_repo: tauri::State<'_, InMemoryTableRepository>,

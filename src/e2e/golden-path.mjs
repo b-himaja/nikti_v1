@@ -156,6 +156,22 @@ async function main() {
     console.log("Step 9 (Compare two Analysis Reports) OK.");
     passed++;
 
+    // Step 10 (Stage 4C-lite item 0): the real cross-Project Reports
+    // browser — list_visible_reports, newly wired to Tauri — must show
+    // the real Inspection Report from Step 2 and open it through the
+    // same shared Report Viewer every other screen uses.
+    await clickText(reportViewer4, "button", "Close");
+    await clickTestId(browser, "nav-reports");
+    await waitText(browser, "button", "Inspection Report");
+    await screenshot(browser, "reports-workspace-listed");
+    await clickText(browser, "button", "Inspection Report");
+    const reportViewer5 = await within(browser, "Report Viewer");
+    await (await waitText(reportViewer5, "h2", "Inspection Report")).scrollIntoView();
+    await screenshot(browser, "reports-workspace-opened");
+    await clickText(reportViewer5, "button", "Close");
+    console.log("Step 10 (Reports workspace lists and opens a real Report) OK.");
+    passed++;
+
     console.log(`\nGOLDEN PATH: ${passed}/${passed} steps passed.`);
   } finally {
     await teardown();

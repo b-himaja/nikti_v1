@@ -12,16 +12,10 @@ interface NavArea {
 
 // Stage 5 item 2 (PROJECT_WORKSPACE_DESIGN_SPEC.md/TABLE_REPOSITORY_DESIGN_SPEC.md's
 // shell framing): one persistent nav rail for the app's four real areas.
-// "Reports" is included because a cross-project Report browser is
-// presentation this stage can build from an existing command
-// (`list_visible_reports`) — but that command was never wired to Tauri
-// (only `list_archived_reports` was). Wiring a new IPC command is a
-// backend change this UI-only stage's own rule says to stop and list
-// rather than make silently — so the Reports area honestly says so
-// (see ReportsWorkspace.tsx) instead of offering a browser it can't
-// back with real data, the same "state what's missing, never fabricate
-// availability" discipline this codebase already uses for the Data
-// Dictionary Service.
+// "Reports" is a real cross-project Report browser (ReportsWorkspace.tsx)
+// — `list_visible_reports` (already implemented/tested in nikti-core)
+// is now wired to Tauri (Stage 4C-lite item 0; only `list_archived_reports`
+// was wired before).
 const NAV_AREAS: NavArea[] = [
   { id: "table-repository", label: "Tables", testId: "nav-tables" },
   { id: "project", label: "Projects", testId: "nav-projects" },
