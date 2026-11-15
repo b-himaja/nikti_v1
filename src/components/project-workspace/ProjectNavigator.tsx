@@ -3,10 +3,20 @@ import { useEffect, useState } from "react";
 import { listProjects } from "../../utils/ipc";
 import type { Project, ProjectSummary } from "../../utils/ipc";
 
+// Stage 5b item 1: no command backs either section yet (see the doc
+// comment below) — hidden from the demo build rather than shown as a
+// dev-facing "no command exists yet" message.
+const SHOW_UNIMPLEMENTED_SECTIONS = false;
+
 interface Props {
   activeProjectId: string | null;
   project: Project | null;
   activeDatasetId: string | null;
+  // Stage 5b item 5: the one Dataset name this component can honestly
+  // show — the Dataset actually open right now (see this file's own
+  // doc comment on `dataset_ids` for why every other id in the list
+  // can't be resolved to a name the same way).
+  activeDatasetName: string | null;
   onSelectProject: (projectId: string, projectName: string) => void;
 }
 
@@ -19,12 +29,11 @@ interface Props {
 // spec's own section list for this panel, but no command anywhere
 // returns either concept for a Project — `Project` (project.rs) carries
 // only `dataset_ids`, nothing recipe- or supporting-object-shaped.
-// Rather than invent client-side data to fill those sections, they are
-// shown exactly like the Table Repository's "Data Dictionary Service
-// not yet available" pattern: present, visibly inert, honest about why
-// (INV-011/014 apply to evidence specifically, but the same discipline
-// — never fabricate a plausible-looking value for a fact the backend
-// doesn't track — applies here too).
+// Rather than invent client-side data to fill those sections, or show a
+// developer-facing "no command exists yet" message in the demo build
+// (Stage 5b item 1), they stay in the component, gated behind
+// SHOW_UNIMPLEMENTED_SECTIONS, so the real section markup is ready the
+// moment a command exists for either concept without a redesign.
 //
 // A Project's Datasets are listed by id only: `Project` carries
 // `dataset_ids: string[]`, and no command resolves an arbitrary id into
@@ -35,7 +44,7 @@ interface Props {
 // active Dataset shown in DatasetWorkspace is only ever one this session
 // actually obtained via one of those real commands (see
 // `uiStore.handoffDataset`'s own doc comment for the same gap).
-export function ProjectNavigator({ activeProjectId, project, activeDatasetId, onSelectProject }: Props) {
+export function ProjectNavigator({ activeProjectId, project, activeDatasetId, activeDatasetName, onSelectProject }: Props) {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
 
   useEffect(() => {
@@ -73,22 +82,26 @@ export function ProjectNavigator({ activeProjectId, project, activeDatasetId, on
           <ul>
             {project.dataset_ids.map((id) => (
               <li key={id} aria-current={id === activeDatasetId}>
-                {id}
+                {id === activeDatasetId && activeDatasetName ? activeDatasetName : id}
               </li>
             ))}
           </ul>
         )}
       </section>
 
-      <section aria-label="Recipe References">
-        <h3>Recipe References</h3>
-        <p>Not available — no command exists yet to list a Project's Recipe references.</p>
-      </section>
+      {SHOW_UNIMPLEMENTED_SECTIONS && (
+        <section aria-label="Recipe References">
+          <h3>Recipe References</h3>
+          <p>Not available — no command exists yet to list a Project's Recipe references.</p>
+        </section>
+      )}
 
-      <section aria-label="Supporting Objects">
-        <h3>Supporting Objects</h3>
-        <p>Not available — no command exists yet for Supporting Objects.</p>
-      </section>
+      {SHOW_UNIMPLEMENTED_SECTIONS && (
+        <section aria-label="Supporting Objects">
+          <h3>Supporting Objects</h3>
+          <p>Not available — no command exists yet for Supporting Objects.</p>
+        </section>
+      )}
     </nav>
   );
 }
