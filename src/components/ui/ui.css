@@ -109,6 +109,10 @@
 .ui-table td.ui-table__numeric,
 .ui-table th.ui-table__numeric {
   text-align: right;
+}
+/* Stage 5b item 5: the header keeps the table's normal header font —
+   only the data cells below it are monospace/tabular-numeral. */
+.ui-table td.ui-table__numeric {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
@@ -249,9 +253,14 @@ textarea.ui-field__control {
 }
 
 /* ---- Toast ---- */
+/* Stage 5b item 3: top-right, not bottom-right — a bottom-anchored
+   region sat on top of real page content (the Lineage Report's and
+   Project Workspace's own bottom-of-page controls/panels). Top-right is
+   clear of every workspace's layout without needing to add bottom
+   padding to each one's own scroll container individually. */
 .ui-toast-region {
   position: fixed;
-  bottom: var(--space-4);
+  top: var(--space-4);
   right: var(--space-4);
   display: flex;
   flex-direction: column;
@@ -260,6 +269,9 @@ textarea.ui-field__control {
   max-width: 420px;
 }
 .ui-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
   background: var(--color-graphite);
   color: var(--color-soft-white);
   border-radius: var(--radius-default);
@@ -270,6 +282,22 @@ textarea.ui-field__control {
 }
 .ui-toast--error {
   background: var(--color-oxide-red);
+}
+.ui-toast__message {
+  flex: 1;
+}
+.ui-toast__dismiss {
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  font-size: var(--text-body);
+  line-height: 1;
+  padding: 0;
+  opacity: 0.75;
+}
+.ui-toast__dismiss:hover {
+  opacity: 1;
 }
 @keyframes ui-toast-in {
   from {

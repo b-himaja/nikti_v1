@@ -12,7 +12,12 @@ interface ToastItem {
 
 const ToastContext = createContext<{ show: (message: string, kind?: ToastKind) => void } | null>(null);
 
-const TOAST_LIFETIME_MS = 4000;
+// Stage 5b item 3: errors get longer to read than a routine info toast.
+const TOAST_LIFETIME_MS: Record<ToastKind, number> = { info: 3000, error: 6000 };
+// At most this many rendered at once — older ones stay queued in state
+// (so their own dismiss timers still run them out) but are simply not
+// shown while a newer one is on screen.
+const MAX_VISIBLE_TOASTS = 2;
 
 /** Stage 5 item 3: "Command results become Toasts and updated views,
  * never raw JSON." One provider, mounted once at the app root — every
@@ -23,21 +28,34 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const nextId = useRef(0);
 
-  const show = useCallback((message: string, kind: ToastKind = "info") => {
-    const id = nextId.current++;
-    setToasts((prev) => [...prev, { id, message, kind }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, TOAST_LIFETIME_MS);
+  const dismiss = useCallback((id: number) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
+
+  const show = useCallback(
+    (message: string, kind: ToastKind = "info") => {
+      const id = nextId.current++;
+      setToasts((prev) => [...prev, { id, message, kind }]);
+      setTimeout(() => dismiss(id), TOAST_LIFETIME_MS[kind]);
+    },
+    [dismiss],
+  );
+
+  // Newest first, capped to MAX_VISIBLE_TOASTS — older toasts already
+  // queued are left in `toasts` (and still auto-dismiss on schedule),
+  // just not rendered while a newer one takes the visible slots.
+  const visible = toasts.slice(-MAX_VISIBLE_TOASTS).reverse();
 
   return (
     <ToastContext.Provider value={{ show }}>
       {children}
       <div aria-live="polite" aria-label="Notifications" className="ui-toast-region">
-        {toasts.map((t) => (
+        {visible.map((t) => (
           <div key={t.id} role={t.kind === "error" ? "alert" : "status"} className={`ui-toast${t.kind === "error" ? " ui-toast--error" : ""}`}>
-            {t.message}
+            <span className="ui-toast__message">{t.message}</span>
+            <button type="button" className="ui-toast__dismiss" aria-label="Dismiss notification" onClick={() => dismiss(t.id)}>
+              ×
+            </button>
           </div>
         ))}
       </div>
