@@ -1,8 +1,18 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { makeTable } from "../../test/fixtures";
 import { AnalysisReportView } from "./AnalysisReportView";
 import type { AnalysisReportContentShape } from "./AnalysisReportView";
+
+const invokeMock = vi.fn();
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: (...args: unknown[]) => invokeMock(...args),
+}));
+
+afterEach(() => {
+  invokeMock.mockReset();
+});
 
 // A realistic AnalysisReportContent — built directly from
 // `nikti_core::engines::analysis::mod::{AnalysisResult,
@@ -108,5 +118,23 @@ describe("AnalysisReportView", () => {
   it("shows a human date for started/completed, never a raw epoch number", () => {
     render(<AnalysisReportView content={content()} />);
     expect(screen.queryByText("1700000000000")).not.toBeInTheDocument();
+  });
+
+  // Stage 5b item 4: same Target-row fix as the Validation Report view
+  // (same raw "Dataset: d1" shape, same shared `ObjectRef`).
+  it("shows the Target as the real Dataset name with a short id, when the caller knows it", () => {
+    render(<AnalysisReportView content={content()} datasetNames={{ d1: "Orders (deduped)" }} />);
+
+    expect(screen.getByText("Dataset — Orders (deduped)")).toBeInTheDocument();
+    expect(screen.queryByText("Dataset: d1")).not.toBeInTheDocument();
+  });
+
+  it("resolves a Table Target's real name via open_table_information", async () => {
+    invokeMock.mockResolvedValueOnce(makeTable({ id: "t1", descriptive_metadata: { table_name: "orders_messy", data_dictionary_id: null } }));
+
+    render(<AnalysisReportView content={content({ execution_metadata: { ...content().execution_metadata!, target_object_type: "Table", target_object_id: "t1" } })} />);
+
+    expect(invokeMock).toHaveBeenCalledWith("open_table_information", { tableId: "t1" });
+    expect(await screen.findByText("Table — orders_messy")).toBeInTheDocument();
   });
 });

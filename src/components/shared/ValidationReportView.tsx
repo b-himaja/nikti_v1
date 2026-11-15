@@ -3,6 +3,7 @@ import "./ReportDocument.css";
 import { DataTable, IdChip, Notice, Panel, StatusPill } from "../ui";
 import type { DataTableColumn } from "../ui";
 import { formatTimestamp } from "../../utils/format";
+import { ObjectRef } from "./ObjectRef";
 
 // Mirrors `nikti_core::engines::validation::mod::{ValidationResults,
 // ValidationExecutionMetadata, RuleExecutionResult, ValidationSummary}`
@@ -105,7 +106,7 @@ const FINDINGS_COLUMNS: DataTableColumn<RuleExecutionResult>[] = [
 // detail, export) all depend on commands that don't exist yet — this
 // renders a clean read-only document instead, the same posture
 // InspectionReportView took for its own out-of-scope interactivity.
-export function ValidationReportView({ content }: { content: ValidationReportContentShape }) {
+export function ValidationReportView({ content, datasetNames }: { content: ValidationReportContentShape; datasetNames?: Record<string, string> }) {
   const { results, execution_metadata: meta } = content;
 
   if (results?.request_error) {
@@ -125,7 +126,7 @@ export function ValidationReportView({ content }: { content: ValidationReportCon
           <dt>Overall Status</dt>
           <dd>{results ? <StatusPill state={results.summary.overall_status} /> : "—"}</dd>
           <dt>Target</dt>
-          <dd>{meta ? `${meta.target_object_type}: ${meta.target_object_id}` : "—"}</dd>
+          <dd>{meta ? <ObjectRef type={meta.target_object_type} id={meta.target_object_id} datasetName={datasetNames?.[meta.target_object_id]} /> : "—"}</dd>
           <dt>Started</dt>
           <dd>{meta ? formatTimestamp(meta.started_at) : "—"}</dd>
           <dt>Completed</dt>

@@ -354,7 +354,12 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
         </section>
       )}
 
-      {openReportId && <ReportViewer reportId={openReportId} onClose={() => setOpenReportId(null)} />}
+      {/* Stage 5b item 2/4: the one Dataset name this component can honestly
+         supply — the Dataset actually open in this workspace right now,
+         never a fabricated lookup for any other Dataset a report might
+         reference (see ObjectRef's own doc comment for why no command
+         resolves an arbitrary Dataset id). */}
+      {openReportId && <ReportViewer reportId={openReportId} onClose={() => setOpenReportId(null)} datasetNames={activeDataset ? { [activeDataset.id]: activeDataset.name } : undefined} />}
     </section>
   );
 }

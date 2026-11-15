@@ -3,6 +3,7 @@ import "./ReportDocument.css";
 import { Badge, DataTable, IdChip, Notice, Panel, StatusPill } from "../ui";
 import type { DataTableColumn } from "../ui";
 import { formatTimestamp } from "../../utils/format";
+import { ObjectRef } from "./ObjectRef";
 
 // Mirrors `nikti_core::engines::analysis::mod::{AnalysisResult,
 // AnalysisExecutionMetadata, ProcedureResult, Measure, Finding,
@@ -178,7 +179,7 @@ function ProcedurePanel({ procedure }: { procedure: ProcedureResult }) {
 // one Panel per real ProcedureResult (§6.13's field order), a flattened
 // Findings table, and §6.16's rule that a `fatal_error` means the whole
 // run aborted — rendered prominently, with no procedure table beneath it.
-export function AnalysisReportView({ content }: { content: AnalysisReportContentShape }) {
+export function AnalysisReportView({ content, datasetNames }: { content: AnalysisReportContentShape; datasetNames?: Record<string, string> }) {
   const { result, execution_metadata: meta } = content;
 
   if (result?.fatal_error) {
@@ -197,7 +198,7 @@ export function AnalysisReportView({ content }: { content: AnalysisReportContent
           <dt>Execution Status</dt>
           <dd>{result ? <StatusPill state={result.execution_status} /> : "—"}</dd>
           <dt>Target</dt>
-          <dd>{meta ? `${meta.target_object_type}: ${meta.target_object_id}` : "—"}</dd>
+          <dd>{meta ? <ObjectRef type={meta.target_object_type} id={meta.target_object_id} datasetName={datasetNames?.[meta.target_object_id]} /> : "—"}</dd>
           <dt>Started</dt>
           <dd>{meta ? formatTimestamp(meta.started_at) : "—"}</dd>
           <dt>Completed</dt>
