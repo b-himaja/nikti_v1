@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { makeDataset, makeProject, makeProjectOperationLogEntry, makeProjectRecipeSnapshot, makeRecipeSummary, makeRecipeVersionSummary } from "../../test/fixtures";
+import { makeDataset, makeProject, makeProjectOperationLogEntry, makeProjectRecipeSnapshot, makeRecipeSummary, makeRecipeVersionSummary, makeTable } from "../../test/fixtures";
 import { ToastProvider } from "../ui";
 import { ProjectBottomPanel } from "./ProjectBottomPanel";
 import type { ComponentProps } from "react";
@@ -38,14 +38,49 @@ afterEach(() => {
 
 describe("ProjectBottomPanel", () => {
   it("Operation Log tab renders every real entry strictly read-only — no edit/reorder control anywhere", () => {
-    const project = makeProject({ operation_log: { entries: [makeProjectOperationLogEntry({ id: "e1", operation: "load" }), makeProjectOperationLogEntry({ id: "e2", operation: "drop_columns" })] } });
+    const project = makeProject({ operation_log: { entries: [makeProjectOperationLogEntry({ id: "e1", operation: "load" }), makeProjectOperationLogEntry({ id: "e2", operation: "some_future_action" })] } });
     renderPanel({ project, activeDataset: null, sessionReportIds: [], onDatasetChange: () => {}, onProjectRefresh: () => {} });
 
-    expect(screen.getByText(/load \(dataset/)).toBeInTheDocument();
-    expect(screen.getByText(/drop_columns \(dataset/)).toBeInTheDocument();
+    // Stage 5c item 2: readable action labels, not the raw `operation`
+    // string concatenated with the full Dataset id.
+    expect(screen.getByText("Loaded into Project")).toBeInTheDocument();
+    expect(screen.queryByText(/load \(dataset/)).not.toBeInTheDocument();
+    // An action this file doesn't recognize falls back to a neutral
+    // label, with its real raw action name attached as secondary text
+    // (never shown as the primary label).
+    expect(screen.getByText("Other operation")).toBeInTheDocument();
+    expect(screen.getByText("(some_future_action)")).toBeInTheDocument();
     // No input/textbox anywhere in the Operation Log list itself.
     const list = screen.getByLabelText("Operation Log Entries");
     expect(list.querySelectorAll("input, [contenteditable]").length).toBe(0);
+  });
+
+  it("shows the real structured transformation operation's readable label when one is recorded", () => {
+    const project = makeProject({
+      operation_log: { entries: [makeProjectOperationLogEntry({ id: "e1", operation: "DropDuplicates { subset: None }", transformation_operation: { DropDuplicates: { subset: null } } })] },
+    });
+    renderPanel({ project, activeDataset: null, sessionReportIds: [], onDatasetChange: () => {}, onProjectRefresh: () => {} });
+
+    expect(screen.getByText("Remove Duplicate Rows (all columns)")).toBeInTheDocument();
+    expect(screen.queryByText(/DropDuplicates/)).not.toBeInTheDocument();
+  });
+
+  it("shows the real source Table's name for create_project_from_table, when that entry's Dataset is the one actually open", async () => {
+    mockInvoke({ open_table_information: makeTable({ id: "t1", descriptive_metadata: { table_name: "orders_messy", data_dictionary_id: null } }) });
+    const dataset = makeDataset({ id: "d1", source_table_id: "t1" });
+    const project = makeProject({ operation_log: { entries: [makeProjectOperationLogEntry({ id: "e1", operation: "create_project_from_table", dataset_id: "d1" })] } });
+    renderPanel({ project, activeDataset: dataset, sessionReportIds: [], onDatasetChange: () => {}, onProjectRefresh: () => {} });
+
+    expect(screen.getByText("Project created from table")).toBeInTheDocument();
+    expect(await screen.findByText("Imported Table — orders_messy")).toBeInTheDocument();
+  });
+
+  it("falls back to the Dataset reference for create_project_from_table when that entry isn't the Dataset actually open", () => {
+    const project = makeProject({ operation_log: { entries: [makeProjectOperationLogEntry({ id: "e1", operation: "create_project_from_table", dataset_id: "some-other-dataset" })] } });
+    renderPanel({ project, activeDataset: makeDataset({ id: "d1" }), sessionReportIds: [], onDatasetChange: () => {}, onProjectRefresh: () => {} });
+
+    expect(screen.getByText("Project created from table")).toBeInTheDocument();
+    expect(screen.getByText("Dataset")).toBeInTheDocument();
   });
 
   it("Promote to Recipe is disabled with no active Dataset, and dispatches promote_recipe_from_dataset_lineage once one exists", async () => {

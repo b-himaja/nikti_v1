@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 
+import { ObjectRef } from "../shared/ObjectRef";
 import { ReportViewer } from "../shared/ReportViewer";
 import { applyRecipe, duplicateProjectRecipeSnapshot, generateComparison, listRecipeVersions, listRecipes, openReport, promoteRecipeFromDatasetLineage, releaseRecipeVersion, validateRecipeDefinition } from "../../utils/ipc";
 import type { Dataset, Project, RecipeSummary, RecipeVersionSummary } from "../../utils/ipc";
 import { formatTimestamp } from "../../utils/format";
+import { operationLogActionLabel } from "../../utils/activityLabels";
 import { Button, fieldControlClass, Panel, StatusPill, Tabs, useToast } from "../ui";
 import type { TabDef } from "../ui";
 
@@ -214,11 +216,29 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
           {/* INV-005/INV-021: append-only, strictly read-only — no
              edit/reorder control anywhere on this list, no exceptions. */}
           <ul aria-label="Operation Log Entries">
-            {(project?.operation_log.entries ?? []).map((entry) => (
-              <li key={entry.id}>
-                {formatTimestamp(entry.recorded_at)}: {entry.operation} (dataset {entry.dataset_id})
-              </li>
-            ))}
+            {(project?.operation_log.entries ?? []).map((entry) => {
+              const { label, raw } = operationLogActionLabel(entry);
+              // Stage 5c item 2: "Project created from table <name>" —
+              // only resolvable when this entry's own Dataset is the one
+              // actually open right now (no command resolves an
+              // arbitrary Dataset id to its source Table — same gap
+              // ObjectRef's own doc comment documents). Every other
+              // entry shows its Dataset reference instead, honestly.
+              const isActiveDataset = entry.dataset_id === activeDataset?.id;
+              const showTableRef = entry.operation === "create_project_from_table" && isActiveDataset && activeDataset?.source_table_id;
+              return (
+                <li key={entry.id}>
+                  {formatTimestamp(entry.recorded_at)}:{" "}
+                  <span title={raw}>{label}</span>{" "}
+                  {showTableRef ? (
+                    <ObjectRef type="ImportedTable" id={activeDataset!.source_table_id!} />
+                  ) : (
+                    <ObjectRef type="Dataset" id={entry.dataset_id} datasetName={isActiveDataset ? activeDataset?.name : undefined} />
+                  )}
+                  {raw && <span className="ui-text-secondary"> ({raw})</span>}
+                </li>
+              );
+            })}
           </ul>
           {/* ADR 0011 / Stage 4A ch.3: RECIPE_SYSTEM_DESIGN_SPEC.md §3.4
              promotes the real transformation lineage of the active
