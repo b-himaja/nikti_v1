@@ -155,8 +155,11 @@ describe("ReportViewer", () => {
     render(<ReportViewer reportId="report-lineage" onClose={() => {}} />);
 
     expect(await screen.findByRole("table", { name: "Lineage edges" })).toBeInTheDocument();
-    expect(screen.getByText("LoadIntoProject")).toBeInTheDocument();
-    expect(screen.getByText("DatasetDuplicated")).toBeInTheDocument();
+    // Stage 5c item 1: readable Type labels, not the raw Rust variant name.
+    expect(screen.getByText("Loaded into Project")).toBeInTheDocument();
+    expect(screen.getByText("Dataset duplicated")).toBeInTheDocument();
+    expect(screen.queryByText("LoadIntoProject")).not.toBeInTheDocument();
+    expect(screen.queryByText("DatasetDuplicated")).not.toBeInTheDocument();
     expect(screen.getByText("true", { exact: false })).toBeInTheDocument(); // reproducible
     // Never a raw dump of the `edges` array itself.
     expect(screen.queryByText(/"LoadIntoProject"/)).not.toBeInTheDocument();
@@ -169,6 +172,30 @@ describe("ReportViewer", () => {
     // A Dataset node/endpoint with no known name falls back to the
     // neutral type label, never a fabricated name.
     expect(screen.getAllByText("Dataset").length).toBeGreaterThan(0);
+  });
+
+  // Stage 5c item 1's explicit example: a TransformationRun edge's Type
+  // column must read as real, readable wording, never the Rust Debug
+  // string the backend actually stores on this field.
+  it("renders a TransformationRun edge's DropDuplicates operation as readable wording, never the raw Debug string", async () => {
+    const withSubset = makeReportWithContent({
+      report: makeLineageReport(),
+      content: {
+        nodes: [],
+        edges: [{ TransformationRun: { dataset_id: "66666666-6666-4666-8666-666666666666", operation_log_entry_id: "99999999-9999-4999-8999-999999999999", operation: "DropDuplicates { subset: None }" } }],
+        upstream_count: 1,
+        downstream_count: null,
+        archived_or_purged: [],
+        reproducible: true,
+      },
+    });
+    invokeMock.mockImplementation((cmd: string) => (cmd === "open_report" ? Promise.resolve(withSubset) : Promise.reject(new Error(`unexpected invoke: ${cmd}`))));
+
+    render(<ReportViewer reportId="report-lineage-dedupe" onClose={() => {}} />);
+
+    expect(await screen.findByText("Remove Duplicate Rows (all columns)")).toBeInTheDocument();
+    expect(screen.queryByText(/DropDuplicates/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/subset/)).not.toBeInTheDocument();
   });
 
   // Stage 5b item 2's explicit regression case: `GeneratedReport.source`

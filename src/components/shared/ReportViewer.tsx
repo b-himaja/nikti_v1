@@ -14,6 +14,7 @@ import type { AnalysisReportContentShape } from "./AnalysisReportView";
 import { ObjectRef, useResolvedObjectName } from "./ObjectRef";
 import type { ObjectRefType } from "./ObjectRef";
 import { fieldLabel } from "../../utils/reportFieldLabels";
+import { edgeTypeLabel } from "../../utils/activityLabels";
 
 interface Props {
   reportId: string;
@@ -218,16 +219,16 @@ interface LineageEdgeRow {
 }
 
 function describeLineageEdge(edge: LineageEdgeShape): LineageEdgeRow {
-  if (edge.LoadIntoProject) return { type: "LoadIntoProject", from: { type: "ImportedTable", id: edge.LoadIntoProject.table_id }, to: { type: "Dataset", id: edge.LoadIntoProject.dataset_id } };
+  if (edge.LoadIntoProject) return { type: edgeTypeLabel("LoadIntoProject"), from: { type: "ImportedTable", id: edge.LoadIntoProject.table_id }, to: { type: "Dataset", id: edge.LoadIntoProject.dataset_id } };
   if (edge.TransformationRun) {
     const ref = { type: "Dataset" as const, id: edge.TransformationRun.dataset_id };
-    return { type: `TransformationRun (${edge.TransformationRun.operation})`, from: ref, to: ref };
+    return { type: edgeTypeLabel("TransformationRun", edge.TransformationRun.operation), from: ref, to: ref };
   }
-  if (edge.RecipeApplied) return { type: "RecipeApplied", from: { type: "Dataset", id: edge.RecipeApplied.from_dataset_id }, to: { type: "Dataset", id: edge.RecipeApplied.to_dataset_id } };
-  if (edge.DatasetDuplicated) return { type: "DatasetDuplicated", from: { type: "Dataset", id: edge.DatasetDuplicated.from_dataset_id }, to: { type: "Dataset", id: edge.DatasetDuplicated.to_dataset_id } };
-  if (edge.GeneratedReport) return { type: "GeneratedReport", from: parseLineageNode(edge.GeneratedReport.source), to: { type: "Report", id: edge.GeneratedReport.report_id } };
-  if (edge.ExportAsTable) return { type: "ExportAsTable", from: { type: "Dataset", id: edge.ExportAsTable.dataset_id }, to: { type: "ImportedTable", id: edge.ExportAsTable.table_id } };
-  return { type: "(unrecognized edge)", from: null, to: null };
+  if (edge.RecipeApplied) return { type: edgeTypeLabel("RecipeApplied"), from: { type: "Dataset", id: edge.RecipeApplied.from_dataset_id }, to: { type: "Dataset", id: edge.RecipeApplied.to_dataset_id } };
+  if (edge.DatasetDuplicated) return { type: edgeTypeLabel("DatasetDuplicated"), from: { type: "Dataset", id: edge.DatasetDuplicated.from_dataset_id }, to: { type: "Dataset", id: edge.DatasetDuplicated.to_dataset_id } };
+  if (edge.GeneratedReport) return { type: edgeTypeLabel("GeneratedReport"), from: parseLineageNode(edge.GeneratedReport.source), to: { type: "Report", id: edge.GeneratedReport.report_id } };
+  if (edge.ExportAsTable) return { type: edgeTypeLabel("ExportAsTable"), from: { type: "Dataset", id: edge.ExportAsTable.dataset_id }, to: { type: "ImportedTable", id: edge.ExportAsTable.table_id } };
+  return { type: edgeTypeLabel("Unrecognized"), from: null, to: null };
 }
 
 function edgeColumns(datasetNames?: Record<string, string>): DataTableColumn<LineageEdgeRow>[] {
