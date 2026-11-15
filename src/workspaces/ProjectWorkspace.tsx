@@ -86,7 +86,13 @@ export function ProjectWorkspace() {
       </Button>
 
       <div style={{ display: "flex", gap: "1rem" }}>
-        <ProjectNavigator activeProjectId={activeProjectId} project={project} activeDatasetId={activeDataset?.id ?? null} onSelectProject={handleSelectProject} />
+        <ProjectNavigator
+          activeProjectId={activeProjectId}
+          project={project}
+          activeDatasetId={activeDataset?.id ?? null}
+          activeDatasetName={activeDataset?.name ?? null}
+          onSelectProject={handleSelectProject}
+        />
         <DatasetWorkspace dataset={activeDataset} onDatasetChange={handleDatasetChange} onOpenExportDialog={() => setExportDialogOpen(true)} onReportRegistered={handleReportRegistered} />
         <div>
           <ProjectProperties project={project} />
