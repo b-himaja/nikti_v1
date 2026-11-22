@@ -51,7 +51,14 @@ describe("ReportViewer", () => {
 
     expect(await screen.findByText(/Inspection Report — orders_messy/)).toBeInTheDocument();
     expect(screen.queryByText("Inspection Report — 11111111-1111-4111-8111-111111111111")).not.toBeInTheDocument();
-    expect(screen.getByTitle("11111111-1111-4111-8111-111111111111")).toBeInTheDocument();
+    // Stage 6 item 2: a short ID next to the (bold) title carries the
+    // shared `.mono` class, whose own rule resets it to normal weight
+    // (see ui.css) rather than inheriting the title's bold — verified
+    // visually in this task's before/after screenshots, since Vitest's
+    // jsdom environment doesn't apply real stylesheets.
+    const idChip = screen.getByTitle("11111111-1111-4111-8111-111111111111");
+    expect(idChip).toBeInTheDocument();
+    expect(idChip.className).toContain("mono");
     // Stage 5b item 4: readable labels, not snake_case keys.
     expect(screen.getByText("Report type")).toBeInTheDocument();
     expect(screen.getByText("State")).toBeInTheDocument();
@@ -60,6 +67,11 @@ describe("ReportViewer", () => {
     expect(screen.getByText("Created")).toBeInTheDocument();
     expect(screen.queryByText("report_type")).not.toBeInTheDocument();
     expect(screen.queryByText("created_at")).not.toBeInTheDocument();
+    // Stage 6 item 2: the value itself is humanized too, not just the
+    // label — "report_engine" (the real generated_by_engine value) reads
+    // as "Report Engine".
+    expect(screen.getByText("Report Engine")).toBeInTheDocument();
+    expect(screen.queryByText("report_engine")).not.toBeInTheDocument();
   });
 
   // A report with no source_context match for its title's trailing id

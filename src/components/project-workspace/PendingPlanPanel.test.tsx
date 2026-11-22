@@ -65,4 +65,26 @@ describe("PendingPlanPanel", () => {
     renderPanel({ projectId: "p1", dataset: makeDataset(), onDatasetChange: () => {} });
     expect(screen.getByTestId("pending_plan.run")).toHaveProperty("disabled", true);
   });
+
+  // Stage 6 item 2: readable labels, not raw plan_id/"column to drop",
+  // and Run Plan lives inside a real panel once a plan is loaded,
+  // rather than floating below as a bare, homeless button.
+  it("shows readable field labels and places Run Plan inside the Loaded Plan panel, with a human date", async () => {
+    const plan = makePendingPlan({ id: "plan-1", created_at: 1_700_000_000_000 });
+    invokeMock.mockResolvedValueOnce(plan);
+    renderPanel({ projectId: "p1", dataset: makeDataset(), onDatasetChange: () => {} });
+
+    expect(screen.getByText("Name")).toBeInTheDocument();
+    expect(screen.getByText("Column to drop")).toBeInTheDocument();
+    expect(screen.getByText("Plan ID")).toBeInTheDocument();
+    expect(screen.queryByText("plan_id")).not.toBeInTheDocument();
+    expect(screen.queryByText("column to drop")).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("plan_id for pending_plan.load"), { target: { value: "plan-1" } });
+    fireEvent.click(screen.getByTestId("pending_plan.load"));
+
+    const panel = await screen.findByLabelText("Loaded Plan");
+    expect(panel).toContainElement(screen.getByTestId("pending_plan.run"));
+    expect(screen.queryByText("1700000000000")).not.toBeInTheDocument();
+  });
 });

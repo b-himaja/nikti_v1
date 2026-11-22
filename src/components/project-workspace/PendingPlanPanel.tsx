@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { loadPendingPlan, runPendingPlan, savePendingPlan } from "../../utils/ipc";
 import type { Dataset, PendingTransformationPlan } from "../../utils/ipc";
+import { formatTimestamp } from "../../utils/format";
 import { Button, fieldControlClass, Panel, useToast } from "../ui";
 
 interface Props {
@@ -61,11 +62,11 @@ export function PendingPlanPanel({ projectId, dataset, onDatasetChange }: Props)
 
       <Panel title="Save Plan">
         <label>
-          name
+          Name
           <input className={fieldControlClass} aria-label="name for pending_plan.save" value={planName} onChange={(e) => setPlanName(e.target.value)} />
         </label>
         <label>
-          column to drop
+          Column to drop
           <select className={fieldControlClass} aria-label="column for pending_plan.save" value={dropColumn} onChange={(e) => setDropColumn(e.target.value)}>
             <option value="">(select a column)</option>
             {(dataset?.schema.columns ?? []).map((c) => (
@@ -82,7 +83,7 @@ export function PendingPlanPanel({ projectId, dataset, onDatasetChange }: Props)
 
       <Panel title="Load Plan">
         <label>
-          plan_id
+          Plan ID
           <input className={fieldControlClass} aria-label="plan_id for pending_plan.load" value={loadPlanId} onChange={(e) => setLoadPlanId(e.target.value)} />
         </label>
         <Button testId="pending_plan.load" disabled={!loadPlanId} onClick={handleLoad}>
@@ -91,21 +92,30 @@ export function PendingPlanPanel({ projectId, dataset, onDatasetChange }: Props)
       </Panel>
 
       {plan && (
-        <dl aria-label="Loaded Pending Plan">
-          <dt>id</dt>
-          <dd>{plan.id}</dd>
-          <dt>name</dt>
-          <dd>{plan.name}</dd>
-          <dt>operations</dt>
-          <dd>{plan.operations.length}</dd>
-          <dt>created_at</dt>
-          <dd>{plan.created_at}</dd>
-        </dl>
+        // Stage 6 item 2: Run Plan now lives inside this panel with the
+        // plan it would run, instead of floating below as a bare button
+        // with no visual home.
+        <Panel title="Loaded Plan">
+          <dl aria-label="Loaded Pending Plan">
+            <dt>ID</dt>
+            <dd>{plan.id}</dd>
+            <dt>Name</dt>
+            <dd>{plan.name}</dd>
+            <dt>Operations</dt>
+            <dd>{plan.operations.length}</dd>
+            <dt>Created</dt>
+            <dd>{formatTimestamp(plan.created_at)}</dd>
+          </dl>
+          <Button testId="pending_plan.run" onClick={handleRun}>
+            Run Plan
+          </Button>
+        </Panel>
       )}
-
-      <Button testId="pending_plan.run" disabled={!plan} onClick={handleRun}>
-        Run Plan
-      </Button>
+      {!plan && (
+        <Button testId="pending_plan.run" disabled>
+          Run Plan
+        </Button>
+      )}
     </section>
   );
 }

@@ -13,3 +13,17 @@ export function formatTimestamp(epochMs: number): string {
     minute: "2-digit",
   });
 }
+
+// Stage 6 item 2: a handful of real backend values are their own
+// snake_case identifiers (`generated_by_engine`'s "report_engine",
+// "inspection_engine", ...) — display-only reformatting of a value
+// already being shown, same reasoning as `formatTimestamp` above,
+// never a change to what the backend returns.
+export function humanizeSnakeCase(value: string | null | undefined): string {
+  if (!value) return "";
+  return value
+    .split("_")
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}

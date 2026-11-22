@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { openReport } from "../../utils/ipc";
 import type { AnyReport, AnyReportKind, ReportWithContent } from "../../utils/ipc";
-import { formatTimestamp } from "../../utils/format";
+import { formatTimestamp, humanizeSnakeCase } from "../../utils/format";
 import { Button, DataTable, IdChip, Notice, Panel } from "../ui";
 import type { DataTableColumn } from "../ui";
 import { InspectionReportView } from "./InspectionReportView";
@@ -349,7 +349,7 @@ export function ReportViewer({ reportId, onClose, datasetNames }: Props) {
                   <dt>{fieldLabel("report_state")}</dt>
                   <dd>{entry.state}</dd>
                   <dt>{fieldLabel("generated_by_engine")}</dt>
-                  <dd>{entry.engine}</dd>
+                  <dd>{humanizeSnakeCase(entry.engine)}</dd>
                   <dt>{fieldLabel("created_by")}</dt>
                   <dd>{entry.createdBy}</dd>
                   <dt>{fieldLabel("created_at")}</dt>

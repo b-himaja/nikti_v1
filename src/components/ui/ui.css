@@ -389,4 +389,9 @@ textarea.ui-field__control {
 
 .mono {
   font-family: var(--font-mono);
+  /* Stage 6 item 2: a short ID next to a report title (an <h2>, 600
+     weight) otherwise inherits that bold weight — monospace AND bold
+     together reads as a visual clash, not a deliberate typographic
+     choice. Mono text is always its own normal weight. */
+  font-weight: 400;
 }
