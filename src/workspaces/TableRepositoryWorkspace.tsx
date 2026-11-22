@@ -5,7 +5,7 @@ import { TableInformationInspector } from "../components/table-workspace/TableIn
 import { TableNavigator } from "../components/table-workspace/TableNavigator";
 import { TableSummary } from "../components/table-workspace/TableSummary";
 import { Toolbar } from "../components/table-workspace/Toolbar";
-import { Button, Toolbar as ActionsToolbar } from "../components/ui";
+import { Button, EmptyState, Toolbar as ActionsToolbar } from "../components/ui";
 import { useUiStore } from "../store/uiStore";
 import { refreshTableRepository, tableAllowedActions } from "../utils/ipc";
 import type { AllowedActions, Table } from "../utils/ipc";
@@ -50,6 +50,28 @@ export function TableRepositoryWorkspace() {
       const a = await tableAllowedActions(selectedTableId);
       setAllowed(a);
     }
+  }
+
+  // Stage 6 item 1: the true first-run state — no Table has ever been
+  // imported. A calm, single-sentence EmptyState with one primary
+  // action replaces the whole row of (previously always-rendered, mostly
+  // disabled) Toolbar buttons and the Table Navigator's own browsing UI
+  // (search/views/columns), none of which has anything to act on yet.
+  // table.import itself still works exactly as it always has — this
+  // reuses the same Toolbar component (and its real pickImportPath/
+  // isCsvPath/import_table logic) rather than a second import button
+  // with its own, separately-maintained behavior.
+  if (tables.length === 0) {
+    return (
+      <div>
+        <h1>Tables</h1>
+        <EmptyState
+          title="No Tables yet"
+          description="Nikti turns a raw CSV file into trusted, evidence-backed data — every import, validation, and transformation is tracked and reproducible."
+          action={<Toolbar tableId={null} allowed={null} onAfterAction={handleAfterAction} />}
+        />
+      </div>
+    );
   }
 
   return (

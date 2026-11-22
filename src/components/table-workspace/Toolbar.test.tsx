@@ -128,14 +128,17 @@ describe("Toolbar", () => {
     });
   });
 
-  it("no selection disables every table-scoped button, including ones not gated by AllowedActions", () => {
+  it("Stage 6 item 1: no selection hides the entire contextual action bar, not just greys it out", () => {
     renderToolbar({ tableId: null, allowed: null, onAfterAction: () => {} });
     for (const testId of ["table.reimport_as_new", "table.open_readonly", "table.open_dictionary", "table.retry_availability_check", "table.copy_id"]) {
-      expect(screen.getByTestId(testId)).toHaveProperty("disabled", true);
+      expect(screen.queryByTestId(testId)).not.toBeInTheDocument();
     }
     // table.import needs no table selected at all — it's how a Table
-    // starts existing in the first place.
-    expect(screen.getByTestId("table.import")).toHaveProperty("disabled", false);
+    // starts existing in the first place. It's the one button that
+    // always renders, and is the screen's one primary action.
+    const importButton = screen.getByTestId("table.import");
+    expect(importButton).toHaveProperty("disabled", false);
+    expect(importButton.className).toContain("ui-button--primary");
   });
 
   it("populates the target-project select from the real list_projects response", async () => {

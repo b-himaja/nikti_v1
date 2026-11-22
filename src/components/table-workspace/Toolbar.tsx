@@ -135,6 +135,7 @@ export function Toolbar({ tableId, allowed, onAfterAction }: Props) {
     <UiToolbar ariaLabel="Table Repository Workspace toolbar">
       <Button
         testId="table.import"
+        variant="primary"
         onClick={async () => {
           const path = await pickImportPath();
           if (!path) return;
@@ -147,6 +148,13 @@ export function Toolbar({ tableId, allowed, onAfterAction }: Props) {
       >
         Import CSV
       </Button>
+      {/* Stage 6 item 1: a contextual action bar — every Table-scoped
+         action below is only ever meaningful once a Table is selected,
+         so it's not rendered at all (not merely greyed out) until then.
+         table.import above is the one exception: it's how a Table
+         starts existing, so it's always visible on its own. */}
+      {tableId && (
+        <>
       <Button
         testId="table.reimport_as_new"
         disabled={noSelection}
@@ -264,6 +272,8 @@ export function Toolbar({ tableId, allowed, onAfterAction }: Props) {
       <Button testId="table.copy_id" disabled={noSelection} onClick={() => tableId && run(() => "Table ID copied.", () => copyTableId(tableId))}>
         Copy Table ID
       </Button>
+        </>
+      )}
     </UiToolbar>
   );
 }
