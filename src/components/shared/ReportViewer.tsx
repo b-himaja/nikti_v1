@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import "./ReportDocument.css";
 import { openReport } from "../../utils/ipc";
 import type { AnyReport, AnyReportKind, ReportWithContent } from "../../utils/ipc";
 import { formatTimestamp, humanizeSnakeCase } from "../../utils/format";
@@ -16,6 +17,7 @@ import type { ObjectRefType } from "./ObjectRef";
 import { fieldLabel } from "../../utils/reportFieldLabels";
 import { edgeTypeLabel } from "../../utils/activityLabels";
 import { ReportHeadline } from "./ReportHeadline";
+import { LineageGraph } from "./LineageGraph";
 
 interface Props {
   reportId: string;
@@ -196,7 +198,7 @@ interface LineageContentShape {
 // "id"}`). Returns `null` for anything else, so a caller can fall back
 // to a neutral label instead of a raw JSON dump — never a 4th variant
 // in practice, but defensive against a shape this view wasn't built for.
-function parseLineageNode(node: unknown): { type: ObjectRefType; id: string } | null {
+export function parseLineageNode(node: unknown): { type: ObjectRefType; id: string } | null {
   const entries = Object.entries(node as Record<string, string>);
   if (entries.length !== 1) return null;
   const [kind, id] = entries[0];
@@ -213,7 +215,7 @@ function LineageRef({ nodeRef, datasetNames }: { nodeRef: { type: ObjectRefType;
   return <ObjectRef type={nodeRef.type} id={nodeRef.id} datasetName={nodeRef.type === "Dataset" ? datasetNames?.[nodeRef.id] : undefined} />;
 }
 
-interface LineageEdgeRow {
+export interface LineageEdgeRow {
   type: string;
   from: { type: ObjectRefType; id: string } | null;
   to: { type: ObjectRefType; id: string } | null;
@@ -244,6 +246,8 @@ function LineageContentView({ contentObj, datasetNames }: { contentObj: Record<s
   const content = contentObj as unknown as Partial<LineageContentShape>;
   const nodes = content.nodes ?? [];
   const edges = content.edges ?? [];
+  const nodeRefs = nodes.map(parseLineageNode);
+  const edgeRows = edges.map(describeLineageEdge);
   return (
     <>
       <Panel ariaLabel="Lineage Summary">
@@ -258,16 +262,24 @@ function LineageContentView({ contentObj, datasetNames }: { contentObj: Record<s
           <dd>{(content.archived_or_purged?.length ?? 0) === 0 ? "none" : JSON.stringify(content.archived_or_purged)}</dd>
         </dl>
       </Panel>
-      <h4>Nodes ({nodes.length})</h4>
-      <ul>
-        {nodes.map((node, i) => (
-          <li key={i}>
-            <LineageRef nodeRef={parseLineageNode(node)} datasetNames={datasetNames} />
-          </li>
-        ))}
-      </ul>
-      <h4>Edges ({edges.length})</h4>
-      {edges.length === 0 ? <p>(no edges)</p> : <DataTable ariaLabel="Lineage edges" columns={edgeColumns(datasetNames)} rows={edges.map(describeLineageEdge)} rowKey={(r, i) => `${r.type}:${i}`} />}
+      {/* Stage 6 item 4: the graph is now the primary Lineage view —
+         the node list and edge table that used to be the only view
+         move below, as a secondary, collapsed-by-default details
+         disclosure. */}
+      <LineageGraph nodeRefs={nodeRefs} edgeRows={edgeRows} datasetNames={datasetNames} />
+      <details className="lineage-graph__details">
+        <summary>Node and edge details</summary>
+        <h4>Nodes ({nodes.length})</h4>
+        <ul>
+          {nodes.map((node, i) => (
+            <li key={i}>
+              <LineageRef nodeRef={parseLineageNode(node)} datasetNames={datasetNames} />
+            </li>
+          ))}
+        </ul>
+        <h4>Edges ({edges.length})</h4>
+        {edges.length === 0 ? <p>(no edges)</p> : <DataTable ariaLabel="Lineage edges" columns={edgeColumns(datasetNames)} rows={edgeRows} rowKey={(r, i) => `${r.type}:${i}`} />}
+      </details>
     </>
   );
 }

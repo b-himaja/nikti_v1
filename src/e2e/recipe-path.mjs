@@ -174,6 +174,12 @@ async function main() {
     await clickText(bottomPanel4, "button", "Lineage:");
     const reportViewer = await within(browser, "Report Viewer");
     await (await waitText(reportViewer, "h2", "Lineage Report")).scrollIntoView();
+    // Stage 6 item 4: see golden-path.mjs's identical step for why —
+    // the Lineage Graph's async node-name resolution (now doubled: the
+    // graph and the details table both resolve the same ids) can still
+    // be reflowing right after scrollIntoView.
+    await browser.pause(500);
+    await (await waitText(reportViewer, "h2", "Lineage Report")).scrollIntoView();
     await screenshot(browser, "lineage-report-open");
     console.log("Step 8 (dataset.generate_lineage_report, opened) OK.");
     passed++;

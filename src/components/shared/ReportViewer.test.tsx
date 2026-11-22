@@ -252,7 +252,9 @@ describe("ReportViewer", () => {
 
     render(<ReportViewer reportId="report-lineage-dedupe" onClose={() => {}} />);
 
-    expect(await screen.findByText("Remove Duplicate Rows (all columns)")).toBeInTheDocument();
+    // Stage 6 item 4: the graph's own node annotation repeats this
+    // label alongside the existing details table — expect at least one.
+    expect((await screen.findAllByText("Remove Duplicate Rows (all columns)")).length).toBeGreaterThan(0);
     expect(screen.queryByText(/DropDuplicates/)).not.toBeInTheDocument();
     expect(screen.queryByText(/subset/)).not.toBeInTheDocument();
   });
@@ -280,7 +282,9 @@ describe("ReportViewer", () => {
 
     expect(await screen.findByRole("table", { name: "Lineage edges" })).toBeInTheDocument();
     expect(screen.queryByText(/\{"Dataset"/)).not.toBeInTheDocument();
-    expect(screen.getByText("Dataset")).toBeInTheDocument();
+    // Stage 6 item 4: the graph now also renders this same Dataset
+    // reference as a node — expect at least one match, not exactly one.
+    expect(screen.getAllByText("Dataset").length).toBeGreaterThan(0);
   });
 
   // Stage 3 item 2: INSPECTION_REPORT_DESIGN_SPEC.md §2.2 — a user must

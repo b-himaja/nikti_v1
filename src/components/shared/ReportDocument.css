@@ -94,3 +94,51 @@
   font-size: var(--text-caption);
   color: var(--color-text-secondary);
 }
+
+/* Stage 6 item 4 — the Lineage graph, now the primary Lineage view. */
+.lineage-graph-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-default);
+  background: var(--color-bg-page);
+  margin-bottom: var(--space-3);
+}
+.lineage-graph__edge {
+  stroke: var(--color-border);
+  stroke-width: 1.5px;
+}
+.lineage-graph__node {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  justify-content: center;
+  height: 100%;
+  padding: 0 var(--space-2);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-default);
+  box-sizing: border-box;
+  font-size: var(--text-metadata);
+  overflow: hidden;
+}
+.lineage-graph__annotations {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lineage-graph__annotation {
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+}
+
+/* The Nodes/Edges table is now a secondary, collapsed-by-default
+   details view — a native disclosure, no extra JS state needed. */
+.lineage-graph__details {
+  margin-top: var(--space-3);
+}
+.lineage-graph__details > summary {
+  cursor: pointer;
+  font-size: var(--text-metadata);
+  color: var(--color-text-secondary);
+  margin-bottom: var(--space-2);
+}

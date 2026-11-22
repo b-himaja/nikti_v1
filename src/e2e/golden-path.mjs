@@ -126,6 +126,15 @@ async function main() {
     await clickText(bottomPanel, "button", "Lineage:");
     const reportViewer3 = await within(browser, "Report Viewer");
     await (await waitText(reportViewer3, "h2", "Lineage Report")).scrollIntoView();
+    // Stage 6 item 4: the Lineage Graph resolves each node's real name
+    // asynchronously (same ObjectRef mechanism the existing details
+    // table already used) — now doubled (graph + details both resolve
+    // the same ids), the reflow once they settle can still be in
+    // progress right after scrollIntoView. A short settle pause plus a
+    // second scrollIntoView keeps the screenshot/assertions below from
+    // racing that reflow.
+    await browser.pause(500);
+    await (await waitText(reportViewer3, "h2", "Lineage Report")).scrollIntoView();
     await screenshot(browser, "lineage-report-open");
     await clickText(reportViewer3, "button", "Close");
     console.log("Step 8 (Lineage Report) OK.");
