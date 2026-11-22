@@ -46,3 +46,51 @@
   font-size: var(--text-metadata);
   margin: 0 0 var(--space-2) 0;
 }
+
+/* Stage 6 item 3 — the headline strip every report shows above its
+ * detail content. The one accent color (Oxide Red) marks it, used
+ * sparingly as a left border only, the same restrained role it already
+ * carries for a selected Panel. */
+.rpt-headline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--color-bg-surface);
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-accent);
+  border-radius: var(--radius-default);
+  margin-bottom: var(--space-4);
+}
+.rpt-headline__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.rpt-headline__kind {
+  font-size: var(--text-subsection);
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+.rpt-headline__when {
+  font-size: var(--text-metadata);
+  color: var(--color-text-secondary);
+}
+.rpt-headline__stats {
+  display: flex;
+  gap: var(--space-5);
+}
+.rpt-headline__stat {
+  display: flex;
+  flex-direction: column;
+}
+.rpt-headline__stat-value {
+  font-size: var(--text-section);
+  color: var(--color-text-primary);
+  line-height: 1.2;
+}
+.rpt-headline__stat-label {
+  font-size: var(--text-caption);
+  color: var(--color-text-secondary);
+}

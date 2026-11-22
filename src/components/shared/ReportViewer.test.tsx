@@ -22,13 +22,58 @@ describe("ReportViewer", () => {
     render(<ReportViewer reportId="report-1" onClose={() => {}} />);
 
     expect(invokeMock).toHaveBeenCalledWith("open_report", { reportId: "report-1" });
-    expect(await screen.findByText("Audit Report")).toBeInTheDocument();
-    expect(screen.getByText("Available")).toBeInTheDocument();
+    // Stage 6 item 3: the new headline strip repeats "Audit Report" and
+    // "Available" alongside the existing title/metadata panel on
+    // purpose (both are real facts about this same report) — expect at
+    // least one match rather than exactly one.
+    expect((await screen.findAllByText("Audit Report")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Available").length).toBeGreaterThan(0);
     expect(screen.getByText("measurements")).toBeInTheDocument();
     expect(screen.getByText(/"row_count": 3/)).toBeInTheDocument();
     // No edit/delete/reorder affordance anywhere on evidence (INV-021).
     expect(screen.queryByRole("button", { name: /edit|delete|save/i })).not.toBeInTheDocument();
     expect(screen.queryAllByRole("textbox")).toHaveLength(0);
+  });
+
+  // Stage 6 hard rule: a view must never write. Opening/rendering any
+  // report — including the headline strip and every name/kind
+  // resolution it (and the title) triggers — must only ever call
+  // read-only commands, never one that appends to the Table Event Log
+  // or the Project Operation Log.
+  it("never calls a log-appending command while opening and rendering a report, including its headline and title resolution", async () => {
+    // Deliberately distinct ids from every other test in this file —
+    // ObjectRef's name-resolution cache is a module-level singleton, so
+    // reusing a well-known id here (even with a different table_name)
+    // would leak a stale cached name into a later test. This includes
+    // the report's own source_context.table_id ("11111111-..." by
+    // default in makeLineageReport()), which the new headline strip
+    // also resolves — overridden here too, not just the node/edge ids.
+    const lineageReport = makeLineageReport() as { Lineage: ReportBaseline };
+    lineageReport.Lineage.source_context = { ...lineageReport.Lineage.source_context, table_id: "c0ffee11-1111-4111-8111-c0ffee111111" };
+    const result = makeReportWithContent({
+      report: lineageReport,
+      content: {
+        nodes: [{ ImportedTable: "c0ffee11-1111-4111-8111-c0ffee111111" }, { Dataset: "c0ffee22-2222-4222-8222-c0ffee222222" }],
+        edges: [{ LoadIntoProject: { table_id: "c0ffee11-1111-4111-8111-c0ffee111111", dataset_id: "c0ffee22-2222-4222-8222-c0ffee222222" } }],
+        upstream_count: 1,
+        downstream_count: null,
+        archived_or_purged: [],
+        reproducible: true,
+      },
+    });
+    invokeMock.mockImplementation((cmd: string, args: { tableId?: string }) => {
+      if (cmd === "open_report") return Promise.resolve(result);
+      if (cmd === "open_table_information") return Promise.resolve(makeTable({ id: args.tableId }));
+      return Promise.reject(new Error(`unexpected invoke: ${cmd}`));
+    });
+
+    render(<ReportViewer reportId="report-lineage-no-write" onClose={() => {}} />);
+    await screen.findAllByText("Lineage Report");
+
+    const READ_ONLY_COMMANDS = new Set(["open_report", "open_table_information"]);
+    for (const call of invokeMock.mock.calls) {
+      expect(READ_ONLY_COMMANDS.has(call[0])).toBe(true);
+    }
   });
 
   // Stage 5b item 4: the Report Engine's own title is
@@ -56,9 +101,11 @@ describe("ReportViewer", () => {
     // (see ui.css) rather than inheriting the title's bold — verified
     // visually in this task's before/after screenshots, since Vitest's
     // jsdom environment doesn't apply real stylesheets.
-    const idChip = screen.getByTitle("11111111-1111-4111-8111-111111111111");
-    expect(idChip).toBeInTheDocument();
-    expect(idChip.className).toContain("mono");
+    // Stage 6 item 3: the new headline strip also resolves this same
+    // Table reference, so this id now legitimately appears twice.
+    const idChips = screen.getAllByTitle("11111111-1111-4111-8111-111111111111");
+    expect(idChips.length).toBeGreaterThan(0);
+    expect(idChips[0].className).toContain("mono");
     // Stage 5b item 4: readable labels, not snake_case keys.
     expect(screen.getByText("Report type")).toBeInTheDocument();
     expect(screen.getByText("State")).toBeInTheDocument();
@@ -259,7 +306,7 @@ describe("ReportViewer", () => {
 
     render(<ReportViewer reportId="report-1" onClose={() => {}} />);
 
-    await screen.findByText("Inspection Report");
+    await screen.findAllByText("Inspection Report");
     expect(screen.queryByRole("status", { name: "Rows excluded at import notice" })).not.toBeInTheDocument();
   });
 

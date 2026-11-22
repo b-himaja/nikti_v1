@@ -82,6 +82,8 @@ describe("EventLogReportsPanel", () => {
     fireEvent.click(compareButton);
 
     expect(invokeMock).toHaveBeenCalledWith("generate_comparison_report", { a: "44444444-4444-4444-8444-444444444444", b: "99999999-9999-4999-8999-999999999999" });
-    await screen.findByText("Comparison Report");
+    // Stage 6 item 3: the headline strip now also says "Comparison
+    // Report" alongside the existing title — expect at least one match.
+    await screen.findAllByText("Comparison Report");
   });
 });

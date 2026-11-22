@@ -15,6 +15,7 @@ import { ObjectRef, useResolvedObjectName } from "./ObjectRef";
 import type { ObjectRefType } from "./ObjectRef";
 import { fieldLabel } from "../../utils/reportFieldLabels";
 import { edgeTypeLabel } from "../../utils/activityLabels";
+import { ReportHeadline } from "./ReportHeadline";
 
 interface Props {
   reportId: string;
@@ -341,6 +342,7 @@ export function ReportViewer({ reportId, onClose, datasetNames }: Props) {
           const contentObj = typeof result.content === "object" && result.content !== null ? (result.content as Record<string, unknown>) : {};
           return (
             <>
+              <ReportHeadline kind={entry.kind} state={entry.state} createdAt={entry.createdAt} sourceContext={entry.sourceContext} datasetNames={datasetNames} content={contentObj} />
               <ReportTitle title={entry.title} sourceContext={entry.sourceContext} datasetNames={datasetNames} />
               <Panel ariaLabel="Report Metadata">
                 <dl>
