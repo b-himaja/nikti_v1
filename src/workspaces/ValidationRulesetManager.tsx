@@ -280,7 +280,6 @@ export function ValidationRulesetManager() {
             </label>
             <Button
               testId="ruleset.confirm_import"
-              variant="primary"
               disabled={!selectedImportMode}
               onClick={async () => {
                 if (!selectedImportMode) return;
@@ -401,7 +400,6 @@ export function ValidationRulesetManager() {
             </label>
             <Button
               testId="ruleset.add_rule"
-              variant="primary"
               disabled={!ruleName || !parametersJson}
               onClick={() => {
                 let parsedParams: unknown;

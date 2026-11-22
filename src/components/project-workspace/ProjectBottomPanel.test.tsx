@@ -118,6 +118,24 @@ describe("ProjectBottomPanel", () => {
     expect(await screen.findByText('Created Recipe "New Recipe".')).toBeInTheDocument();
   });
 
+  // Stage 6 item 5: the output Dataset reference used to show the raw
+  // full UUID inline — now the same short id + Copy control every other
+  // object reference in this app uses, with its real name shown when
+  // it's the Dataset actually open.
+  it("shows the Project Recipe Snapshot's output Dataset through the same short-id + Copy reference as everywhere else", async () => {
+    const dataset = makeDataset({ id: "66666666-6666-4666-8666-666666666666", name: "Deduped Orders" });
+    const project = makeProject({ snapshots: [makeProjectRecipeSnapshot({ project_recipe_snapshot_id: "snap-1" })] });
+    renderPanel({ project, activeDataset: dataset, sessionReportIds: [], onDatasetChange: () => {}, onProjectRefresh: () => {} });
+
+    // The active Dataset's resolved name is legitimately shown more
+    // than once on this screen (this snapshot's output reference plus
+    // other places this same Dataset is referenced) — expect at least
+    // one match, not exactly one.
+    expect((await screen.findAllByText("Dataset — Deduped Orders")).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/66666666-6666-4666-8666-666666666666/)).not.toBeInTheDocument();
+    expect(screen.getAllByTitle("66666666-6666-4666-8666-666666666666").length).toBeGreaterThan(0);
+  });
+
   it("Recipes tab: picking a Recipe auto-selects its Active version, and recipe.apply is disabled until one exists", async () => {
     mockInvoke({
       list_recipes: [makeRecipeSummary({ recipe_id: "r1", name: "Drop amount", state: "Active" })],

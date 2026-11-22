@@ -269,7 +269,6 @@ export function AnalysisRulesetManager() {
             </label>
             <Button
               testId="ruleset.add_procedure"
-              variant="primary"
               disabled={!procedureName || !parametersJson}
               onClick={() => {
                 let parsedParams: unknown;

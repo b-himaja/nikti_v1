@@ -258,7 +258,8 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
             <ul aria-label="Project Recipe Snapshots">
               {(project?.snapshots ?? []).map((snapshot) => (
                 <li key={snapshot.project_recipe_snapshot_id}>
-                  {snapshot.snapshot_name} ({snapshot.steps.length} step(s), output Dataset {snapshot.output_dataset_id}){" "}
+                  {snapshot.snapshot_name} ({snapshot.steps.length} step(s), output{" "}
+                  <ObjectRef type="Dataset" id={snapshot.output_dataset_id} datasetName={snapshot.output_dataset_id === activeDataset?.id ? activeDataset?.name : undefined} />){" "}
                   <input
                     className={fieldControlClass}
                     aria-label={`New recipe name for snapshot ${snapshot.project_recipe_snapshot_id}`}
