@@ -265,15 +265,26 @@ textarea.ui-field__control {
    Project Workspace's own bottom-of-page controls/panels). Top-right is
    clear of every workspace's layout without needing to add bottom
    padding to each one's own scroll container individually. */
+/* Stage 6 item 6: a `position: fixed` toast stays pinned to the same
+   physical screen spot regardless of scrolling — but `.app-content` is
+   the one scrolling region in this shell (`.app-rail` and the status-
+   line/breadcrumbs chrome never scroll). A toast fixed over the top-right
+   of the viewport, confirmed by a real screenshot, ends up sitting on
+   top of whatever real content has scrolled into that exact spot — not
+   just empty page margin, an actual regression this task's own
+   screenshots caught. Moved into the nav rail's own footprint instead
+   (bottom-left, width-capped to the rail) — that column is part of the
+   fixed chrome, never holds page content, and never scrolls, so a toast
+   there can never cover anything real, at any scroll position. */
 .ui-toast-region {
   position: fixed;
-  top: var(--space-4);
-  right: var(--space-4);
+  bottom: var(--space-3);
+  left: var(--space-3);
+  width: 176px;
   display: flex;
-  flex-direction: column;
+  flex-direction: column-reverse;
   gap: var(--space-2);
   z-index: 1000;
-  max-width: 420px;
 }
 .ui-toast {
   display: flex;
@@ -366,10 +377,13 @@ textarea.ui-field__control {
   display: flex;
   flex-direction: column;
 }
+/* Stage 6 item 6: quieter still — no fill color at all now, just a
+   thin rule under it. The same wording (data resets on restart) stays;
+   only the visual weight drops further, from a tinted bar to a plain
+   caption line. */
 .app-status-line {
   font-size: var(--text-caption);
   color: var(--color-text-secondary);
-  background: var(--surface-2);
   border-bottom: 1px solid var(--color-border);
   padding: var(--space-1) var(--space-4);
 }
@@ -380,6 +394,13 @@ textarea.ui-field__control {
   padding: var(--space-3) var(--space-4) 0 var(--space-4);
   font-size: var(--text-metadata);
   color: var(--color-text-secondary);
+}
+/* Stage 6 item 6: the current page reads as the current page — every
+   ancestor crumb stays the muted secondary color, the last one takes
+   the page's own primary text color (no extra weight; one quiet
+   distinction is enough). */
+.app-breadcrumbs__current {
+  color: var(--color-text-primary);
 }
 .app-content {
   padding: var(--space-4);

@@ -74,7 +74,7 @@ function Breadcrumbs() {
   return (
     <nav aria-label="Breadcrumb" className="app-breadcrumbs">
       {crumbs.map((c, i) => (
-        <span key={i}>
+        <span key={i} className={i === crumbs.length - 1 ? "app-breadcrumbs__current" : undefined}>
           {i > 0 && <span aria-hidden="true"> / </span>}
           {c}
         </span>
