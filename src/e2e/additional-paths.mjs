@@ -18,7 +18,7 @@
 // command-layer tests (validation_ruleset_import_export_tests.rs) — a
 // judgment call to not do that within this task's time budget, named
 // honestly here rather than silently skipped.
-import { assert, clickTestId, clickText, DEMO_CSV, screenshot, selectOptionContaining, setScreenshotScript, setValueEl, startSession, waitText, waitToast, within } from "./helpers.mjs";
+import { assert, byText, clickTestId, clickText, DEMO_CSV, screenshot, selectOptionContaining, setScreenshotScript, setValueEl, startSession, waitText, waitToast, within } from "./helpers.mjs";
 
 setScreenshotScript("additional-paths");
 
@@ -141,6 +141,49 @@ async function main() {
     await waitText(browser, "h1", "Analysis Ruleset Manager");
     await screenshot(browser, "analysis-ruleset-manager-from-table-repository");
     console.log("Path D (Open Analysis Ruleset Manager from Table Repository) OK.");
+    passed++;
+
+    // Path E: QA Round 1, F10/F11/F12 — a real Project mutation
+    // (duplicating the active Dataset) must show up in the Datasets
+    // sidebar and the Operation Log with NO navigation away and back.
+    // Before the fix, `Project` was only ever re-fetched when
+    // `activeProjectId` itself changed, so this would fail here and only
+    // pass after switching projects — this script deliberately never
+    // does that switch, so it's a real proof, not a tautology.
+    await clickTestId(browser, "nav-projects");
+    const datasetWorkspace3 = await within(browser, "Dataset Workspace");
+    const projectNav = await within(browser, "Project Navigator");
+    const opLog = await within(browser, "Project Operation Log");
+    const beforeLogRows = await opLog.$$("li");
+    const beforeLogCount = beforeLogRows.length;
+    await setValueEl(await datasetWorkspace3.$('input[aria-label="Name for dataset.duplicate"]'), "e2e-duplicate-check");
+    await clickTestId(datasetWorkspace3, "dataset.duplicate");
+    // Matched without the message's own embedded quote characters —
+    // XPath 1.0's `contains(., "...")` has no escape for a literal `"`
+    // inside a double-quoted string, so including them here produces
+    // an invalid-selector error from the WebDriver server, not a
+    // real UI finding (found and fixed while writing this script).
+    await waitToast(browser, "e2e-duplicate-check");
+    const sidebarEntry = await byText(projectNav, "li", "e2e-duplicate-check");
+    await sidebarEntry.waitForExist({ timeout: 8000 });
+    await screenshot(browser, "f10-f12-dataset-duplicate-sidebar-updates-without-navigation");
+    const afterLogRows = await opLog.$$("li");
+    assert(afterLogRows.length > beforeLogCount, `expected a new Operation Log row with no navigation (before: ${beforeLogCount}, after: ${afterLogRows.length})`);
+    await screenshot(browser, "f10-f12-operation-log-updates-without-navigation");
+    console.log("Path E (duplicate Dataset updates sidebar + Operation Log with no navigation) OK.");
+    passed++;
+
+    // Path F: QA Round 1, F9 — the real, previously-unreachable
+    // create_project command now has a real standalone entry point.
+    const projectNav2 = await within(browser, "Project Navigator");
+    await setValueEl(await projectNav2.$('input[aria-label="Name for project.create"]'), "E2E New Project");
+    await clickTestId(projectNav2, "project.create");
+    await waitToast(browser, "E2E New Project"); // see the Path E comment above re: embedded quotes
+    const newProjectButton = await byText(projectNav2, "button", "E2E New Project");
+    await newProjectButton.waitForExist({ timeout: 8000 });
+    assert((await newProjectButton.getAttribute("aria-current")) === "true", "expected the newly-created Project to be selected (aria-current) with no navigation");
+    await screenshot(browser, "f9-new-project-created-and-selected");
+    console.log("Path F (New Project creates, lists, and selects a real Project) OK.");
     passed++;
 
     console.log(`\nADDITIONAL PATHS: ${passed}/${passed} passed.`);

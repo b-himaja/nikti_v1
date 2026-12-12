@@ -260,7 +260,12 @@ export function purgeTable(tableId: string, reason: string): Promise<unknown> {
   return invoke("purge_table", { tableId, reason });
 }
 
-export function createProject(name: string): Promise<unknown> {
+// QA Round 1, F9: was typed `Promise<unknown>` though the real command
+// (`project_workspace.rs::create_project`) always returns a `Project` —
+// never a stub, despite `CommandLayerCheck.tsx`'s stale doc comment
+// claiming otherwise. Corrected so the one real caller (`ProjectNavigator`'s
+// "New Project" action) can use the result without a cast.
+export function createProject(name: string): Promise<Project> {
   return invoke("create_project", { name });
 }
 

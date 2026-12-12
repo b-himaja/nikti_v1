@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 
-import { listProjects } from "../../utils/ipc";
+import { createProject, listProjects } from "../../utils/ipc";
 import type { Project, ProjectSummary } from "../../utils/ipc";
+import { Button, fieldControlClass, useToast } from "../ui";
 
 // Stage 5b item 1: no command backs either section yet (see the doc
 // comment below) — hidden from the demo build rather than shown as a
@@ -46,6 +47,8 @@ interface Props {
 // `uiStore.handoffDataset`'s own doc comment for the same gap).
 export function ProjectNavigator({ activeProjectId, project, activeDatasetId, activeDatasetName, onSelectProject }: Props) {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
+  const [newProjectName, setNewProjectName] = useState("");
+  const { show } = useToast();
 
   useEffect(() => {
     let cancelled = false;
@@ -56,6 +59,27 @@ export function ProjectNavigator({ activeProjectId, project, activeDatasetId, ac
       cancelled = true;
     };
   }, [activeProjectId]);
+
+  // QA Round 1, F9: the real, fully-implemented `create_project` command
+  // had no caller anywhere in the running app (`CommandLayerCheck.tsx`'s
+  // own "not yet implemented" placeholder is stale and is never mounted
+  // by `App.tsx`) — this is the one standalone "create a blank Project"
+  // entry point, independent of already having a Table selected (unlike
+  // `table.create_project_from_table`). Selecting the created Project
+  // reuses `onSelectProject`, whose own `activeProjectId` change is what
+  // makes the effect above re-fetch `listProjects()` and show it — no
+  // second refresh mechanism invented for this.
+  async function handleCreateProject() {
+    if (!newProjectName) return;
+    try {
+      const created = await createProject(newProjectName);
+      setNewProjectName("");
+      onSelectProject(created.id, created.name);
+      show(`Created Project "${created.name}".`);
+    } catch (err) {
+      show(String(err), "error");
+    }
+  }
 
   return (
     <nav aria-label="Project Navigator">
@@ -72,6 +96,13 @@ export function ProjectNavigator({ activeProjectId, project, activeDatasetId, ac
             </li>
           ))}
         </ul>
+        <label>
+          New Project name
+          <input className={fieldControlClass} aria-label="Name for project.create" value={newProjectName} onChange={(e) => setNewProjectName(e.target.value)} />
+        </label>
+        <Button testId="project.create" disabled={!newProjectName} onClick={handleCreateProject}>
+          New Project
+        </Button>
       </section>
 
       <section aria-label="Datasets">
