@@ -132,6 +132,11 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
     try {
       const dataset = await applyRecipe(activeDataset.id, selectedRecipeId, selectedVersionId);
       onDatasetChange(dataset);
+      // QA Round 1, F10/F11/F12: this creates a new Dataset and a new
+      // Operation Log entry on the real backend, same as every other
+      // transformation — `handlePromote` above already calls this; this
+      // was the one mutating handler in this file that didn't.
+      onProjectRefresh();
       show(`Recipe applied — new Dataset "${dataset.name}" created.`);
     } catch (err) {
       show(String(err), "error");

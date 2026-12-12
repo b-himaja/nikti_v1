@@ -10,6 +10,11 @@ interface Props {
   onDatasetChange: (dataset: Dataset) => void;
   onOpenExportDialog: () => void;
   onReportRegistered: (reportId: string) => void;
+  // QA Round 1, F10/F11/F12: every button below that mutates the Project
+  // (duplicate, each transform) goes through the one `run()` helper —
+  // calling this there, once, is what makes the Datasets sidebar and the
+  // Operation Log reflect the result without navigating away and back.
+  onProjectRefresh: () => void;
 }
 
 function reportIdFromOutcome(outcome: RegistrationOutcome): string {
@@ -37,7 +42,7 @@ function reportIdFromOutcome(outcome: RegistrationOutcome): string {
 // Stage 5 item 3: plain-language button labels (the command name
 // survives only as `data-testid`), real success/error Toasts instead of
 // a raw-JSON debug line.
-export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog, onReportRegistered }: Props) {
+export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog, onReportRegistered, onProjectRefresh }: Props) {
   const [duplicateName, setDuplicateName] = useState("");
   const [dropColumn, setDropColumn] = useState("");
   const [validationRulesets, setValidationRulesets] = useState<ValidationRulesetSummary[]>([]);
@@ -96,6 +101,12 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
     try {
       const result = await fn();
       show(successMessage);
+      // QA Round 1, F10/F11/F12: every one of this function's callers
+      // mutates the Project (a new Dataset, a new Operation Log entry,
+      // or both) on the real backend — refresh once here, the one choke
+      // point every button below already goes through, rather than at
+      // each call site.
+      onProjectRefresh();
       return result;
     } catch (err) {
       show(String(err), "error");

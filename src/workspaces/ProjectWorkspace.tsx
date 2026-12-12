@@ -58,6 +58,24 @@ export function ProjectWorkspace() {
     if (activeProjectId) reloadProject(activeProjectId);
   }, [activeProjectId, reloadProject]);
 
+  // QA Round 1, F10/F11/F12: the single refresh pattern every Project-
+  // mutating action goes through. `project` (dataset_ids, operation_log,
+  // snapshots) is only ever fetched here, via `reloadProject` — no child
+  // component owns or re-fetches it independently. Before this fix, only
+  // `ProjectBottomPanel`'s own `onProjectRefresh` prop called this, and
+  // only some of its own handlers actually called that prop — every
+  // other real Project-mutating action (duplicate/transform/apply-recipe/
+  // run-plan) had no way to ask for a refresh at all, so its already-
+  // persisted effect (confirmed real: the Dataset and the Operation Log
+  // entry both exist) stayed invisible until a Project switch forced
+  // `reloadProject` to run again for an unrelated reason. One callback,
+  // passed to every component with a Project-mutating action, called
+  // once after that action's own success — not a timer, not a forced
+  // reload of anything else.
+  const refreshProject = useCallback(() => {
+    if (activeProjectId) reloadProject(activeProjectId);
+  }, [activeProjectId, reloadProject]);
+
   function handleSelectProject(projectId: string, projectName: string) {
     setActiveProject(projectId, projectName);
   }
@@ -93,10 +111,10 @@ export function ProjectWorkspace() {
           activeDatasetName={activeDataset?.name ?? null}
           onSelectProject={handleSelectProject}
         />
-        <DatasetWorkspace dataset={activeDataset} onDatasetChange={handleDatasetChange} onOpenExportDialog={() => setExportDialogOpen(true)} onReportRegistered={handleReportRegistered} />
+        <DatasetWorkspace dataset={activeDataset} onDatasetChange={handleDatasetChange} onOpenExportDialog={() => setExportDialogOpen(true)} onReportRegistered={handleReportRegistered} onProjectRefresh={refreshProject} />
         <div>
           <ProjectProperties project={project} />
-          <PendingPlanPanel projectId={activeProjectId} dataset={activeDataset} onDatasetChange={handleDatasetChange} />
+          <PendingPlanPanel projectId={activeProjectId} dataset={activeDataset} onDatasetChange={handleDatasetChange} onProjectRefresh={refreshProject} />
         </div>
       </div>
 
@@ -105,7 +123,7 @@ export function ProjectWorkspace() {
         activeDataset={activeDataset}
         sessionReportIds={sessionReportIds}
         onDatasetChange={handleDatasetChange}
-        onProjectRefresh={() => activeProjectId && reloadProject(activeProjectId)}
+        onProjectRefresh={refreshProject}
       />
 
       {exportDialogOpen && activeDataset && <ExportDatasetDialog dataset={activeDataset} onClose={() => setExportDialogOpen(false)} />}

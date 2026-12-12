@@ -9,6 +9,11 @@ interface Props {
   projectId: string | null;
   dataset: Dataset | null;
   onDatasetChange: (dataset: Dataset) => void;
+  // QA Round 1, F10/F11/F12: only `handleRun` below actually mutates the
+  // Project (a new Dataset, a new Operation Log entry) — `handleSave`/
+  // `handleLoad` touch the separate PendingPlanRepository, not the
+  // Project, so they don't call this.
+  onProjectRefresh: () => void;
 }
 
 // `PendingTransformationPlan` (crates/nikti-core/src/types/
@@ -17,7 +22,7 @@ interface Props {
 // description of this panel. Only the fields the real Rust struct
 // actually has are rendered below; nothing is fabricated to match the
 // spec's wording.
-export function PendingPlanPanel({ projectId, dataset, onDatasetChange }: Props) {
+export function PendingPlanPanel({ projectId, dataset, onDatasetChange, onProjectRefresh }: Props) {
   const [planName, setPlanName] = useState("");
   const [dropColumn, setDropColumn] = useState("");
   const [loadPlanId, setLoadPlanId] = useState("");
@@ -50,6 +55,7 @@ export function PendingPlanPanel({ projectId, dataset, onDatasetChange }: Props)
     try {
       const updated = await runPendingPlan(plan.id);
       onDatasetChange(updated);
+      onProjectRefresh();
       show(`Plan applied — new Dataset "${updated.name}" created.`);
     } catch (err) {
       show(String(err), "error");

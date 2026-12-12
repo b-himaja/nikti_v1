@@ -159,7 +159,8 @@ describe("ProjectBottomPanel", () => {
     });
     const dataset = makeDataset({ id: "d1" });
     const onDatasetChange = vi.fn();
-    renderPanel({ project: makeProject(), activeDataset: dataset, sessionReportIds: [], onDatasetChange, onProjectRefresh: () => {} });
+    const onProjectRefresh = vi.fn();
+    renderPanel({ project: makeProject(), activeDataset: dataset, sessionReportIds: [], onDatasetChange, onProjectRefresh });
 
     fireEvent.click(screen.getByRole("tab", { name: "Recipes" }));
     fireEvent.change(await screen.findByLabelText("Select recipe to apply"), { target: { value: "r1" } });
@@ -169,6 +170,10 @@ describe("ProjectBottomPanel", () => {
 
     expect(invokeMock).toHaveBeenCalledWith("apply_recipe", { datasetId: "d1", recipeId: "r1", recipeVersionId: "v1" });
     await waitFor(() => expect(onDatasetChange).toHaveBeenCalledWith(expect.objectContaining({ id: "d2" })));
+    // QA Round 1, F10/F11/F12: applying a Recipe creates a new Dataset
+    // and a new Operation Log entry, same as any other transformation —
+    // this was the one handler in this file missing the refresh call.
+    await waitFor(() => expect(onProjectRefresh).toHaveBeenCalled());
   });
 
   it("a Draft version's recipe.apply stays disabled, and shows recipe.validate_and_release instead", async () => {
