@@ -282,6 +282,14 @@ pub mod testing {
         fail_content_validation: AtomicBool,
         fail_index_write: bool,
         fail_source_reference_attach: bool,
+        // QA Round 1, F15: every other `fail_*` flag above simulates a
+        // *soft* degradation (`Ok(RegisteredButUnavailable)`/`Ok(Idempotent)`
+        // etc.) — none forces a genuine `Err` out of `register_audit_report`
+        // the way a real registration-layer fault would. Interior-mutable
+        // for the same reason as `fail_content_validation`: a test may want
+        // a prior call on the same repo instance to succeed and only a
+        // later one to fail.
+        fail_audit_report_registration: AtomicBool,
     }
 
     impl InMemoryReportRepository {
@@ -295,6 +303,10 @@ pub mod testing {
 
         pub fn set_fail_content_validation(&self, value: bool) {
             self.fail_content_validation.store(value, Ordering::SeqCst);
+        }
+
+        pub fn set_fail_audit_report_registration(&self, value: bool) {
+            self.fail_audit_report_registration.store(value, Ordering::SeqCst);
         }
 
         pub fn with_index_write_failure() -> Self {
@@ -346,6 +358,9 @@ pub mod testing {
             &self,
             request: ReportRegistrationRequest,
         ) -> Result<RegistrationOutcome, RegistrationError> {
+            if self.fail_audit_report_registration.load(Ordering::SeqCst) {
+                return Err(RegistrationError::IncompleteRequest("forced failure via set_fail_audit_report_registration, for a test".to_string()));
+            }
             validate_request_fields(&request.report_title, &request.content_hash, &request.content_bytes)?;
             let content_ref = format!("audit-report-content/{}.json", request.content_hash);
 

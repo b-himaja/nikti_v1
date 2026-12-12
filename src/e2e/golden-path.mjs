@@ -104,7 +104,12 @@ async function main() {
     await clickTestId(datasetWorkspace, "dataset.transform.drop_duplicates");
     await browser.pause(1000);
     await screenshot(browser, "dedupe-run");
-    console.log("Step 6 (dataset.transform.drop_duplicates) OK.");
+    // QA Round 1, F15: the automatic Audit Report this transform
+    // generates server-side used to be structurally unreachable from
+    // here — proves the fix directly, with no navigation away and back.
+    await clickText(bottomPanel, "button", "Dataset Reports");
+    await waitText(bottomPanel, "button", "Audit:");
+    console.log("Step 6 (dataset.transform.drop_duplicates) OK, Audit Report now visible (F15).");
     passed++;
 
     // Step 7: dataset.run_analysis again, now on the deduped Dataset —

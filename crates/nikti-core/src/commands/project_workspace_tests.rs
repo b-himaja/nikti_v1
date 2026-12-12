@@ -12,6 +12,7 @@ mod tests {
     use crate::repositories::pending_plan_repository::testing::InMemoryPendingPlanRepository;
     use crate::repositories::project_repository::testing::InMemoryProjectRepository;
     use crate::repositories::report_repository::testing::InMemoryReportRepository;
+    use crate::repositories::ReportRepository;
     use crate::repositories::table_repository::testing::InMemoryTableRepository;
     use crate::repositories::{DatasetRepository, DetailTableStore, KnowledgeRepository, ParquetContentStore, ProjectRepository, TableRepository};
     use crate::types::analysis_procedure_params::AnalysisProcedureParams;
@@ -208,6 +209,54 @@ mod tests {
         let transform_entries: Vec<_> = project.operation_log().entries().iter().filter(|e| e.transformation_operation().is_some()).collect();
         assert_eq!(transform_entries.len(), 2);
         assert!(transform_entries.iter().all(|e| e.dataset_id() == updated.id()), "each step's log entry is tagged with the real output Dataset it helped produce");
+    }
+
+    /// QA Round 1, F15: the automatic Audit Report this same function
+    /// already generates used to be structurally unreachable from the
+    /// frontend even when it succeeded — this proves the fix: its id is
+    /// now a real entry in the returned Dataset's own `report_refs()`,
+    /// resolvable via the real repository, same mechanism the Dataset
+    /// Reports tab already uses for Validation/Analysis reports.
+    #[tokio::test]
+    async fn run_transformation_attaches_its_audit_report_to_the_output_datasets_report_refs() {
+        let h = Harness::new();
+        let (_project, _table, dataset) = setup(&h).await;
+
+        let updated = project_workspace::run_transformation(&h.dataset_repo, &h.project_repo, &h.report_repo, &h.content_store, dataset.id(), vec![TransformationOperation::DropColumns { columns: vec!["amount".to_string()] }], 4_000, "tester".to_string())
+            .await
+            .unwrap();
+
+        assert_eq!(updated.report_refs().len(), 1, "exactly the one Audit Report this run generated");
+        let report_id = updated.report_refs()[0];
+        let report = h.report_repo.get_audit_report(report_id).await.unwrap();
+        assert!(report.is_some(), "the referenced id must resolve to a real, registered Audit Report");
+
+        // The repository's own persisted copy carries the same
+        // reference — not just the value handed back to the caller.
+        let persisted = h.dataset_repo.get(updated.id()).await.unwrap().unwrap();
+        assert_eq!(persisted.report_refs(), updated.report_refs());
+    }
+
+    /// QA Round 1, F15: the other half of the same fix — when Audit
+    /// Report registration itself fails, the already-committed
+    /// transformation must still succeed (unchanged from before this
+    /// fix), and the returned/persisted Dataset must show zero partial
+    /// evidence: no report ref for a report that was never actually
+    /// registered.
+    #[tokio::test]
+    async fn run_transformation_still_succeeds_with_no_partial_report_ref_when_audit_report_registration_fails() {
+        let h = Harness::new();
+        let (_project, _table, dataset) = setup(&h).await;
+        h.report_repo.set_fail_audit_report_registration(true);
+
+        let updated = project_workspace::run_transformation(&h.dataset_repo, &h.project_repo, &h.report_repo, &h.content_store, dataset.id(), vec![TransformationOperation::DropColumns { columns: vec!["amount".to_string()] }], 4_000, "tester".to_string())
+            .await
+            .unwrap();
+
+        assert_eq!(updated.schema().columns.len(), 1, "the transformation itself still succeeded despite the Audit Report failure");
+        assert_eq!(updated.report_refs().len(), 0, "zero partial evidence — no ref for a report that was never actually registered");
+        let persisted = h.dataset_repo.get(updated.id()).await.unwrap().unwrap();
+        assert_eq!(persisted.report_refs().len(), 0, "the persisted Dataset agrees — no stray ref written on the failure path either");
     }
 
     #[tokio::test]

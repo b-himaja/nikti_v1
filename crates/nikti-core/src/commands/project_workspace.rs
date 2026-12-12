@@ -234,11 +234,13 @@ pub async fn export_dataset_as_table(
 /// which is what makes every step's Project Operation Log entry durable
 /// — happens BEFORE `generate_and_register_audit_report` is even called.
 /// This function's `Ok(dataset)` return does not depend on that call's
-/// outcome at all: its result is deliberately discarded (`let _ =`), so
-/// an Audit Report failure can never turn an already-committed,
+/// outcome: an Audit Report failure can never turn an already-committed,
 /// already-logged transformation into an error return, a rollback, or a
 /// retry of the transformation itself — degraded-but-recoverable, same
-/// discipline as Inspection's import-time auto-trigger.
+/// discipline as Inspection's import-time auto-trigger. QA Round 1,
+/// F15: that call's `Result` is no longer silently discarded (it was,
+/// via `let _ =`, until this fix) — see this function's own body for
+/// what a success/failure each now do.
 /// SPEC DIVERGENCE FIXED (was SPEC_DIVERGENCES.md#P-1; per the owner's
 /// "the frozen specs win" ruling this is now conformed, not just
 /// tracked): PROJECT_WORKSPACE_DESIGN_SPEC.md §1.7 ("Dataset mutability
@@ -356,7 +358,7 @@ async fn run_transformation_steps(
     // preserves lineage back to the real input; `source_table_id` is
     // carried forward unchanged, same as `duplicate_dataset`, so the
     // new Dataset still knows its ultimate imported-Table origin.
-    let output_dataset = Dataset::new(
+    let mut output_dataset = Dataset::new(
         output_dataset_id,
         input_dataset.project_id(),
         input_dataset.name().to_string(),
@@ -384,8 +386,25 @@ async fn run_transformation_steps(
     project_repo.save(project).await?;
 
     // Automatic, never manually triggered — matches Inspection's
-    // import-time auto-trigger exactly.
-    let _ = generate_and_register_audit_report(
+    // import-time auto-trigger exactly. QA Round 1, F15: this call's
+    // `Result` is no longer silently discarded (this doc comment and
+    // this function's own, above, are both corrected — see their
+    // history for the superseded "deliberately discarded" wording). A
+    // failure here still never rolls back or fails the already-
+    // committed transformation above — but it no longer vanishes
+    // without a trace, either: it's printed, and on success the new
+    // report is actually reachable. Before this fix, even a
+    // *successful* call here was structurally invisible to the
+    // frontend: this report's id postdates `output_dataset`'s own
+    // construction, so it could never be in the Dataset object already
+    // returned above, and this command returns only a `Dataset`, never
+    // a `RegistrationOutcome` the way `run_validation_on_dataset`/
+    // `run_analysis_on_dataset` do. Fixed the same way those two
+    // already solve the identical problem: attach the new report's id
+    // via `Dataset::add_report_ref` and persist it, before returning —
+    // the Dataset Reports tab already reads `report_refs()`, so no
+    // frontend change was needed for this to show up.
+    match generate_and_register_audit_report(
         report_repo,
         input_dataset.project_id(),
         input_dataset.id(),
@@ -403,7 +422,22 @@ async fn run_transformation_steps(
         created_at,
         created_by,
     )
-    .await;
+    .await
+    {
+        Ok(RegistrationOutcome::Registered { report_id } | RegistrationOutcome::RegisteredButUnavailable { report_id, .. } | RegistrationOutcome::Idempotent { report_id }) => {
+            output_dataset.add_report_ref(report_id);
+            // Best-effort, same reasoning as the match arm below: this
+            // Dataset's existence and content are already fully
+            // committed above: a failure persisting this one extra
+            // report reference must not turn that into an error.
+            if let Err(err) = dataset_repo.save(output_dataset.clone()).await {
+                eprintln!("failed to attach Audit Report reference to Dataset {}: {err}", output_dataset.id());
+            }
+        }
+        Err(err) => {
+            eprintln!("audit report generation failed for Dataset {}: {err}", output_dataset.id());
+        }
+    }
 
     Ok(output_dataset)
 }
