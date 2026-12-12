@@ -106,8 +106,25 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
     return selected;
   }
 
-  function isCsvPath(path: string): boolean {
-    return path.toLowerCase().endsWith(".csv");
+  // QA Round 1, F1: real extension dispatch — a single hardcoded
+  // "Excel import is not available" message used to fire for every
+  // rejected path, including a plain .txt file that was never an Excel
+  // format to begin with. Named extension, honest message per case:
+  // .xlsx/.xls get the Excel-specific wording; anything else (.txt, no
+  // extension, a double extension like .csv.txt) names the real
+  // extension actually received.
+  function fileExtensionOf(path: string): string {
+    const name = fileNameOf(path);
+    const dot = name.lastIndexOf(".");
+    return dot === -1 ? "" : name.slice(dot).toLowerCase();
+  }
+
+  function importRejectionMessage(path: string): string | null {
+    const ext = fileExtensionOf(path);
+    if (ext === ".csv") return null;
+    if (ext === ".xlsx" || ext === ".xls") return "Excel import is not available in this version — choose a .csv file.";
+    const shown = ext || "no file extension";
+    return `Files with ${ext ? `the "${shown}" extension` : shown} are not supported — choose a .csv file.`;
   }
 
   // Stage 3 item 1: WebDriver cannot drive the native file dialog
@@ -145,8 +162,9 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
         onClick={async () => {
           const path = await pickImportPath();
           if (!path) return;
-          if (!isCsvPath(path)) {
-            show("Excel import is not available in this version — choose a .csv file.", "error");
+          const rejection = importRejectionMessage(path);
+          if (rejection) {
+            show(rejection, "error");
             return;
           }
           await run((result) => `Imported "${tableName(result) ?? fileNameOf(path)}".`, () => importTableWorkspace(path));
@@ -168,8 +186,9 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
           if (!tableId) return;
           const path = await pickDataFilePath();
           if (!path) return;
-          if (!isCsvPath(path)) {
-            show("Excel import is not available in this version — choose a .csv file.", "error");
+          const rejection = importRejectionMessage(path);
+          if (rejection) {
+            show(rejection, "error");
             return;
           }
           await run((result) => `Re-imported as a new Table: "${tableName(result) ?? fileNameOf(path)}".`, () => reimportTableAsNew(tableId, path));

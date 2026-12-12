@@ -251,6 +251,41 @@ describe("Toolbar", () => {
       expect(invokeMock).not.toHaveBeenCalledWith("import_table", expect.anything());
     });
 
+    // QA Round 1, F1: a single hardcoded "Excel import is not available"
+    // message used to fire for every rejected extension, including a
+    // plain .txt file that was never an Excel format to begin with —
+    // table-driven over every extension this dispatch must get right.
+    describe("table.import: per-extension rejection message is honest about what was actually picked", () => {
+      const table = makeTable();
+      const cases: [string, "accepted" | RegExp][] = [
+        ["/home/user/orders.csv", "accepted"],
+        ["/home/user/orders.CSV", "accepted"],
+        ["/home/user/orders.xlsx", /Excel import is not available in this version/],
+        ["/home/user/orders.xls", /Excel import is not available in this version/],
+        ["/home/user/notes.txt", /the "\.txt" extension.*are not supported/],
+        ["/home/user/orders_no_extension", /no file extension.*are not supported/],
+        ["/home/user/orders.csv.txt", /the "\.txt" extension.*are not supported/],
+      ];
+
+      for (const [path, expected] of cases) {
+        it(path, async () => {
+          openDialogMock.mockResolvedValue(path);
+          mockInvoke({ import_table: table });
+          renderToolbar({ tableId: null, allowed: null, onAfterAction: () => {}, onOpenReadonly: () => {} });
+
+          fireEvent.click(screen.getByTestId("table.import"));
+
+          if (expected === "accepted") {
+            await screen.findByText(/Imported/);
+            expect(invokeMock).toHaveBeenCalledWith("import_table", { uri: path });
+          } else {
+            await screen.findByText(expected);
+            expect(invokeMock).not.toHaveBeenCalledWith("import_table", expect.anything());
+          }
+        });
+      }
+    });
+
     it("table.import: cancelling the picker (null) never calls import_table and never shows a toast", async () => {
       openDialogMock.mockResolvedValue(null);
       renderToolbar({ tableId: null, allowed: null, onAfterAction: () => {}, onOpenReadonly: () => {} });
