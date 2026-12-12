@@ -26,6 +26,12 @@ interface Props {
   tableId: string | null;
   allowed: AllowedActions | null;
   onAfterAction: () => void;
+  // QA Round 1, F4: `table.open_readonly` used to only ever show a
+  // success Toast — nothing on screen distinguished "opened read-only"
+  // from merely having the Table selected. This is the real view it now
+  // opens, built from the same `Table` object the command already
+  // returns.
+  onOpenReadonly: (table: Table) => void;
 }
 
 function tableName(result: unknown): string | null {
@@ -51,7 +57,7 @@ function tableName(result: unknown): string | null {
 // while the text itself is free to read like a real product. Command
 // results surface as Toasts (never a raw-JSON debug line) and name only
 // the Table's real file name, never a local filesystem path.
-export function Toolbar({ tableId, allowed, onAfterAction }: Props) {
+export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Props) {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>("");
   const navigateToProject = useUiStore((s) => s.navigateToProject);
@@ -175,7 +181,18 @@ export function Toolbar({ tableId, allowed, onAfterAction }: Props) {
         testId="table.open_readonly"
         disabled={noSelection || !allowed?.open_readonly}
         disabledReason={allowed && !allowed.open_readonly ? "Not allowed for this Table's current state" : undefined}
-        onClick={() => tableId && run((result) => `Opened "${tableName(result) ?? "Table"}" read-only.`, () => openTableReadonly(tableId))}
+        onClick={() =>
+          tableId &&
+          run((result) => `Opened "${tableName(result) ?? "Table"}" read-only.`, async () => {
+            // QA Round 1, F4: the view is set BEFORE the success Toast
+            // fires (`run()` shows its Toast only after this function
+            // returns) — never on the error path, since a thrown
+            // openTableReadonly rejects before onOpenReadonly ever runs.
+            const table = await openTableReadonly(tableId);
+            onOpenReadonly(table as Table);
+            return table;
+          })
+        }
       >
         Open Read-Only
       </Button>

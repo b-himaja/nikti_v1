@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { EventLogReportsPanel } from "../components/table-workspace/EventLogReportsPanel";
+import { ReadOnlyTableView } from "../components/table-workspace/ReadOnlyTableView";
 import { TableInformationInspector } from "../components/table-workspace/TableInformationInspector";
 import { TableNavigator } from "../components/table-workspace/TableNavigator";
 import { TableSummary } from "../components/table-workspace/TableSummary";
@@ -20,6 +21,15 @@ export function TableRepositoryWorkspace() {
   const [tables, setTables] = useState<Table[]>([]);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
   const [allowed, setAllowed] = useState<AllowedActions | null>(null);
+  // QA Round 1, F4: the real view `table.open_readonly` opens — cleared
+  // on every selection change so switching Tables never leaves a stale
+  // read-only view of the previous one on screen.
+  const [openReadonlyTable, setOpenReadonlyTable] = useState<Table | null>(null);
+
+  function handleSelect(tableId: string) {
+    setOpenReadonlyTable(null);
+    setSelectedTableId(tableId);
+  }
 
   const reload = useCallback(async () => {
     const result = await refreshTableRepository();
@@ -68,7 +78,7 @@ export function TableRepositoryWorkspace() {
         <EmptyState
           title="No Tables yet"
           description="Nikti turns a raw CSV file into trusted, evidence-backed data — every import, validation, and transformation is tracked and reproducible."
-          action={<Toolbar tableId={null} allowed={null} onAfterAction={handleAfterAction} />}
+          action={<Toolbar tableId={null} allowed={null} onAfterAction={handleAfterAction} onOpenReadonly={setOpenReadonlyTable} />}
         />
       </div>
     );
@@ -89,9 +99,14 @@ export function TableRepositoryWorkspace() {
           Open Analysis Ruleset Manager
         </Button>
       </ActionsToolbar>
-      <Toolbar tableId={selectedTableId} allowed={allowed} onAfterAction={handleAfterAction} />
+      <Toolbar tableId={selectedTableId} allowed={allowed} onAfterAction={handleAfterAction} onOpenReadonly={setOpenReadonlyTable} />
+      {/* QA Round 1, F4: rendered immediately after the Toolbar, above
+         the Navigator/Summary/Inspector row — a view the user "lands
+         in" has to actually be on screen without scrolling, not merely
+         present somewhere below the fold. */}
+      {openReadonlyTable && <ReadOnlyTableView table={openReadonlyTable} onClose={() => setOpenReadonlyTable(null)} />}
       <div className="ui-columns">
-        <TableNavigator tables={tables} selectedTableId={selectedTableId} onSelect={setSelectedTableId} onTablesChanged={setTables} />
+        <TableNavigator tables={tables} selectedTableId={selectedTableId} onSelect={handleSelect} onTablesChanged={setTables} />
         {selectedTableId && (
           <>
             <TableSummary tableId={selectedTableId} />

@@ -1,7 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { makeTable } from "../test/fixtures";
+import { makeAllowedActions, makeTable } from "../test/fixtures";
 import { ToastProvider } from "../components/ui";
 import { TableRepositoryWorkspace } from "./TableRepositoryWorkspace";
 
@@ -59,5 +59,53 @@ describe("TableRepositoryWorkspace", () => {
     expect(await screen.findByRole("navigation", { name: "Table Navigator" })).toBeInTheDocument();
     expect(screen.getByText("Open Analysis Ruleset Manager")).toBeInTheDocument();
     expect(screen.queryByText("No Tables yet")).not.toBeInTheDocument();
+  });
+
+  // QA Round 1, F4: table.open_readonly now opens a real, visible,
+  // distinctly-triggered view — not just a Toast coincidentally
+  // identical to the already-shown selection panels.
+  it("table.open_readonly opens a real read-only view of the Table, cleared again when a different Table is selected", async () => {
+    const tableA = makeTable({ id: "t1", descriptive_metadata: { table_name: "orders", data_dictionary_id: null } });
+    const tableB = makeTable({ id: "t2", descriptive_metadata: { table_name: "customers", data_dictionary_id: null } });
+    mockInvoke({
+      refresh_table_repository: [tableA, tableB],
+      table_allowed_actions: makeAllowedActions({ open_readonly: true }),
+      open_table_readonly: tableA,
+      open_table_information: tableA,
+      open_table_dictionary: "NoDictionaryReferenced",
+    });
+    render(
+      <ToastProvider>
+        <TableRepositoryWorkspace />
+      </ToastProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "orders" }));
+    expect(screen.queryByLabelText("Table (Read-Only)")).not.toBeInTheDocument();
+
+    fireEvent.click(await screen.findByTestId("table.open_readonly"));
+    expect(await screen.findByLabelText("Table (Read-Only)")).toBeInTheDocument();
+
+    // CLAUDE.md ground rule 3: viewing must never write. Every command
+    // actually invoked while opening this view is one of the real,
+    // read-only ones already mocked above — none of them a log-
+    // appending command (ReadOnlyTableView itself makes no invoke()
+    // call at all; it only ever renders the Table object it's handed).
+    const calledCommands = new Set(invokeMock.mock.calls.map(([command]) => command));
+    for (const command of calledCommands) {
+      expect([
+        "refresh_table_repository",
+        "table_allowed_actions",
+        "open_table_readonly",
+        "open_table_information",
+        "open_table_dictionary",
+        "open_table_event_log",
+        "open_table_reports",
+        "list_projects",
+      ]).toContain(command);
+    }
+
+    fireEvent.click(await screen.findByRole("button", { name: "customers" }));
+    expect(screen.queryByLabelText("Table (Read-Only)")).not.toBeInTheDocument();
   });
 });

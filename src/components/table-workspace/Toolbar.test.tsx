@@ -58,11 +58,32 @@ afterEach(() => {
 });
 
 describe("Toolbar", () => {
+  // QA Round 1, F4: before this fix, table.open_readonly only ever
+  // showed a Toast — nothing distinguished it from merely having the
+  // Table selected. This proves the real view-opening side effect.
+  it("table.open_readonly: on success, calls onOpenReadonly with the real returned Table before the success Toast; on failure, never calls it and shows an error instead", async () => {
+    const table = makeTable({ id: "t1" });
+    mockInvoke({ open_table_readonly: table });
+    const onOpenReadonly = vi.fn();
+
+    renderToolbar({ tableId: "t1", allowed: makeAllowedActions({ open_readonly: true }), onAfterAction: () => {}, onOpenReadonly });
+    fireEvent.click(screen.getByTestId("table.open_readonly"));
+
+    await screen.findByText(/read-only/);
+    expect(onOpenReadonly).toHaveBeenCalledWith(table);
+
+    onOpenReadonly.mockClear();
+    invokeMock.mockImplementation((command: string) => (command === "open_table_readonly" ? Promise.reject(new Error("not allowed")) : Promise.resolve([])));
+    fireEvent.click(screen.getByTestId("table.open_readonly"));
+    await screen.findByText(/not allowed/);
+    expect(onOpenReadonly).not.toHaveBeenCalled();
+  });
+
   it("dispatches table.archive with the real command name/args and shows a real success toast naming the Table", async () => {
     const archived = makeTable({ admin_state: { table_state: "Archived", table_event_log_id: "e", archived_at: 2000 } });
     mockInvoke({ archive_table: archived });
 
-    renderToolbar({ tableId: archived.id, allowed: makeAllowedActions({ archive: true }), onAfterAction: () => {} });
+    renderToolbar({ tableId: archived.id, allowed: makeAllowedActions({ archive: true }), onAfterAction: () => {}, onOpenReadonly: () => {} });
     fireEvent.click(screen.getByTestId("table.archive"));
 
     expect(invokeMock).toHaveBeenCalledWith("archive_table", { tableId: archived.id });
@@ -70,7 +91,7 @@ describe("Toolbar", () => {
   });
 
   it("every button dispatches exactly one command — no inline logic on click — and shows a plain-language label, never the bare command name", () => {
-    renderToolbar({ tableId: "t1", allowed: makeAllowedActions(), onAfterAction: () => {} });
+    renderToolbar({ tableId: "t1", allowed: makeAllowedActions(), onAfterAction: () => {}, onOpenReadonly: () => {} });
     // Each testid is the canonical command name (stable for the E2E
     // harness); the visible text is human, never that same string.
     const expectedLabels: Record<string, string> = {
@@ -110,7 +131,7 @@ describe("Toolbar", () => {
         // "no project selected yet" case is covered by its own dedicated
         // test below.
         mockInvoke({ list_projects: [{ project_id: "p1", name: "P", dataset_count: 0, created_at: 1_000 }] });
-        renderToolbar({ tableId: "t1", allowed, onAfterAction: () => {} });
+        renderToolbar({ tableId: "t1", allowed, onAfterAction: () => {}, onOpenReadonly: () => {} });
         const select = await screen.findByLabelText("Target project");
         fireEvent.change(select, { target: { value: "p1" } });
 
@@ -123,13 +144,13 @@ describe("Toolbar", () => {
     }
 
     it("table.load_into_project is additionally disabled while no target project is selected, even when otherwise allowed", () => {
-      renderToolbar({ tableId: "t1", allowed: makeAllowedActions({ load_into_project: true }), onAfterAction: () => {} });
+      renderToolbar({ tableId: "t1", allowed: makeAllowedActions({ load_into_project: true }), onAfterAction: () => {}, onOpenReadonly: () => {} });
       expect(screen.getByTestId("table.load_into_project")).toHaveProperty("disabled", true);
     });
   });
 
   it("Stage 6 item 1: no selection hides the entire contextual action bar, not just greys it out", () => {
-    renderToolbar({ tableId: null, allowed: null, onAfterAction: () => {} });
+    renderToolbar({ tableId: null, allowed: null, onAfterAction: () => {}, onOpenReadonly: () => {} });
     for (const testId of ["table.reimport_as_new", "table.open_readonly", "table.open_dictionary", "table.retry_availability_check", "table.copy_id"]) {
       expect(screen.queryByTestId(testId)).not.toBeInTheDocument();
     }
@@ -143,7 +164,7 @@ describe("Toolbar", () => {
 
   it("populates the target-project select from the real list_projects response", async () => {
     mockInvoke({ list_projects: [{ project_id: "p1", name: "Orders Project", dataset_count: 2, created_at: 1_000 }] });
-    renderToolbar({ tableId: "t1", allowed: makeAllowedActions({ load_into_project: true }), onAfterAction: () => {} });
+    renderToolbar({ tableId: "t1", allowed: makeAllowedActions({ load_into_project: true }), onAfterAction: () => {}, onOpenReadonly: () => {} });
 
     expect(await screen.findByRole("option", { name: "Orders Project" })).toBeInTheDocument();
   });
@@ -154,7 +175,7 @@ describe("Toolbar", () => {
       list_projects: [{ project_id: "p1", name: "Orders Project", dataset_count: 0, created_at: 1_000 }],
       load_table_into_project: dataset,
     });
-    renderToolbar({ tableId: "t1", allowed: makeAllowedActions({ load_into_project: true }), onAfterAction: () => {} });
+    renderToolbar({ tableId: "t1", allowed: makeAllowedActions({ load_into_project: true }), onAfterAction: () => {}, onOpenReadonly: () => {} });
 
     const select = await screen.findByLabelText("Target project");
     fireEvent.change(select, { target: { value: "p1" } });
@@ -170,7 +191,7 @@ describe("Toolbar", () => {
   });
 
   it("Stage 2A item 2: table.route_inspection is always disabled with an honest tooltip, regardless of AllowedActions — manual re-inspection is a deliberate non-goal (CLAUDE.md INV-011), not a gated-by-state feature", () => {
-    renderToolbar({ tableId: "t1", allowed: makeAllowedActions({ route_inspection: true }), onAfterAction: () => {} });
+    renderToolbar({ tableId: "t1", allowed: makeAllowedActions({ route_inspection: true }), onAfterAction: () => {}, onOpenReadonly: () => {} });
     const button = screen.getByTestId("table.route_inspection");
     expect(button).toHaveProperty("disabled", true);
     expect(button).toHaveAttribute("title", expect.stringContaining("Inspection is automatic and non-configurable"));
@@ -181,7 +202,7 @@ describe("Toolbar", () => {
       const table = makeTable();
       openDialogMock.mockResolvedValue("/home/user/orders.csv");
       mockInvoke({ import_table: table });
-      renderToolbar({ tableId: null, allowed: null, onAfterAction: () => {} });
+      renderToolbar({ tableId: null, allowed: null, onAfterAction: () => {}, onOpenReadonly: () => {} });
 
       fireEvent.click(screen.getByTestId("table.import"));
 
@@ -197,7 +218,7 @@ describe("Toolbar", () => {
       vi.stubEnv("VITE_E2E", "true");
       const table = makeTable();
       mockInvoke({ import_table: table, e2e_test_only_import_path: "/home/user/demo/orders_messy.csv" });
-      renderToolbar({ tableId: null, allowed: null, onAfterAction: () => {} });
+      renderToolbar({ tableId: null, allowed: null, onAfterAction: () => {}, onOpenReadonly: () => {} });
 
       fireEvent.click(screen.getByTestId("table.import"));
 
@@ -210,7 +231,7 @@ describe("Toolbar", () => {
       const table = makeTable();
       mockInvoke({ import_table: table, e2e_test_only_import_path: "/home/user/demo/orders_messy.csv" });
       openDialogMock.mockResolvedValue("/home/user/orders.csv");
-      renderToolbar({ tableId: null, allowed: null, onAfterAction: () => {} });
+      renderToolbar({ tableId: null, allowed: null, onAfterAction: () => {}, onOpenReadonly: () => {} });
 
       fireEvent.click(screen.getByTestId("table.import"));
 
@@ -222,7 +243,7 @@ describe("Toolbar", () => {
 
     it("table.import: picking a non-csv file shows the honest Excel-unavailable message and never calls import_table", async () => {
       openDialogMock.mockResolvedValue("/home/user/orders.xlsx");
-      renderToolbar({ tableId: null, allowed: null, onAfterAction: () => {} });
+      renderToolbar({ tableId: null, allowed: null, onAfterAction: () => {}, onOpenReadonly: () => {} });
 
       fireEvent.click(screen.getByTestId("table.import"));
 
@@ -232,7 +253,7 @@ describe("Toolbar", () => {
 
     it("table.import: cancelling the picker (null) never calls import_table and never shows a toast", async () => {
       openDialogMock.mockResolvedValue(null);
-      renderToolbar({ tableId: null, allowed: null, onAfterAction: () => {} });
+      renderToolbar({ tableId: null, allowed: null, onAfterAction: () => {}, onOpenReadonly: () => {} });
 
       fireEvent.click(screen.getByTestId("table.import"));
 
@@ -245,7 +266,7 @@ describe("Toolbar", () => {
       const table = makeTable();
       openDialogMock.mockResolvedValue("/home/user/orders_v2.csv");
       mockInvoke({ reimport_table_as_new: table });
-      renderToolbar({ tableId: "t1", allowed: makeAllowedActions(), onAfterAction: () => {} });
+      renderToolbar({ tableId: "t1", allowed: makeAllowedActions(), onAfterAction: () => {}, onOpenReadonly: () => {} });
 
       fireEvent.click(screen.getByTestId("table.reimport_as_new"));
 
@@ -259,7 +280,7 @@ describe("Toolbar", () => {
     mockInvoke({
       create_project_from_table: [{ id: "p2", name: "New Project", created_at: 1_000, dataset_ids: ["d2"], operation_log: { entries: [] } }, dataset],
     });
-    renderToolbar({ tableId: "t1", allowed: makeAllowedActions({ load_into_project: true }), onAfterAction: () => {} });
+    renderToolbar({ tableId: "t1", allowed: makeAllowedActions({ load_into_project: true }), onAfterAction: () => {}, onOpenReadonly: () => {} });
 
     fireEvent.click(screen.getByTestId("table.create_project_from_table"));
 

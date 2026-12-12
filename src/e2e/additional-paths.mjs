@@ -186,6 +186,17 @@ async function main() {
     console.log("Path F (New Project creates, lists, and selects a real Project) OK.");
     passed++;
 
+    // Path G: QA Round 1, F4 — table.open_readonly now opens a real,
+    // distinctly-triggered view, not just a Toast indistinguishable
+    // from merely having the Table selected.
+    await clickTestId(browser, "nav-tables");
+    await clickText(browser, "button", "orders_messy");
+    await clickTestId(browser, "table.open_readonly");
+    await within(browser, "Table (Read-Only)");
+    await screenshot(browser, "f4-table-read-only-view-opens");
+    console.log("Path G (table.open_readonly opens a real read-only view) OK.");
+    passed++;
+
     console.log(`\nADDITIONAL PATHS: ${passed}/${passed} passed.`);
   } finally {
     await teardown();
