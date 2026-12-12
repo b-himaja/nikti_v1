@@ -532,6 +532,12 @@ pub async fn load_pending_plan(plan_repo: tauri::State<'_, InMemoryPendingPlanRe
     commands::load_pending_plan(plan_repo.inner(), plan_id).await.map_err(|e| e.to_string())
 }
 
+/// QA Round 1, F14.
+#[tauri::command]
+pub async fn list_pending_plans(plan_repo: tauri::State<'_, InMemoryPendingPlanRepository>, project_id: ProjectId) -> Result<Vec<PendingTransformationPlan>, String> {
+    commands::list_pending_plans(plan_repo.inner(), project_id).await.map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub async fn run_pending_plan(
     plan_repo: tauri::State<'_, InMemoryPendingPlanRepository>,

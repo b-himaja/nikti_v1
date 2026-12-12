@@ -118,6 +118,7 @@ fn main() {
             ipc_commands::save_pending_plan,
             ipc_commands::load_pending_plan,
             ipc_commands::run_pending_plan,
+            ipc_commands::list_pending_plans,
             ipc_commands::run_validation_on_dataset,
             ipc_commands::run_analysis_on_dataset,
             ipc_commands::list_validation_rulesets,

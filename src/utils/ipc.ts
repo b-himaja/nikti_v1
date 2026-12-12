@@ -726,6 +726,13 @@ export function runPendingPlan(planId: string): Promise<Dataset> {
   return invoke("run_pending_plan", { planId });
 }
 
+// QA Round 1, F14: the smallest read-only command this finding needed —
+// `PendingPlanRepository::list_by_project` already existed server-side;
+// this just gives the UI a real list instead of a blind plan_id box.
+export function listPendingPlans(projectId: string): Promise<PendingTransformationPlan[]> {
+  return invoke("list_pending_plans", { projectId });
+}
+
 export function runValidationOnDataset(datasetId: string, rulesetId: string, rulesetVersionId: string): Promise<RegistrationOutcome> {
   return invoke("run_validation_on_dataset", { datasetId, rulesetId, rulesetVersionId });
 }

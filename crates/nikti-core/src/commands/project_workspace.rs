@@ -531,6 +531,16 @@ pub async fn load_pending_plan(plan_repo: &impl PendingPlanRepository, plan_id: 
     plan_repo.get(plan_id).await?.ok_or(CommandError::NotFound)
 }
 
+/// QA Round 1, F14: the smallest read-only addition this finding needs
+/// — `PendingPlanRepository::list_by_project` already existed (and is
+/// already exercised by `run_pending_plan`'s own test coverage, by way
+/// of `get`), it just had no command wrapping it. A pure read: no
+/// `project_repo`/`report_repo` touched, no Operation Log entry, no
+/// Dataset or Project mutation of any kind.
+pub async fn list_pending_plans(plan_repo: &impl PendingPlanRepository, project_id: ProjectId) -> Result<Vec<PendingTransformationPlan>, CommandError> {
+    Ok(plan_repo.list_by_project(project_id).await?)
+}
+
 /// Applies every operation in the saved plan via `run_transformation` —
 /// the exact same per-operation logging path, not a second one, so a
 /// plan-run is indistinguishable in the log from the same operations run

@@ -1217,6 +1217,11 @@ pub async fn load_pending_plan(plan_repo: &impl PendingPlanRepository, plan_id: 
     project_workspace::load_pending_plan(plan_repo, plan_id).await
 }
 
+/// QA Round 1, F14.
+pub async fn list_pending_plans(plan_repo: &impl PendingPlanRepository, project_id: ProjectId) -> Result<Vec<PendingTransformationPlan>, CommandError> {
+    project_workspace::list_pending_plans(plan_repo, project_id).await
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn run_pending_plan(
     plan_repo: &impl PendingPlanRepository,

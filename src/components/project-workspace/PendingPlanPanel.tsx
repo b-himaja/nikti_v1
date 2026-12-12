@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-import { loadPendingPlan, runPendingPlan, savePendingPlan } from "../../utils/ipc";
+import { listPendingPlans, loadPendingPlan, runPendingPlan, savePendingPlan } from "../../utils/ipc";
 import type { Dataset, PendingTransformationPlan } from "../../utils/ipc";
 import { formatTimestamp } from "../../utils/format";
-import { Button, fieldControlClass, Panel, useToast } from "../ui";
+import { Button, fieldControlClass, IdChip, Panel, useToast } from "../ui";
 
 interface Props {
   projectId: string | null;
@@ -25,24 +25,46 @@ interface Props {
 export function PendingPlanPanel({ projectId, dataset, onDatasetChange, onProjectRefresh }: Props) {
   const [planName, setPlanName] = useState("");
   const [dropColumn, setDropColumn] = useState("");
-  const [loadPlanId, setLoadPlanId] = useState("");
+  const [plans, setPlans] = useState<PendingTransformationPlan[]>([]);
   const [plan, setPlan] = useState<PendingTransformationPlan | null>(null);
   const { show } = useToast();
+
+  // QA Round 1, F14: the real list this Project's saved plans — the
+  // blind plan_id text box this replaced required already knowing an id
+  // with no way to find one. Re-fetched on project change only; Save
+  // below adds its own result locally rather than re-fetching, same
+  // "the command's own return value is enough" pattern already used
+  // throughout this codebase (e.g. recipe duplication).
+  useEffect(() => {
+    if (!projectId) {
+      setPlans([]);
+      return;
+    }
+    let cancelled = false;
+    listPendingPlans(projectId).then((result) => {
+      if (!cancelled) setPlans(result);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId]);
 
   async function handleSave() {
     if (!projectId || !dataset) return;
     try {
       const saved = await savePendingPlan(projectId, dataset.id, planName, [{ DropColumns: { columns: [dropColumn] } }]);
       setPlan(saved);
+      setPlans((prev) => [...prev, saved]);
+      setPlanName("");
       show(`Saved plan "${saved.name}".`);
     } catch (err) {
       show(String(err), "error");
     }
   }
 
-  async function handleLoad() {
+  async function handleLoad(planId: string) {
     try {
-      const loaded = await loadPendingPlan(loadPlanId);
+      const loaded = await loadPendingPlan(planId);
       setPlan(loaded);
       show(`Loaded plan "${loaded.name}".`);
     } catch (err) {
@@ -87,14 +109,20 @@ export function PendingPlanPanel({ projectId, dataset, onDatasetChange, onProjec
         </Button>
       </Panel>
 
-      <Panel title="Load Plan">
-        <label>
-          Plan ID
-          <input className={fieldControlClass} aria-label="plan_id for pending_plan.load" value={loadPlanId} onChange={(e) => setLoadPlanId(e.target.value)} />
-        </label>
-        <Button testId="pending_plan.load" disabled={!loadPlanId} onClick={handleLoad}>
-          Load Plan
-        </Button>
+      <Panel title="Saved Plans">
+        {plans.length === 0 && <p>No saved plans yet.</p>}
+        {plans.length > 0 && (
+          <ul aria-label="Saved Pending Plans">
+            {plans.map((p) => (
+              <li key={p.id}>
+                {p.name} — {formatTimestamp(p.created_at)} <IdChip value={p.id} label="id" />
+                <Button testId="pending_plan.load" onClick={() => handleLoad(p.id)}>
+                  Load
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
       </Panel>
 
       {plan && (

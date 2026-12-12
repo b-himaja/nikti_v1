@@ -225,6 +225,32 @@ mod tests {
         assert_eq!(updated.schema().columns.len(), 1, "amount dropped via the plan");
     }
 
+    /// QA Round 1, F14: `list_pending_plans` returns exactly the plans
+    /// saved for the given Project — none from a different Project, and
+    /// never a write of any kind (the Project's own Operation Log is
+    /// untouched by a pure listing call).
+    #[tokio::test]
+    async fn list_pending_plans_returns_only_this_projects_plans_and_writes_nothing() {
+        let h = Harness::new();
+        let (project, _table, dataset) = setup(&h).await;
+        let (other_project, _other_table, other_dataset) = setup(&h).await;
+        let log_len_before = project_workspace::open_project(&h.project_repo, project.id()).await.unwrap().operation_log().entries().len();
+
+        let operations = vec![TransformationOperation::DropColumns { columns: vec!["amount".to_string()] }];
+        let saved_a = project_workspace::save_pending_plan(&h.plan_repo, project.id(), dataset.id(), "plan a".to_string(), operations.clone(), 2_000).await.unwrap();
+        let saved_b = project_workspace::save_pending_plan(&h.plan_repo, project.id(), dataset.id(), "plan b".to_string(), operations.clone(), 2_100).await.unwrap();
+        let _saved_other = project_workspace::save_pending_plan(&h.plan_repo, other_project.id(), other_dataset.id(), "other project's plan".to_string(), operations, 2_200).await.unwrap();
+
+        let listed = project_workspace::list_pending_plans(&h.plan_repo, project.id()).await.unwrap();
+        let listed_ids: Vec<_> = listed.iter().map(|p| p.id()).collect();
+        assert_eq!(listed.len(), 2, "only this Project's two saved plans, never the other Project's");
+        assert!(listed_ids.contains(&saved_a.id()));
+        assert!(listed_ids.contains(&saved_b.id()));
+
+        let log_len_after = project_workspace::open_project(&h.project_repo, project.id()).await.unwrap().operation_log().entries().len();
+        assert_eq!(log_len_after, log_len_before, "listing pending plans must never write a Project Operation Log entry");
+    }
+
     /// ADR 0011 / Stage 4A: the end-to-end Recipe path — promote from
     /// real output-Dataset lineage (ch.3), duplicate into a Reusable
     /// Recipe (ch.4), validate + release the draft version (ch.6/§2.6),

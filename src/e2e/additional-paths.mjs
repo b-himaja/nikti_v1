@@ -173,6 +173,30 @@ async function main() {
     console.log("Path E (duplicate Dataset updates sidebar + Operation Log with no navigation) OK.");
     passed++;
 
+    // Path H: QA Round 1, F14 — a real list of saved Pending Plans
+    // replaces the blind plan_id box; saving shows it in the list with
+    // no navigation, and Load from that list (never a typed id) loads
+    // the exact same plan back. Run here, still in the one unambiguous
+    // Project this script has created so far (Path F below creates a
+    // second, similarly-named Project — reusing the already-active
+    // Dataset Workspace from Path E sidesteps needing to re-select a
+    // Project by name at all).
+    const pendingPlanPanel = await within(browser, "Pending Plan Panel");
+    await setValueEl(await pendingPlanPanel.$('input[aria-label="name for pending_plan.save"]'), "E2E saved plan");
+    const dropColumnSelect = await pendingPlanPanel.$('select[aria-label="column for pending_plan.save"]');
+    await selectOptionContaining(dropColumnSelect, "amount");
+    await clickTestId(pendingPlanPanel, "pending_plan.save");
+    await waitToast(browser, "E2E saved plan");
+    const savedPlansList = await within(browser, "Saved Pending Plans");
+    await byText(savedPlansList, "li", "E2E saved plan").then((el) => el.waitForExist({ timeout: 8000 }));
+    await screenshot(browser, "f14-saved-plan-appears-in-list-no-navigation");
+    await clickTestId(savedPlansList, "pending_plan.load");
+    const loadedPlan = await within(browser, "Loaded Pending Plan");
+    await waitText(loadedPlan, "dd", "E2E saved plan");
+    await screenshot(browser, "f14-loaded-plan-matches-saved-plan");
+    console.log("Path H (Pending Plan: save shows in list with no navigation, Load from the list matches) OK.");
+    passed++;
+
     // Path F: QA Round 1, F9 — the real, previously-unreachable
     // create_project command now has a real standalone entry point.
     const projectNav2 = await within(browser, "Project Navigator");
