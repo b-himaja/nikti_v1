@@ -4,7 +4,7 @@ import { ReportViewer } from "../shared/ReportViewer";
 import { generateComparison, openTableEventLog, openTableReports } from "../../utils/ipc";
 import type { AnyReport, RegistrationOutcome, TableEventLog, TableEventLogEntry } from "../../utils/ipc";
 import { formatTimestamp } from "../../utils/format";
-import { Button, DataTable, Panel, StatusPill, Tabs, useToast } from "../ui";
+import { Button, DataTable, Panel, StatusPill, Tabs, useToast, usePendingGuard } from "../ui";
 import type { DataTableColumn, TabDef } from "../ui";
 
 type Tab = "event-log" | "reports";
@@ -44,6 +44,9 @@ export function EventLogReportsPanel({ tableId }: Props) {
   const [openReportId, setOpenReportId] = useState<string | null>(null);
   const [selectedForCompare, setSelectedForCompare] = useState<string[]>([]);
   const { show } = useToast();
+  // QA Round 2, R1: same guard pattern as ProjectBottomPanel.tsx's
+  // identical Compare feature.
+  const { busy, guard } = usePendingGuard();
 
   useEffect(() => {
     let cancelled = false;
@@ -81,13 +84,15 @@ export function EventLogReportsPanel({ tableId }: Props) {
 
   async function handleCompare() {
     const [reportAId, reportBId] = selectedForCompare;
-    try {
-      const outcome = await generateComparison(reportAId, reportBId);
-      setOpenReportId(reportIdFromOutcome(outcome));
-      setSelectedForCompare([]);
-    } catch (err) {
-      show(String(err), "error");
-    }
+    await guard(async () => {
+      try {
+        const outcome = await generateComparison(reportAId, reportBId);
+        setOpenReportId(reportIdFromOutcome(outcome));
+        setSelectedForCompare([]);
+      } catch (err) {
+        show(String(err), "error");
+      }
+    });
   }
 
   const eventLogColumns: DataTableColumn<TableEventLogEntry>[] = [
@@ -143,7 +148,7 @@ export function EventLogReportsPanel({ tableId }: Props) {
              explanatory message, whenever no same-kind pair exists at
              all — not just when the wrong two are picked. */}
           <section aria-label="Compare Reports">
-            <Button disabled={!canCompare} onClick={handleCompare}>
+            <Button disabled={!canCompare || busy} onClick={handleCompare}>
               Compare Selected Reports
             </Button>
             {!hasComparablePair && <p>Need at least two reports of the same kind to compare.</p>}

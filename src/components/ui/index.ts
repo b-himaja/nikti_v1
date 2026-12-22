@@ -13,3 +13,4 @@ export { Tabs } from "./Tabs";
 export type { TabDef } from "./Tabs";
 export { ToastProvider, useToast } from "./Toast";
 export { IdChip } from "./IdChip";
+export { usePendingGuard } from "./usePendingGuard";

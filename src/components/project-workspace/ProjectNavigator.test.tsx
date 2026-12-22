@@ -113,4 +113,34 @@ describe("ProjectNavigator", () => {
     renderNavigator({ activeProjectId: null, project: null, activeDatasetId: null, activeDatasetName: null, onSelectProject: () => {} });
     expect(screen.getByTestId("project.create")).toHaveProperty("disabled", true);
   });
+
+  // QA Round 2, R1: this is the exact button the tester's original
+  // "one click creates two Projects" report named. See Toolbar.test.tsx's
+  // identical test on table.create_project_from_table for the full
+  // explanation of why a rapid double-click (not the backend command)
+  // was the real cause.
+  it("project.create: a rapid double-click dispatches create_project exactly once, not twice", async () => {
+    let resolveCreate!: (value: unknown) => void;
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "list_projects") return Promise.resolve([]);
+      if (command === "create_project") {
+        return new Promise((resolve) => {
+          resolveCreate = resolve;
+        });
+      }
+      return Promise.resolve(undefined);
+    });
+    const onSelectProject = vi.fn();
+
+    renderNavigator({ activeProjectId: null, project: null, activeDatasetId: null, activeDatasetName: null, onSelectProject });
+    fireEvent.change(screen.getByLabelText("Name for project.create"), { target: { value: "Q4 Audit" } });
+    const button = screen.getByTestId("project.create");
+    fireEvent.click(button);
+    fireEvent.click(button);
+
+    resolveCreate({ id: "p-new", name: "Q4 Audit", created_at: 1_000, dataset_ids: [], operation_log: { entries: [] }, snapshots: [] });
+    await screen.findByText('Created Project "Q4 Audit".');
+
+    expect(invokeMock.mock.calls.filter(([command]) => command === "create_project")).toHaveLength(1);
+  });
 });

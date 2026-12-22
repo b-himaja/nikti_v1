@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { duplicateDataset, generateLineageReport, listAnalysisRulesetVersions, listAnalysisRulesets, listValidationRulesetVersions, listValidationRulesets, runAnalysisOnDataset, runValidationOnDataset, transformDataset } from "../../utils/ipc";
 import type { AnalysisRulesetSummary, AnalysisRulesetVersionSummary, ColumnDef, Dataset, RegistrationOutcome, ValidationRulesetSummary, ValidationRulesetVersionSummary } from "../../utils/ipc";
 import { useUiStore } from "../../store/uiStore";
-import { Button, DataTable, EmptyState, fieldControlClass, IdChip, Panel, Toolbar, useToast } from "../ui";
+import { Button, DataTable, EmptyState, fieldControlClass, IdChip, Panel, Toolbar, useToast, usePendingGuard } from "../ui";
 import type { DataTableColumn } from "../ui";
 
 interface Props {
@@ -66,6 +66,9 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
   const navigateToValidationRulesetManager = useUiStore((s) => s.navigateToValidationRulesetManager);
   const consumePendingRunRuleset = useUiStore((s) => s.consumePendingRunRuleset);
   const { show } = useToast();
+  // QA Round 2, R1: see Toolbar.tsx's identical guard — every mutating
+  // button below funnels through this file's own shared `run()`.
+  const { busy, guard } = usePendingGuard();
 
   useEffect(() => {
     listValidationRulesets().then(setValidationRulesets);
@@ -108,20 +111,22 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
   }, [analysisRulesetId]);
 
   async function run(successMessage: string, fn: () => Promise<unknown>) {
-    try {
-      const result = await fn();
-      show(successMessage);
-      // QA Round 1, F10/F11/F12: every one of this function's callers
-      // mutates the Project (a new Dataset, a new Operation Log entry,
-      // or both) on the real backend — refresh once here, the one choke
-      // point every button below already goes through, rather than at
-      // each call site.
-      onProjectRefresh();
-      return result;
-    } catch (err) {
-      show(String(err), "error");
-      return null;
-    }
+    return guard(async () => {
+      try {
+        const result = await fn();
+        show(successMessage);
+        // QA Round 1, F10/F11/F12: every one of this function's callers
+        // mutates the Project (a new Dataset, a new Operation Log entry,
+        // or both) on the real backend — refresh once here, the one choke
+        // point every button below already goes through, rather than at
+        // each call site.
+        onProjectRefresh();
+        return result;
+      } catch (err) {
+        show(String(err), "error");
+        return null;
+      }
+    });
   }
 
   if (!dataset) {
@@ -162,7 +167,7 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
         </label>
         <Button
           testId="dataset.duplicate"
-          disabled={!duplicateName}
+          disabled={!duplicateName || busy}
           onClick={async () => {
             const result = await run(`Duplicated as "${duplicateName}".`, () => duplicateDataset(dataset.id, duplicateName));
             if (result) onDatasetChange(result as Dataset);
@@ -184,7 +189,7 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
         </label>
         <Button
           testId="dataset.transform.drop_column"
-          disabled={!dropColumn}
+          disabled={!dropColumn || busy}
           onClick={async () => {
             const column = dropColumn;
             const result = await run(`Dropped column "${column}".`, () => transformDataset(dataset.id, { DropColumns: { columns: [column] } }));
@@ -196,6 +201,7 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
 
         <Button
           testId="dataset.transform.generate_row_number"
+          disabled={busy}
           onClick={async () => {
             const result = await run("Row numbers generated.", () => transformDataset(dataset.id, { GenerateRowNumber: { output_col: null, start: 1 } }));
             if (result) onDatasetChange(result as Dataset);
@@ -208,6 +214,7 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
            of each exact-duplicate row, preserving row order. */}
         <Button
           testId="dataset.transform.drop_duplicates"
+          disabled={busy}
           onClick={async () => {
             const result = await run("Duplicate rows removed.", () => transformDataset(dataset.id, { DropDuplicates: { subset: null } }));
             if (result) onDatasetChange(result as Dataset);
@@ -227,6 +234,7 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
            the result opens in the Report Viewer the same way. */}
         <Button
           testId="dataset.generate_lineage_report"
+          disabled={busy}
           onClick={async () => {
             const outcome = await run("Lineage Report generated.", () => generateLineageReport(null, dataset.id));
             if (outcome) onReportRegistered(reportIdFromOutcome(outcome as RegistrationOutcome));
@@ -263,7 +271,7 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
           </label>
           <Button
             testId="dataset.run_validation"
-            disabled={!validationRulesetId || !validationVersionId}
+            disabled={!validationRulesetId || !validationVersionId || busy}
             onClick={async () => {
               const outcome = await run("Validation complete.", () => runValidationOnDataset(dataset.id, validationRulesetId, validationVersionId));
               if (outcome) onReportRegistered(reportIdFromOutcome(outcome as RegistrationOutcome));
@@ -307,7 +315,7 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
           </label>
           <Button
             testId="dataset.run_analysis"
-            disabled={!analysisRulesetId || !analysisVersionId}
+            disabled={!analysisRulesetId || !analysisVersionId || busy}
             onClick={async () => {
               const outcome = await run("Analysis complete.", () => runAnalysisOnDataset(dataset.id, analysisRulesetId, analysisVersionId));
               if (outcome) onReportRegistered(reportIdFromOutcome(outcome as RegistrationOutcome));

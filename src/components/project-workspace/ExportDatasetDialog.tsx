@@ -3,7 +3,7 @@ import type { KeyboardEvent } from "react";
 
 import { exportDatasetAsTable } from "../../utils/ipc";
 import type { Dataset, Table } from "../../utils/ipc";
-import { Button, Notice, fieldControlClass, IdChip } from "../ui";
+import { Button, Notice, fieldControlClass, IdChip, usePendingGuard } from "../ui";
 
 interface Props {
   dataset: Dataset;
@@ -34,6 +34,9 @@ export function ExportDatasetDialog({ dataset, onClose }: Props) {
   const [error, setError] = useState<string | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const triggerElement = useRef<HTMLElement | null>(null);
+  // QA Round 2, R1: same guard pattern — a rapid double-click on Export
+  // would otherwise fire two real `export_dataset_as_table` calls.
+  const { busy, guard } = usePendingGuard();
 
   useEffect(() => {
     triggerElement.current = document.activeElement as HTMLElement | null;
@@ -74,12 +77,14 @@ export function ExportDatasetDialog({ dataset, onClose }: Props) {
 
   async function handleExport() {
     setError(null);
-    try {
-      const table = await exportDatasetAsTable(dataset.id, tableName);
-      setResult(table);
-    } catch (err) {
-      setError(String(err));
-    }
+    await guard(async () => {
+      try {
+        const table = await exportDatasetAsTable(dataset.id, tableName);
+        setResult(table);
+      } catch (err) {
+        setError(String(err));
+      }
+    });
   }
 
   return (
@@ -90,7 +95,7 @@ export function ExportDatasetDialog({ dataset, onClose }: Props) {
           Table name
           <input className={fieldControlClass} aria-label="table_name for dataset.export_as_table" value={tableName} onChange={(e) => setTableName(e.target.value)} />
         </label>
-        <Button testId="dataset.export_as_table" variant="primary" disabled={!tableName} onClick={handleExport}>
+        <Button testId="dataset.export_as_table" variant="primary" disabled={!tableName || busy} onClick={handleExport}>
           Export
         </Button>
         <Button variant="quiet" onClick={onClose}>

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { createProject, listProjects } from "../../utils/ipc";
 import type { Project, ProjectSummary } from "../../utils/ipc";
-import { Button, fieldControlClass, useToast } from "../ui";
+import { Button, fieldControlClass, useToast, usePendingGuard } from "../ui";
 
 // Stage 5b item 1: no command backs either section yet (see the doc
 // comment below) — hidden from the demo build rather than shown as a
@@ -49,6 +49,9 @@ export function ProjectNavigator({ activeProjectId, project, activeDatasetId, ac
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [newProjectName, setNewProjectName] = useState("");
   const { show } = useToast();
+  // QA Round 2, R1: same guard pattern — this is the exact control R1
+  // reproduced the double-Project defect against.
+  const { busy, guard } = usePendingGuard();
 
   useEffect(() => {
     let cancelled = false;
@@ -71,14 +74,16 @@ export function ProjectNavigator({ activeProjectId, project, activeDatasetId, ac
   // second refresh mechanism invented for this.
   async function handleCreateProject() {
     if (!newProjectName) return;
-    try {
-      const created = await createProject(newProjectName);
-      setNewProjectName("");
-      onSelectProject(created.id, created.name);
-      show(`Created Project "${created.name}".`);
-    } catch (err) {
-      show(String(err), "error");
-    }
+    await guard(async () => {
+      try {
+        const created = await createProject(newProjectName);
+        setNewProjectName("");
+        onSelectProject(created.id, created.name);
+        show(`Created Project "${created.name}".`);
+      } catch (err) {
+        show(String(err), "error");
+      }
+    });
   }
 
   return (
@@ -100,7 +105,7 @@ export function ProjectNavigator({ activeProjectId, project, activeDatasetId, ac
           New Project name
           <input className={fieldControlClass} aria-label="Name for project.create" value={newProjectName} onChange={(e) => setNewProjectName(e.target.value)} />
         </label>
-        <Button testId="project.create" disabled={!newProjectName} onClick={handleCreateProject}>
+        <Button testId="project.create" disabled={!newProjectName || busy} onClick={handleCreateProject}>
           New Project
         </Button>
       </section>

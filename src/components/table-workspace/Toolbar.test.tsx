@@ -324,4 +324,39 @@ describe("Toolbar", () => {
     expect(useUiStore.getState().activeProjectId).toBe("p2");
     expect(useUiStore.getState().handoffDataset).toEqual(dataset);
   });
+
+  // QA Round 2, R1: this is the exact defect the tester reported — one
+  // click on this button produced two Projects. Confirmed by direct
+  // repro against the real backend that a single, properly-spaced click
+  // always creates exactly one; a genuine rapid double real click (not
+  // a WebDriver quirk) created exactly two, because nothing disabled
+  // this button while its own call was in flight. The backend command
+  // itself was never the cause — this is a frontend re-fired-click race,
+  // so the fix (and this test) live here, not in a Rust command test.
+  it("table.create_project_from_table: a rapid double-click calls the backend command exactly once, not twice", async () => {
+    const dataset = makeDataset({ id: "d2", project_id: "p2", name: "orders" });
+    let resolveCreate!: (value: unknown) => void;
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "list_projects") return Promise.resolve([]);
+      if (command === "create_project_from_table") {
+        return new Promise((resolve) => {
+          resolveCreate = resolve;
+        });
+      }
+      return Promise.resolve(undefined);
+    });
+    renderToolbar({ tableId: "t1", allowed: makeAllowedActions({ load_into_project: true }), onAfterAction: () => {}, onOpenReadonly: () => {} });
+
+    const button = screen.getByTestId("table.create_project_from_table");
+    fireEvent.click(button);
+    // Still in flight (the mock above never auto-resolves) — the second
+    // click lands before the first call's response, and before any
+    // re-render, the same timing a genuine rapid double-click produces.
+    fireEvent.click(button);
+
+    resolveCreate([{ id: "p2", name: "New Project", created_at: 1_000, dataset_ids: ["d2"], operation_log: { entries: [] } }, dataset]);
+    await screen.findByText(/Created Project "New Project"/);
+
+    expect(invokeMock.mock.calls.filter(([command]) => command === "create_project_from_table")).toHaveLength(1);
+  });
 });

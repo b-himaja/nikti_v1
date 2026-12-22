@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { listPendingPlans, loadPendingPlan, runPendingPlan, savePendingPlan } from "../../utils/ipc";
 import type { Dataset, PendingTransformationPlan } from "../../utils/ipc";
 import { formatTimestamp } from "../../utils/format";
-import { Button, fieldControlClass, IdChip, Panel, useToast } from "../ui";
+import { Button, fieldControlClass, IdChip, Panel, useToast, usePendingGuard } from "../ui";
 
 interface Props {
   projectId: string | null;
@@ -28,6 +28,9 @@ export function PendingPlanPanel({ projectId, dataset, onDatasetChange, onProjec
   const [plans, setPlans] = useState<PendingTransformationPlan[]>([]);
   const [plan, setPlan] = useState<PendingTransformationPlan | null>(null);
   const { show } = useToast();
+  // QA Round 2, R1: same guard pattern as the other panels — Save,
+  // Load, and Run each independently lacked an in-flight guard.
+  const { busy, guard } = usePendingGuard();
 
   // QA Round 1, F14: the real list this Project's saved plans — the
   // blind plan_id text box this replaced required already knowing an id
@@ -51,37 +54,43 @@ export function PendingPlanPanel({ projectId, dataset, onDatasetChange, onProjec
 
   async function handleSave() {
     if (!projectId || !dataset) return;
-    try {
-      const saved = await savePendingPlan(projectId, dataset.id, planName, [{ DropColumns: { columns: [dropColumn] } }]);
-      setPlan(saved);
-      setPlans((prev) => [...prev, saved]);
-      setPlanName("");
-      show(`Saved plan "${saved.name}".`);
-    } catch (err) {
-      show(String(err), "error");
-    }
+    await guard(async () => {
+      try {
+        const saved = await savePendingPlan(projectId, dataset.id, planName, [{ DropColumns: { columns: [dropColumn] } }]);
+        setPlan(saved);
+        setPlans((prev) => [...prev, saved]);
+        setPlanName("");
+        show(`Saved plan "${saved.name}".`);
+      } catch (err) {
+        show(String(err), "error");
+      }
+    });
   }
 
   async function handleLoad(planId: string) {
-    try {
-      const loaded = await loadPendingPlan(planId);
-      setPlan(loaded);
-      show(`Loaded plan "${loaded.name}".`);
-    } catch (err) {
-      show(String(err), "error");
-    }
+    await guard(async () => {
+      try {
+        const loaded = await loadPendingPlan(planId);
+        setPlan(loaded);
+        show(`Loaded plan "${loaded.name}".`);
+      } catch (err) {
+        show(String(err), "error");
+      }
+    });
   }
 
   async function handleRun() {
     if (!plan) return;
-    try {
-      const updated = await runPendingPlan(plan.id);
-      onDatasetChange(updated);
-      onProjectRefresh();
-      show(`Plan applied — new Dataset "${updated.name}" created.`);
-    } catch (err) {
-      show(String(err), "error");
-    }
+    await guard(async () => {
+      try {
+        const updated = await runPendingPlan(plan.id);
+        onDatasetChange(updated);
+        onProjectRefresh();
+        show(`Plan applied — new Dataset "${updated.name}" created.`);
+      } catch (err) {
+        show(String(err), "error");
+      }
+    });
   }
 
   return (
@@ -104,7 +113,7 @@ export function PendingPlanPanel({ projectId, dataset, onDatasetChange, onProjec
             ))}
           </select>
         </label>
-        <Button testId="pending_plan.save" disabled={!projectId || !dataset || !planName || !dropColumn} onClick={handleSave}>
+        <Button testId="pending_plan.save" disabled={!projectId || !dataset || !planName || !dropColumn || busy} onClick={handleSave}>
           Save Plan
         </Button>
       </Panel>
@@ -116,7 +125,7 @@ export function PendingPlanPanel({ projectId, dataset, onDatasetChange, onProjec
             {plans.map((p) => (
               <li key={p.id}>
                 {p.name} — {formatTimestamp(p.created_at)} <IdChip value={p.id} label="id" />
-                <Button testId="pending_plan.load" onClick={() => handleLoad(p.id)}>
+                <Button testId="pending_plan.load" disabled={busy} onClick={() => handleLoad(p.id)}>
                   Load
                 </Button>
               </li>
@@ -140,7 +149,7 @@ export function PendingPlanPanel({ projectId, dataset, onDatasetChange, onProjec
             <dt>Created</dt>
             <dd>{formatTimestamp(plan.created_at)}</dd>
           </dl>
-          <Button testId="pending_plan.run" onClick={handleRun}>
+          <Button testId="pending_plan.run" disabled={busy} onClick={handleRun}>
             Run Plan
           </Button>
         </Panel>

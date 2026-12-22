@@ -6,7 +6,7 @@ import { applyRecipe, duplicateProjectRecipeSnapshot, generateComparison, listRe
 import type { Dataset, Project, RecipeSummary, RecipeVersionSummary } from "../../utils/ipc";
 import { formatTimestamp } from "../../utils/format";
 import { operationLogActionLabel } from "../../utils/activityLabels";
-import { Button, fieldControlClass, Panel, StatusPill, Tabs, useToast } from "../ui";
+import { Button, fieldControlClass, Panel, StatusPill, Tabs, useToast, usePendingGuard } from "../ui";
 import type { TabDef } from "../ui";
 
 // Mirrors `reportEntry` in ReportViewer.tsx/EventLogReportsPanel.tsx —
@@ -55,6 +55,11 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
   const [reportMeta, setReportMeta] = useState<Record<string, { kind: string; title: string; state: string }>>({});
   const [selectedForCompare, setSelectedForCompare] = useState<string[]>([]);
   const { show } = useToast();
+  // QA Round 2, R1: this panel's five mutating handlers (Promote,
+  // Duplicate, Validate+Release, Apply Recipe, Compare) each had their
+  // own independent try/catch with no shared choke point — one guard
+  // across all of them, same fix as Toolbar.tsx/DatasetWorkspace.tsx.
+  const { busy, guard } = usePendingGuard();
 
   function refreshRecipes() {
     listRecipes().then(setRecipes);
@@ -85,62 +90,70 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
   // the Dataset already open).
   async function handlePromote() {
     if (!project || !activeDataset) return;
-    try {
-      const snapshot = await promoteRecipeFromDatasetLineage(project.id, activeDataset.id, snapshotName || `${activeDataset.name} Snapshot`);
-      show(`Promoted "${snapshot.snapshot_name}" (${snapshot.steps.length} step${snapshot.steps.length === 1 ? "" : "s"}).`);
-      setSnapshotName("");
-      onProjectRefresh();
-    } catch (err) {
-      show(String(err), "error");
-    }
+    await guard(async () => {
+      try {
+        const snapshot = await promoteRecipeFromDatasetLineage(project.id, activeDataset.id, snapshotName || `${activeDataset.name} Snapshot`);
+        show(`Promoted "${snapshot.snapshot_name}" (${snapshot.steps.length} step${snapshot.steps.length === 1 ? "" : "s"}).`);
+        setSnapshotName("");
+        onProjectRefresh();
+      } catch (err) {
+        show(String(err), "error");
+      }
+    });
   }
 
   async function handleDuplicate(snapshotId: string) {
     if (!project) return;
     const newName = newRecipeNameBySnapshot[snapshotId];
     if (!newName) return;
-    try {
-      const recipe = await duplicateProjectRecipeSnapshot(project.id, snapshotId, newName);
-      show(`Created Recipe "${recipe.recipe_name}".`);
-      setNewRecipeNameBySnapshot((prev) => ({ ...prev, [snapshotId]: "" }));
-      refreshRecipes();
-    } catch (err) {
-      show(String(err), "error");
-    }
+    await guard(async () => {
+      try {
+        const recipe = await duplicateProjectRecipeSnapshot(project.id, snapshotId, newName);
+        show(`Created Recipe "${recipe.recipe_name}".`);
+        setNewRecipeNameBySnapshot((prev) => ({ ...prev, [snapshotId]: "" }));
+        refreshRecipes();
+      } catch (err) {
+        show(String(err), "error");
+      }
+    });
   }
 
   const selectedVersion = recipeVersions.find((v) => v.recipe_version_id === selectedVersionId);
 
   async function handleValidateAndRelease() {
     if (!selectedRecipeId || !selectedVersionId) return;
-    try {
-      const status = await validateRecipeDefinition(selectedRecipeId, selectedVersionId);
-      if (status !== "Valid") {
-        show(`Definition status is ${status} — cannot release until it is Valid.`, "error");
-        return;
+    await guard(async () => {
+      try {
+        const status = await validateRecipeDefinition(selectedRecipeId, selectedVersionId);
+        if (status !== "Valid") {
+          show(`Definition status is ${status} — cannot release until it is Valid.`, "error");
+          return;
+        }
+        await releaseRecipeVersion(selectedRecipeId, selectedVersionId);
+        show("Recipe version released.");
+        listRecipeVersions(selectedRecipeId).then(setRecipeVersions);
+      } catch (err) {
+        show(String(err), "error");
       }
-      await releaseRecipeVersion(selectedRecipeId, selectedVersionId);
-      show("Recipe version released.");
-      listRecipeVersions(selectedRecipeId).then(setRecipeVersions);
-    } catch (err) {
-      show(String(err), "error");
-    }
+    });
   }
 
   async function handleApplyRecipe() {
     if (!activeDataset || !selectedRecipeId || !selectedVersionId) return;
-    try {
-      const dataset = await applyRecipe(activeDataset.id, selectedRecipeId, selectedVersionId);
-      onDatasetChange(dataset);
-      // QA Round 1, F10/F11/F12: this creates a new Dataset and a new
-      // Operation Log entry on the real backend, same as every other
-      // transformation — `handlePromote` above already calls this; this
-      // was the one mutating handler in this file that didn't.
-      onProjectRefresh();
-      show(`Recipe applied — new Dataset "${dataset.name}" created.`);
-    } catch (err) {
-      show(String(err), "error");
-    }
+    await guard(async () => {
+      try {
+        const dataset = await applyRecipe(activeDataset.id, selectedRecipeId, selectedVersionId);
+        onDatasetChange(dataset);
+        // QA Round 1, F10/F11/F12: this creates a new Dataset and a new
+        // Operation Log entry on the real backend, same as every other
+        // transformation — `handlePromote` above already calls this; this
+        // was the one mutating handler in this file that didn't.
+        onProjectRefresh();
+        show(`Recipe applied — new Dataset "${dataset.name}" created.`);
+      } catch (err) {
+        show(String(err), "error");
+      }
+    });
   }
 
   const reportIds = Array.from(new Set([...(activeDataset?.report_refs ?? []), ...sessionReportIds]));
@@ -202,14 +215,16 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
 
   async function handleCompare() {
     const [reportAId, reportBId] = selectedForCompare;
-    try {
-      const outcome = await generateComparison(reportAId, reportBId);
-      const newId = Object.values(outcome)[0].report_id;
-      setOpenReportId(newId);
-      setSelectedForCompare([]);
-    } catch (err) {
-      show(String(err), "error");
-    }
+    await guard(async () => {
+      try {
+        const outcome = await generateComparison(reportAId, reportBId);
+        const newId = Object.values(outcome)[0].report_id;
+        setOpenReportId(newId);
+        setSelectedForCompare([]);
+      } catch (err) {
+        show(String(err), "error");
+      }
+    });
   }
 
   return (
@@ -253,7 +268,7 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
             Snapshot name
             <input className={fieldControlClass} aria-label="Snapshot name for promotion" value={snapshotName} onChange={(e) => setSnapshotName(e.target.value)} />
           </label>
-          <Button testId="project_operation_log.promote_to_recipe" disabled={!activeDataset} onClick={handlePromote}>
+          <Button testId="project_operation_log.promote_to_recipe" disabled={!activeDataset || busy} onClick={handlePromote}>
             Promote to Recipe
           </Button>
 
@@ -271,7 +286,7 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
                     value={newRecipeNameBySnapshot[snapshot.project_recipe_snapshot_id] ?? ""}
                     onChange={(e) => setNewRecipeNameBySnapshot((prev) => ({ ...prev, [snapshot.project_recipe_snapshot_id]: e.target.value }))}
                   />
-                  <Button testId="recipe.duplicate" disabled={!newRecipeNameBySnapshot[snapshot.project_recipe_snapshot_id]} onClick={() => handleDuplicate(snapshot.project_recipe_snapshot_id)}>
+                  <Button testId="recipe.duplicate" disabled={!newRecipeNameBySnapshot[snapshot.project_recipe_snapshot_id] || busy} onClick={() => handleDuplicate(snapshot.project_recipe_snapshot_id)}>
                     Duplicate into Recipe
                   </Button>
                 </li>
@@ -311,7 +326,7 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
               {selectedVersion && <StatusPill state={selectedVersion.state} />}
 
               {selectedVersion && selectedVersion.state === "Draft" && (
-                <Button testId="recipe.validate_and_release" onClick={handleValidateAndRelease}>
+                <Button testId="recipe.validate_and_release" disabled={busy} onClick={handleValidateAndRelease}>
                   Validate &amp; Release
                 </Button>
               )}
@@ -323,7 +338,7 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
               <Button
                 testId="recipe.apply"
                 variant="primary"
-                disabled={!activeDataset || !selectedVersion || selectedVersion.state !== "Active"}
+                disabled={!activeDataset || !selectedVersion || selectedVersion.state !== "Active" || busy}
                 disabledReason={selectedVersion && selectedVersion.state !== "Active" ? "Only an Active, released version can be applied" : !activeDataset ? "Select a Dataset first" : undefined}
                 onClick={handleApplyRecipe}
               >
@@ -371,7 +386,7 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
              (EventLogReportsPanel.tsx) — see this file's own fix note
              above for why it was missing here. */}
           <section aria-label="Compare Reports">
-            <Button disabled={!canCompare} onClick={handleCompare}>
+            <Button disabled={!canCompare || busy} onClick={handleCompare}>
               Compare Selected Reports
             </Button>
             {!hasComparablePair && reportIds.length > 0 && <p>Need at least two reports of the same kind to compare.</p>}

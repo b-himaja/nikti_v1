@@ -20,7 +20,7 @@ import {
 import { importTableWorkspace } from "../../utils/ipc";
 import type { AllowedActions, Dataset, ProjectSummary, Table } from "../../utils/ipc";
 import { useUiStore } from "../../store/uiStore";
-import { Button, Toolbar as UiToolbar, fieldControlClass, useToast } from "../ui";
+import { Button, Toolbar as UiToolbar, fieldControlClass, useToast, usePendingGuard } from "../ui";
 
 interface Props {
   tableId: string | null;
@@ -62,6 +62,12 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
   const [selectedProjectId, setSelectedProjectId] = useState<string>("");
   const navigateToProject = useUiStore((s) => s.navigateToProject);
   const { show } = useToast();
+  // QA Round 2, R1: one guard for the whole toolbar — every button here
+  // already funnels through this one `run()`, so a single busy flag
+  // disables all of them for the duration of whichever action is in
+  // flight, closing the rapid-double-click race at its one real cause
+  // (no trigger ever disabled itself) rather than per-button.
+  const { busy, guard } = usePendingGuard();
 
   // Real target-project list for table.load_into_project — previously
   // this action had no way to supply a real project id at all (it called
@@ -73,20 +79,22 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
   }, []);
 
   async function run(successMessage: (result: unknown) => string, fn: () => Promise<unknown>) {
-    try {
-      const result = await fn();
-      show(successMessage(result));
-      return result;
-    } catch (err) {
-      // Part D: honest incompleteness — e.g. table.import/reimport_as_new
-      // surface as errors until a CSV-parsing pipeline exists; this is
-      // never hidden or silently retried. `CommandError`'s own Display
-      // text is already a plain sentence, never a raw stack trace.
-      show(String(err), "error");
-      return null;
-    } finally {
-      onAfterAction();
-    }
+    return guard(async () => {
+      try {
+        const result = await fn();
+        show(successMessage(result));
+        return result;
+      } catch (err) {
+        // Part D: honest incompleteness — e.g. table.import/reimport_as_new
+        // surface as errors until a CSV-parsing pipeline exists; this is
+        // never hidden or silently retried. `CommandError`'s own Display
+        // text is already a plain sentence, never a raw stack trace.
+        show(String(err), "error");
+        return null;
+      } finally {
+        onAfterAction();
+      }
+    });
   }
 
   // Stage 2A item 1: the dialog shows both CSV and Excel files (so a
@@ -157,6 +165,7 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
       <Button
         testId="table.import"
         variant="primary"
+        disabled={busy}
         onClick={async () => {
           const path = await pickImportPath();
           if (!path) return;
@@ -179,6 +188,7 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
         <>
       <Button
         testId="table.reimport_as_new"
+        disabled={busy}
         onClick={async () => {
           if (!tableId) return;
           const path = await pickDataFilePath();
@@ -195,7 +205,7 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
       </Button>
       <Button
         testId="table.open_readonly"
-        disabled={!allowed?.open_readonly}
+        disabled={!allowed?.open_readonly || busy}
         disabledReason={allowed && !allowed.open_readonly ? "Not allowed for this Table's current state" : undefined}
         onClick={() =>
           tableId &&
@@ -212,7 +222,7 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
       >
         Open Read-Only
       </Button>
-      <Button testId="table.open_dictionary" onClick={() => tableId && run(() => "Data Dictionary is not yet available for this Table.", () => openTableDictionary(tableId))}>
+      <Button testId="table.open_dictionary" disabled={busy} onClick={() => tableId && run(() => "Data Dictionary is not yet available for this Table.", () => openTableDictionary(tableId))}>
         Open Data Dictionary
       </Button>
       <select className={fieldControlClass} aria-label="Target project" data-testid="table.load_into_project.target" value={selectedProjectId} onChange={(e) => setSelectedProjectId(e.target.value)}>
@@ -225,7 +235,7 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
       </select>
       <Button
         testId="table.load_into_project"
-        disabled={!allowed?.load_into_project || !selectedProjectId}
+        disabled={!allowed?.load_into_project || !selectedProjectId || busy}
         disabledReason={allowed && !allowed.load_into_project ? "Not allowed for this Table's current state" : undefined}
         onClick={async () => {
           if (!tableId || !selectedProjectId) return;
@@ -242,7 +252,7 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
       </Button>
       <Button
         testId="table.create_project_from_table"
-        disabled={!allowed?.load_into_project}
+        disabled={!allowed?.load_into_project || busy}
         disabledReason={allowed && !allowed.load_into_project ? "Not allowed for this Table's current state" : undefined}
         onClick={async () => {
           if (!tableId) return;
@@ -269,7 +279,7 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
       </Button>
       <Button
         testId="table.route_validation"
-        disabled={!allowed?.route_validation}
+        disabled={!allowed?.route_validation || busy}
         disabledReason={allowed && !allowed.route_validation ? "Not allowed for this Table's current state" : undefined}
         onClick={() => tableId && run(() => "Opened the Validation Ruleset Manager.", () => routeTableValidation(tableId, null))}
       >
@@ -277,7 +287,7 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
       </Button>
       <Button
         testId="table.route_analysis"
-        disabled={!allowed?.route_analysis}
+        disabled={!allowed?.route_analysis || busy}
         disabledReason={allowed && !allowed.route_analysis ? "Not allowed for this Table's current state" : undefined}
         onClick={() => tableId && run(() => "Opened the Analysis Ruleset Manager.", () => routeTableAnalysis(tableId, null))}
       >
@@ -285,7 +295,7 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
       </Button>
       <Button
         testId="table.archive"
-        disabled={!allowed?.archive}
+        disabled={!allowed?.archive || busy}
         disabledReason={allowed && !allowed.archive ? "Not allowed for this Table's current state" : undefined}
         onClick={() => tableId && run((result) => `Archived "${tableName(result) ?? "Table"}".`, () => archiveTable(tableId))}
       >
@@ -293,16 +303,16 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
       </Button>
       <Button
         testId="table.restore"
-        disabled={!allowed?.restore}
+        disabled={!allowed?.restore || busy}
         disabledReason={allowed && !allowed.restore ? "Not allowed for this Table's current state" : undefined}
         onClick={() => tableId && run((result) => `Restored "${tableName(result) ?? "Table"}".`, () => restoreTable(tableId))}
       >
         Restore
       </Button>
-      <Button testId="table.retry_availability_check" onClick={() => tableId && run(() => "Availability check complete.", () => retryTableAvailabilityCheck(tableId))}>
+      <Button testId="table.retry_availability_check" disabled={busy} onClick={() => tableId && run(() => "Availability check complete.", () => retryTableAvailabilityCheck(tableId))}>
         Retry Availability Check
       </Button>
-      <Button testId="table.copy_id" onClick={() => tableId && run(() => "Table ID copied.", () => copyTableId(tableId))}>
+      <Button testId="table.copy_id" disabled={busy} onClick={() => tableId && run(() => "Table ID copied.", () => copyTableId(tableId))}>
         Copy Table ID
       </Button>
         </>
