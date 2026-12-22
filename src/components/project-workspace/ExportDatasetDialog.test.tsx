@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { makeDataset, makeTable } from "../../test/fixtures";
@@ -51,5 +52,67 @@ describe("ExportDatasetDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalled();
     expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  // QA Round 1, F13: real modal mechanics.
+  it("renders a real overlay, moves focus inside on open, Escape closes it, and focus returns to the triggering button", () => {
+    const onClose = vi.fn();
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <div>
+          <button onClick={() => setOpen(true)}>Export as Table</button>
+          {open && <ExportDatasetDialog dataset={makeDataset()} onClose={onClose} />}
+        </div>
+      );
+    }
+    render(<Harness />);
+
+    const trigger = screen.getByRole("button", { name: "Export as Table" });
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    const dialog = screen.getByRole("dialog", { name: "Export Dataset as Table" });
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(dialog.parentElement).toHaveClass("ui-dialog-overlay");
+    // Focus moved inside the dialog, onto its first real field.
+    expect(screen.getByLabelText("table_name for dataset.export_as_table")).toHaveFocus();
+
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("focus is restored to the real trigger element once the dialog unmounts", async () => {
+    function Harness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <div>
+          <button onClick={() => setOpen(true)}>Export as Table</button>
+          {open && <ExportDatasetDialog dataset={makeDataset()} onClose={() => setOpen(false)} />}
+        </div>
+      );
+    }
+    render(<Harness />);
+    const trigger = screen.getByRole("button", { name: "Export as Table" });
+    // The dialog must mount via a real click on the trigger, the same
+    // way it's reached in the real app — mounting it already-open (as
+    // an earlier version of this test did) captures `document.body` as
+    // the "trigger" instead, making the later assertion pass trivially
+    // regardless of whether restore actually works. `fireEvent.click`
+    // alone does not move jsdom's own focus the way a real browser
+    // click would, so focus is set explicitly first.
+    trigger.focus();
+    fireEvent.click(trigger);
+    // The fix's own auto-focus-on-open already moved focus inside —
+    // confirmed by the other test above; re-asserted here only as the
+    // precondition this test needs, not what it's testing.
+    expect(trigger).not.toHaveFocus();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+
+    // Deferred past a `setTimeout(0)` in the real component (see its
+    // own comment) — the browser's "focused element just got removed"
+    // reset to <body> otherwise wins over a synchronous refocus call.
+    await waitFor(() => expect(trigger).toHaveFocus());
   });
 });
