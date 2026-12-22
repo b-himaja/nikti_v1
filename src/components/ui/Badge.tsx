@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { ReactNode } from "react";
 
 import "./ui.css";
@@ -51,6 +52,38 @@ export function StatusPill({ state }: { state: string }) {
   return <Badge variant={statusVariant(state)}>{state}</Badge>;
 }
 
+// QA Round 1, F7: the seven closed trust labels all rendered through
+// the same "trust" badge variant with no way to tell them apart beyond
+// their text — this is their one shared definition source, verbatim
+// from INSPECTION_REPORT_DESIGN_SPEC.md §6.13 (not invented, not
+// reworded). Every label in the closed set has a real spec-given
+// definition here; none is missing.
+export const TRUST_LABEL_DEFINITIONS: Record<string, string> = {
+  Measured: "Directly computed from data.",
+  Derived: "Derived from measurements.",
+  Detected: "Found by a fixed deterministic rule.",
+  Metadata: "Source or execution metadata.",
+  "Full Data": "Based on complete dataset.",
+  Sampled: "Based on a sample.",
+  Pattern: "Mechanical pattern signature.",
+};
+
 export function TrustLabelPill({ label }: { label: string }) {
-  return <Badge variant="trust">{trustLabelText(label)}</Badge>;
+  const text = trustLabelText(label);
+  const definition = TRUST_LABEL_DEFINITIONS[text];
+  // `useId` gives a stable, unique id per rendered pill, so multiple
+  // pills on the same report never collide on the same aria-describedby
+  // target.
+  const descriptionId = `trust-label-${useId()}`;
+
+  return (
+    <span className="ui-badge-with-tooltip" tabIndex={0} aria-describedby={definition ? descriptionId : undefined}>
+      <Badge variant="trust">{text}</Badge>
+      {definition && (
+        <span role="tooltip" id={descriptionId} className="ui-badge__tooltip">
+          {definition}
+        </span>
+      )}
+    </span>
+  );
 }

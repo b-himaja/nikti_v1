@@ -443,6 +443,42 @@ textarea.ui-field__control {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
 }
 
+/* QA Round 1, F7: an accessible description for every trust-label pill
+   — shown on hover AND keyboard focus (not a bare `title`, which a
+   screen reader and a keyboard-only user both miss). The wrapper, not
+   the badge itself, is the focusable/hoverable target, so the tooltip
+   stays visible while either is true. */
+.ui-badge-with-tooltip {
+  position: relative;
+  display: inline-flex;
+}
+.ui-badge-with-tooltip:focus {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-default);
+}
+.ui-badge__tooltip {
+  position: absolute;
+  bottom: calc(100% + var(--space-1));
+  left: 0;
+  z-index: 10;
+  width: max-content;
+  max-width: 220px;
+  padding: var(--space-1) var(--space-2);
+  background: var(--color-graphite);
+  color: var(--color-soft-white);
+  font-size: var(--text-caption);
+  border-radius: var(--radius-default);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 100ms ease-out;
+}
+.ui-badge-with-tooltip:hover .ui-badge__tooltip,
+.ui-badge-with-tooltip:focus .ui-badge__tooltip,
+.ui-badge-with-tooltip:focus-within .ui-badge__tooltip {
+  opacity: 1;
+}
+
 /* QA Round 1, F6: IdChip's `truncate={false}` variant — the full value
    is already the rendered text (see IdChip.tsx), this just lets it
    wrap at any character instead of overflowing its container, since a

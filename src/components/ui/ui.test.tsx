@@ -41,6 +41,27 @@ describe("Badge / StatusPill", () => {
     expect(screen.getByText("Full Data")).toBeInTheDocument();
   });
 
+  // QA Round 1, F7: every label in the closed set (INSPECTION_REPORT_
+  // DESIGN_SPEC.md §6.13) gets a real, accessible description — shown
+  // on hover AND keyboard focus (never just a native `title`, which a
+  // screen reader and a keyboard-only user both miss), from one shared
+  // definition source.
+  describe("TrustLabelPill: every closed-vocabulary label has an accessible description", () => {
+    const labels = ["Measured", "Derived", "Detected", "Metadata", "FullData", "Sampled", "Pattern"];
+    for (const label of labels) {
+      it(label, () => {
+        render(<TrustLabelPill label={label} />);
+        const pill = screen.getByText(label === "FullData" ? "Full Data" : label).closest(".ui-badge-with-tooltip");
+        expect(pill).not.toBeNull();
+        const describedBy = pill!.getAttribute("aria-describedby");
+        expect(describedBy).toBeTruthy();
+        const description = document.getElementById(describedBy!);
+        expect(description).toHaveAttribute("role", "tooltip");
+        expect(description!.textContent).not.toBe("");
+      });
+    }
+  });
+
   it("Badge never applies a bare variant class without the base ui-badge class", () => {
     render(<Badge variant="warning">definition invalid</Badge>);
     const el = screen.getByText("definition invalid");
