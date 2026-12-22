@@ -44,6 +44,19 @@ async function main() {
     // Step 2: select the Table, open its Reports tab, see the real
     // automatic Inspection Report.
     await clickText(browser, "button", "orders_messy");
+
+    // QA Round 1, F5: Event Log/Reports must be visible, with no large
+    // dead area below the Table Navigator, at both common window sizes
+    // — captured here, with a Table selected (the state F5's own
+    // complaint was about), before switching tabs.
+    await browser.setWindowSize(1280, 800);
+    await within(browser, "Event Log and Reports");
+    await screenshot(browser, "f5-event-log-reports-visible-1280x800");
+    await browser.setWindowSize(1920, 1080);
+    await within(browser, "Event Log and Reports");
+    await screenshot(browser, "f5-event-log-reports-visible-1920x1080");
+    await browser.setWindowSize(1280, 1024); // restore for the rest of this script
+
     const reportsPanel = await within(browser, "Event Log and Reports");
     await clickText(reportsPanel, "button", "Reports");
     await waitText(reportsPanel, "button", "Inspection Report");

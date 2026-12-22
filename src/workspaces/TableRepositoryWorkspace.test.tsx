@@ -61,6 +61,28 @@ describe("TableRepositoryWorkspace", () => {
     expect(screen.queryByText("No Tables yet")).not.toBeInTheDocument();
   });
 
+  // QA Round 1, F5: Event Log/Reports moved directly under the Table
+  // Navigator, in the same narrow column, instead of full-width below
+  // the whole row (where it left a large dead area beside it and
+  // pushed Event Log/Reports out of view without scrolling).
+  it("places Event Log and Reports in the same column as the Table Navigator, directly beneath it", async () => {
+    const table = makeTable({ id: "t1" });
+    mockInvoke({ refresh_table_repository: [table], table_allowed_actions: makeAllowedActions(), open_table_event_log: { entries: [] } });
+    render(
+      <ToastProvider>
+        <TableRepositoryWorkspace />
+      </ToastProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: table.descriptive_metadata.table_name }));
+    const navigator = await screen.findByRole("navigation", { name: "Table Navigator" });
+    const eventLogReports = await screen.findByLabelText("Event Log and Reports");
+
+    const column = navigator.closest(".table-navigator-column");
+    expect(column).not.toBeNull();
+    expect(column).toContainElement(eventLogReports);
+  });
+
   // QA Round 1, F4: table.open_readonly now opens a real, visible,
   // distinctly-triggered view — not just a Toast coincidentally
   // identical to the already-shown selection panels.

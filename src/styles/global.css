@@ -171,6 +171,18 @@ textarea {
   flex-shrink: 0;
 }
 
+/* QA Round 1, F5: a column stacking the Table Navigator above the
+   Event Log/Reports panel, directly beneath it, instead of full-width
+   below the whole .ui-columns row where it left a large empty area
+   beside it and pushed Event Log/Reports out of view without
+   scrolling. No explicit width here — it's sized by its one
+   fixed-width child, .table-navigator, above. */
+.table-navigator-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
 /* Stage 5 item 9: a bare "Loading…" string rendered in default text color
  * reads as a forgotten debug placeholder — this is the one shared
  * treatment for every transient loading state app-wide (never a

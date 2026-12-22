@@ -106,7 +106,15 @@ export function TableRepositoryWorkspace() {
          present somewhere below the fold. */}
       {openReadonlyTable && <ReadOnlyTableView table={openReadonlyTable} onClose={() => setOpenReadonlyTable(null)} />}
       <div className="ui-columns">
-        <TableNavigator tables={tables} selectedTableId={selectedTableId} onSelect={handleSelect} onTablesChanged={setTables} />
+        {/* QA Round 1, F5: Event Log/Reports moved directly under the
+           Table Navigator in the same narrow column, instead of
+           full-width below the whole row — no large dead area beside
+           it, and both are visible together without scrolling. Content
+           and behavior of Event Log/Reports is unchanged. */}
+        <div className="table-navigator-column">
+          <TableNavigator tables={tables} selectedTableId={selectedTableId} onSelect={handleSelect} onTablesChanged={setTables} />
+          {selectedTableId && <EventLogReportsPanel tableId={selectedTableId} />}
+        </div>
         {selectedTableId && (
           <>
             <TableSummary tableId={selectedTableId} />
@@ -114,7 +122,6 @@ export function TableRepositoryWorkspace() {
           </>
         )}
       </div>
-      {selectedTableId && <EventLogReportsPanel tableId={selectedTableId} />}
     </div>
   );
 }
