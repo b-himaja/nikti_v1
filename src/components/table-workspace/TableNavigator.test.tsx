@@ -37,6 +37,19 @@ describe("TableNavigator", () => {
     expect(invokeMock).not.toHaveBeenCalled();
   });
 
+  // QA Round 2, R5(1): the outer <nav> landmark and the inner Panel region
+  // used to share the same accessible name ("Table Navigator"), which
+  // showed up as two identically-named landmarks to assistive tech. Only
+  // the <nav> should carry that name now; the visible heading is unchanged.
+  it("gives the nav landmark and its inner panel region distinct accessible names", () => {
+    render(<TableNavigator tables={[]} selectedTableId={null} onSelect={() => {}} onTablesChanged={() => {}} />);
+
+    expect(screen.getByRole("navigation", { name: "Table Navigator" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Table Navigator" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Table Navigator contents" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Table Navigator" })).toBeInTheDocument();
+  });
+
   it("calls table.search with the query and switches to Search Results with the real response", async () => {
     const searchResult = [makeTable({ id: "z", descriptive_metadata: { table_name: "matched", data_dictionary_id: null } })];
     invokeMock.mockResolvedValueOnce(searchResult);

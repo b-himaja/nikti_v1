@@ -92,7 +92,12 @@ export function TableNavigator({ tables, selectedTableId, onSelect, onTablesChan
 
   return (
     <nav aria-label="Table Navigator" className="table-navigator">
-      <Panel title="Table Navigator">
+      {/* QA Round 2, R5(1): the outer <nav> already supplies "Table Navigator"
+          as the landmark name; giving this Panel's own region the same
+          aria-label produced two same-named landmarks in a row. The visible
+          heading stays "Table Navigator" via `title` — only the accessible
+          name of this inner region differs. */}
+      <Panel title="Table Navigator" ariaLabel="Table Navigator contents">
         <form onSubmit={handleSearch}>
           <label htmlFor="table-search-input">Search tables</label>
           <input id="table-search-input" className={fieldControlClass} value={query} onChange={(event) => setQuery(event.target.value)} />
