@@ -7,6 +7,29 @@
 // built app and the real backend commands it calls.
 import { assert, byTestId, clickTestId, clickText, DEMO_CSV, screenshot, selectOptionContaining, setScreenshotScript, startSession, waitText, waitToast, within } from "./helpers.mjs";
 
+// QA Round 1, C1: polls a <select>'s real <option> list for one whose
+// visible text contains `text` — the concrete condition behind a fixed
+// pause inserted to let an async version-list fetch populate options
+// before `selectOptionContaining` reads them. Unlike waiting for a
+// non-empty *value*, this is still correct even when no option is
+// auto-selected (e.g. a Draft-only Recipe has no Active version yet).
+// Re-resolves the <select> fresh on every poll rather than holding a
+// single Element reference across the wait: selecting the Recipe just
+// before this is called can itself re-render (and so recreate) the
+// version <select>'s DOM node, which would otherwise make an
+// already-resolved reference go stale mid-wait.
+async function waitForOptionContaining(browser, container, selectorInContainer, text, { timeout = 5000 } = {}) {
+  await browser.waitUntil(
+    async () => {
+      const sel = await container.$(selectorInContainer);
+      if (!(await sel.isExisting())) return false;
+      const optionTexts = await browser.execute((node) => Array.from(node.options).map((o) => o.text), sel);
+      return optionTexts.some((t) => t.includes(text));
+    },
+    { timeout, timeoutMsg: `expected an <option> containing "${text}" to appear` },
+  );
+}
+
 setScreenshotScript("recipe-path");
 
 async function main() {
@@ -29,7 +52,7 @@ async function main() {
     // -> a new output Dataset B becomes active. This is the lineage
     // we'll promote (RECIPE_SYSTEM_DESIGN_SPEC.md ch.3).
     await clickTestId(datasetWorkspace, "dataset.transform.drop_duplicates");
-    await browser.pause(1000);
+    await waitToast(browser, "Duplicate rows removed.");
     datasetWorkspace = await within(browser, "Dataset Workspace");
     await screenshot(browser, "dataset-b-after-transform");
     console.log("Step 1 (dataset.transform.drop_duplicates -> Dataset B) OK.");
@@ -57,7 +80,6 @@ async function main() {
     // The snapshot list item itself is unambiguous.
     await waitText(bottomPanel, "li", "Dedupe Snapshot");
     await bottomPanel.scrollIntoView();
-    await browser.pause(400);
     await screenshot(browser, "snapshot-promoted");
     console.log("Step 2 (promote_recipe_from_dataset_lineage -> Project Recipe Snapshot) OK.");
     passed++;
@@ -77,7 +99,6 @@ async function main() {
     await clickTestId(bottomPanel, "recipe.duplicate");
     await waitToast(browser, "Created Recipe");
     await bottomPanel.scrollIntoView();
-    await browser.pause(400);
     await screenshot(browser, "recipe-duplicated");
     console.log("Step 3 (duplicate_project_recipe_snapshot -> Reusable Recipe, Draft 0.1.0) OK.");
     passed++;
@@ -105,18 +126,19 @@ async function main() {
     await clickText(bottomPanel2, "button", "Recipes");
     const recipeSelect = await bottomPanel2.$('select[aria-label="Select recipe to apply"]');
     await selectOptionContaining(recipeSelect, "Dedupe Recipe");
-    await browser.pause(300);
+    // Not a non-empty-value wait (C1's usual replacement): no version
+    // is auto-selected yet at this point — the Recipe is still Draft
+    // only, so there's genuinely no Active version for the real
+    // auto-select effect to pick. The real condition is the option
+    // itself existing once the async version-list fetch resolves.
+    await waitForOptionContaining(browser, bottomPanel2, 'select[aria-label="Recipe version"]', "0.1.0");
     const versionSelect = await bottomPanel2.$('select[aria-label="Recipe version"]');
     await selectOptionContaining(versionSelect, "0.1.0");
-    await browser.pause(300);
     await bottomPanel2.scrollIntoView();
-    await browser.pause(400);
     await screenshot(browser, "recipe-draft-version-selected");
     await clickTestId(bottomPanel2, "recipe.validate_and_release");
-    await browser.pause(500);
     await waitToast(browser, "Recipe version released");
     await bottomPanel2.scrollIntoView();
-    await browser.pause(400);
     await screenshot(browser, "recipe-validated-and-released");
     console.log("Step 5 (validate_recipe_definition + release_recipe_version -> Active 1.0.0) OK.");
     passed++;
@@ -136,7 +158,9 @@ async function main() {
       "orders second target",
     );
     await clickTestId(datasetWorkspace, "dataset.duplicate");
-    await browser.pause(1000);
+    // Matched without the message's own embedded quote characters — see
+    // additional-paths.mjs's identical comment on this exact gotcha.
+    await waitToast(browser, "orders second target");
     datasetWorkspace = await within(browser, "Dataset Workspace");
     await screenshot(browser, "dataset-c-second-target");
     console.log("Step 6 (dataset.duplicate -> Dataset C, a second independent target) OK.");
@@ -151,13 +175,10 @@ async function main() {
     await applyButton.waitForExist({ timeout: 10000 });
     assert(await applyButton.isEnabled(), "recipe.apply must be enabled once the version is real and Active");
     await bottomPanel3.scrollIntoView();
-    await browser.pause(400);
     await screenshot(browser, "recipe-apply-ready");
     await clickTestId(bottomPanel3, "recipe.apply");
-    await browser.pause(1000);
     await waitToast(browser, "Recipe applied");
     await bottomPanel3.scrollIntoView();
-    await browser.pause(400);
     await screenshot(browser, "recipe-applied-dataset-d");
     console.log("Step 7 (apply_recipe -> new output Dataset D) OK.");
     passed++;
@@ -167,18 +188,27 @@ async function main() {
     // Recipe -> Dataset C -> Dataset D) is traceable end to end.
     datasetWorkspace = await within(browser, "Dataset Workspace");
     await clickTestId(datasetWorkspace, "dataset.generate_lineage_report");
-    await browser.pause(1000);
+    await waitToast(browser, "Lineage Report generated.");
     const bottomPanel4 = await within(browser, "Project Bottom Panel");
     await clickText(bottomPanel4, "button", "Dataset Reports");
     await waitText(bottomPanel4, "button", "Lineage:");
     await clickText(bottomPanel4, "button", "Lineage:");
     const reportViewer = await within(browser, "Report Viewer");
     await (await waitText(reportViewer, "h2", "Lineage Report")).scrollIntoView();
-    // Stage 6 item 4: see golden-path.mjs's identical step for why —
-    // the Lineage Graph's async node-name resolution (now doubled: the
-    // graph and the details table both resolve the same ids) can still
-    // be reflowing right after scrollIntoView.
-    await browser.pause(500);
+    // QA Round 1, C1: see golden-path.mjs's identical step for why —
+    // the Lineage Graph's async node-name resolution (Stage 6 item 4's
+    // own doc comment — now doubled, the graph and the details table
+    // both resolve the same ids) can still be reflowing right after
+    // scrollIntoView. The concrete condition behind the old fixed
+    // settle pause: wait for a real node's name to actually resolve.
+    // Checked via plain textContent, not a `waitText`/strict-selector
+    // lookup — see golden-path.mjs's identical fix for why more than
+    // one match (and a viewer-wide search) is expected here.
+    const lineageGraphSvg = await reportViewer.$('[aria-label="Lineage Graph"]');
+    await browser.waitUntil(async () => browser.execute((svg) => svg.textContent.includes("orders_messy"), lineageGraphSvg), {
+      timeout: 10000,
+      timeoutMsg: "expected a Lineage Graph node's real name to resolve",
+    });
     await (await waitText(reportViewer, "h2", "Lineage Report")).scrollIntoView();
     await screenshot(browser, "lineage-report-open");
     console.log("Step 8 (dataset.generate_lineage_report, opened) OK.");

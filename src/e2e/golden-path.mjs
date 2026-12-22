@@ -2,7 +2,16 @@
 // driven end to end through the real app via WebDriver. Every assertion
 // here is against real DOM content returned by the real built app and
 // the real backend commands it calls — nothing mocked.
-import { assert, byText, clickEl, clickTestId, clickText, DEMO_CSV, screenshot, selectOptionContaining, setScreenshotScript, startSession, waitTestId, waitText, within } from "./helpers.mjs";
+import { assert, byText, clickEl, clickTestId, clickText, DEMO_CSV, screenshot, selectOptionContaining, setScreenshotScript, startSession, waitTestId, waitText, waitToast, within } from "./helpers.mjs";
+
+// QA Round 1, C1: waits until a real <select>'s value is no longer the
+// placeholder empty string — the concrete condition behind every
+// former "let the version auto-select effect run" fixed pause below.
+async function waitForSelectValue(selectEl, { timeout = 5000 } = {}) {
+  await selectEl.waitUntil(async function () {
+    return (await this.getValue()) !== "";
+  }, { timeout, timeoutMsg: "expected the <select> to auto-populate a non-empty value" });
+}
 
 setScreenshotScript("golden-path");
 
@@ -25,7 +34,16 @@ async function main() {
     // constant across every view/tab — before the fix, an empty view
     // ("No Tables in this view.") was visibly narrower than one showing
     // a real row, resizing the whole column on every tab switch.
-    const tableNav = await within(browser, "Table Navigator");
+    //
+    // Selected by its `.table-navigator` class, not `within(..., "Table
+    // Navigator")`: the outer <nav> and the Panel it wraps both carry
+    // that exact aria-label (a pre-existing duplicate-landmark naming
+    // issue, unrelated to this task's findings — see
+    // TableNavigator.tsx's <nav> and Panel's own aria-label default),
+    // so a strict aria-label lookup resolves to two elements. The class
+    // is unique and already added for this exact width check.
+    const tableNav = await browser.$(".table-navigator");
+    await tableNav.waitForExist({ timeout: 10000 });
     const viewTabs = ["All Available Tables", "Recent Tables", "Archived Tables", "Registered/Unavailable Tables", "Search Results"];
     const widths = [];
     for (const viewName of viewTabs) {
@@ -95,10 +113,11 @@ async function main() {
     // Quality Ruleset (Active)".
     const datasetWorkspace = await within(browser, "Dataset Workspace");
     const validationRulesetSelect = await datasetWorkspace.$('select[aria-label="Validation Ruleset for dataset.run_validation"]');
+    const validationVersionSelect = await datasetWorkspace.$('select[aria-label="Validation Ruleset Version for dataset.run_validation"]');
     await selectOptionContaining(validationRulesetSelect, "Orders Quality Ruleset");
-    await browser.pause(500); // let the version auto-select effect run
+    await waitForSelectValue(validationVersionSelect); // the real condition behind the old "let the version auto-select effect run" pause
     await clickTestId(datasetWorkspace, "dataset.run_validation");
-    await browser.pause(1000);
+    await waitToast(browser, "Validation complete.");
     await screenshot(browser, "validation-run");
     console.log("Step 4 (dataset.run_validation) OK.");
     passed++;
@@ -107,10 +126,11 @@ async function main() {
     // item 5 commit for why): run Analysis BEFORE the dedupe too, so two
     // genuinely different Analysis Reports exist later for Compare.
     const analysisRulesetSelect = await datasetWorkspace.$('select[aria-label="Analysis Ruleset for dataset.run_analysis"]');
+    const analysisVersionSelect = await datasetWorkspace.$('select[aria-label="Analysis Ruleset Version for dataset.run_analysis"]');
     await selectOptionContaining(analysisRulesetSelect, "Orders Distribution Ruleset");
-    await browser.pause(500);
+    await waitForSelectValue(analysisVersionSelect);
     await clickTestId(datasetWorkspace, "dataset.run_analysis");
-    await browser.pause(1000);
+    await waitToast(browser, "Analysis complete.");
     await screenshot(browser, "analysis-run-before-dedupe");
     console.log("Step 4b (dataset.run_analysis, before dedupe) OK.");
     passed++;
@@ -135,7 +155,7 @@ async function main() {
     // Step 6: dataset.transform.drop_duplicates — removes the 6 real
     // deliberate exact-duplicate rows, producing a new output Dataset.
     await clickTestId(datasetWorkspace, "dataset.transform.drop_duplicates");
-    await browser.pause(1000);
+    await waitToast(browser, "Duplicate rows removed.");
     await screenshot(browser, "dedupe-run");
     // QA Round 1, F15: the automatic Audit Report this transform
     // generates server-side used to be structurally unreachable from
@@ -148,30 +168,41 @@ async function main() {
     // Step 7: dataset.run_analysis again, now on the deduped Dataset —
     // the second of the two comparable Analysis Reports.
     const analysisRulesetSelect2 = await datasetWorkspace.$('select[aria-label="Analysis Ruleset for dataset.run_analysis"]');
+    const analysisVersionSelect2 = await datasetWorkspace.$('select[aria-label="Analysis Ruleset Version for dataset.run_analysis"]');
     await selectOptionContaining(analysisRulesetSelect2, "Orders Distribution Ruleset");
-    await browser.pause(500);
+    await waitForSelectValue(analysisVersionSelect2);
     await clickTestId(datasetWorkspace, "dataset.run_analysis");
-    await browser.pause(1000);
+    await waitToast(browser, "Analysis complete.");
     await screenshot(browser, "analysis-run-after-dedupe");
     console.log("Step 7 (dataset.run_analysis, after dedupe) OK.");
     passed++;
 
     // Step 8: dataset.generate_lineage_report, open it.
     await clickTestId(datasetWorkspace, "dataset.generate_lineage_report");
-    await browser.pause(1000);
+    await waitToast(browser, "Lineage Report generated.");
     await clickText(bottomPanel, "button", "Dataset Reports");
     await waitText(bottomPanel, "button", "Lineage:");
     await clickText(bottomPanel, "button", "Lineage:");
     const reportViewer3 = await within(browser, "Report Viewer");
     await (await waitText(reportViewer3, "h2", "Lineage Report")).scrollIntoView();
-    // Stage 6 item 4: the Lineage Graph resolves each node's real name
-    // asynchronously (same ObjectRef mechanism the existing details
-    // table already used) — now doubled (graph + details both resolve
-    // the same ids), the reflow once they settle can still be in
-    // progress right after scrollIntoView. A short settle pause plus a
-    // second scrollIntoView keeps the screenshot/assertions below from
-    // racing that reflow.
-    await browser.pause(500);
+    // QA Round 1, C1: the Lineage Graph resolves each node's real name
+    // asynchronously (Stage 6 item 4's own doc comment — now doubled,
+    // graph + details both resolve the same ids), so the reflow once
+    // they settle can still be in progress right after scrollIntoView.
+    // The concrete condition behind the old fixed settle pause: wait
+    // for the real node name this script already knows (the imported
+    // Table) to actually resolve somewhere in the graph, then scroll
+    // again — a graph node label resolved, not a guessed duration.
+    // Checked via plain textContent, not a `waitText`/strict-selector
+    // lookup: more than one graph node can legitimately resolve to a
+    // name containing "orders_messy" (e.g. a Dataset named after its
+    // source Table), and a search across the whole Report Viewer also
+    // matches the details table below, which resolves the same ids.
+    const lineageGraphSvg = await reportViewer3.$('[aria-label="Lineage Graph"]');
+    await browser.waitUntil(async () => browser.execute((svg) => svg.textContent.includes("orders_messy"), lineageGraphSvg), {
+      timeout: 10000,
+      timeoutMsg: "expected a Lineage Graph node's real name to resolve",
+    });
     await (await waitText(reportViewer3, "h2", "Lineage Report")).scrollIntoView();
     await screenshot(browser, "lineage-report-open");
     await clickText(reportViewer3, "button", "Close");
@@ -196,7 +227,9 @@ async function main() {
     const compareButton = await byText(bottomPanel, "button", "Compare Selected Reports");
     assert(await compareButton.isEnabled(), "Compare Selected Reports must be enabled once two same-kind reports are ticked");
     await clickEl(compareButton);
-    await browser.pause(1000);
+    // QA Round 1, C1: no fixed pause needed — `within()` already waits
+    // for the "Report Viewer" region to exist, and `waitText` below
+    // already polls for its real content.
     const reportViewer4 = await within(browser, "Report Viewer");
     await (await waitText(reportViewer4, "h2", "Comparison Report")).scrollIntoView();
     await screenshot(browser, "comparison-report-open");
