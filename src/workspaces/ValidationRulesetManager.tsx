@@ -278,6 +278,9 @@ export function ValidationRulesetManager() {
                 ))}
               </select>
             </label>
+            {/* QA Round 1, C4: not primary — Stage 6 item 2's "one
+               primary button per screen" rule (commit 941f3e4); this
+               screen's one primary action is ruleset.create. */}
             <Button
               testId="ruleset.confirm_import"
               disabled={!selectedImportMode}
@@ -398,6 +401,9 @@ export function ValidationRulesetManager() {
               Failure message
               <input className={fieldControlClass} aria-label="Rule failure message" value={failureMessage} onChange={(e) => setFailureMessage(e.target.value)} />
             </label>
+            {/* QA Round 1, C4: not primary — Stage 6 item 2's "one
+               primary button per screen" rule (commit 941f3e4); this
+               screen's one primary action is ruleset.create. */}
             <Button
               testId="ruleset.add_rule"
               disabled={!ruleName || !parametersJson}

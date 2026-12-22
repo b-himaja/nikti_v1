@@ -267,6 +267,9 @@ export function AnalysisRulesetManager() {
               Description
               <input className={fieldControlClass} aria-label="Procedure description" value={description} onChange={(e) => setDescription(e.target.value)} />
             </label>
+            {/* QA Round 1, C4: not primary — Stage 6 item 2's "one
+               primary button per screen" rule (commit 941f3e4); this
+               screen's one primary action is ruleset.create. */}
             <Button
               testId="ruleset.add_procedure"
               disabled={!procedureName || !parametersJson}
