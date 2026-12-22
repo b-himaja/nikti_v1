@@ -83,4 +83,20 @@ describe("TableNavigator", () => {
     expect(screen.getByText("42")).toBeInTheDocument();
     expect(screen.queryByText("1700000000000")).not.toBeInTheDocument();
   });
+
+  // QA Round 1, F3: the selected Table row must be visibly marked, not
+  // just carry `aria-current` on a button buried inside one of its
+  // cells with nothing styling it.
+  it("marks the selected Table's row with aria-current, and only that row", () => {
+    const tables = [
+      makeTable({ id: "a", descriptive_metadata: { table_name: "orders", data_dictionary_id: null } }),
+      makeTable({ id: "b", descriptive_metadata: { table_name: "customers", data_dictionary_id: null } }),
+    ];
+    render(<TableNavigator tables={tables} selectedTableId="b" onSelect={() => {}} onTablesChanged={() => {}} />);
+
+    const rows = screen.getByRole("table").querySelectorAll("tbody tr");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveAttribute("aria-current", "false");
+    expect(rows[1]).toHaveAttribute("aria-current", "true");
+  });
 });

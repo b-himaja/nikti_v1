@@ -120,6 +120,18 @@
   color: var(--color-text-secondary);
 }
 
+/* QA Round 1, F3: the selected row needs to read as selected at a
+   glance — a left border (shape) plus bold first-cell text (weight),
+   not a background tint alone, which can be too subtle to notice or
+   rely on for anyone with low color contrast sensitivity. */
+.ui-table tbody tr[aria-current="true"] {
+  background: var(--surface-2);
+  box-shadow: inset 3px 0 0 var(--color-accent);
+}
+.ui-table tbody tr[aria-current="true"] td:first-child {
+  font-weight: 600;
+}
+
 /* ---- Badge / StatusPill ---- */
 .ui-badge {
   display: inline-flex;

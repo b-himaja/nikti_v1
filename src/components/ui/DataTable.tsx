@@ -20,6 +20,13 @@ interface Props<Row> {
   rowKey: (row: Row, index: number) => string;
   compact?: boolean;
   emptyMessage?: string;
+  /** QA Round 1, F3: no prior version of this component had any
+   * selected-row hook at all — a caller's own `aria-current` on a
+   * button INSIDE a cell (e.g. the Table Navigator's row button) is
+   * invisible to sighted users, since no CSS targets it and it isn't on
+   * the row. Marks the row itself, both semantically (aria-current) and
+   * visually (shape/weight, not color alone — see ui.css). */
+  isRowSelected?: (row: Row, index: number) => boolean;
 }
 
 /** §6.10's table rules generalized into one reusable component: header
@@ -28,7 +35,7 @@ interface Props<Row> {
  * this component doesn't invent a missing-value convention, each caller
  * passes it explicitly since only the caller knows what "missing" means
  * for that column). */
-export function DataTable<Row>({ ariaLabel, columns, rows, rowKey, compact, emptyMessage }: Props<Row>) {
+export function DataTable<Row>({ ariaLabel, columns, rows, rowKey, compact, emptyMessage, isRowSelected }: Props<Row>) {
   return (
     <div className="ui-table-wrap">
       <table aria-label={ariaLabel} className={`ui-table${compact ? " ui-table--compact" : ""}`}>
@@ -43,7 +50,7 @@ export function DataTable<Row>({ ariaLabel, columns, rows, rowKey, compact, empt
         </thead>
         <tbody>
           {rows.map((row, index) => (
-            <tr key={rowKey(row, index)}>
+            <tr key={rowKey(row, index)} {...(isRowSelected ? { "aria-current": isRowSelected(row, index) } : {})} className={isRowSelected?.(row, index) ? "ui-table__row--selected" : undefined}>
               {columns.map((c) => (
                 <td key={c.key} className={c.numeric ? "ui-table__numeric" : undefined}>
                   {c.render(row, index)}

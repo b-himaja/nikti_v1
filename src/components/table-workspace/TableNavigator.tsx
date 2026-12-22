@@ -113,6 +113,7 @@ export function TableNavigator({ tables, selectedTableId, onSelect, onTablesChan
           rows={visible}
           rowKey={(t) => t.id}
           emptyMessage="No Tables in this view."
+          isRowSelected={(t) => t.id === selectedTableId}
         />
       </Panel>
     </nav>
