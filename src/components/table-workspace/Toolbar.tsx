@@ -89,8 +89,6 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
     }
   }
 
-  const noSelection = !tableId;
-
   // Stage 2A item 1: the dialog shows both CSV and Excel files (so a
   // user who picks an Excel file gets an honest, specific message
   // rather than the picker silently hiding that option), but only a
@@ -181,7 +179,6 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
         <>
       <Button
         testId="table.reimport_as_new"
-        disabled={noSelection}
         onClick={async () => {
           if (!tableId) return;
           const path = await pickDataFilePath();
@@ -198,7 +195,7 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
       </Button>
       <Button
         testId="table.open_readonly"
-        disabled={noSelection || !allowed?.open_readonly}
+        disabled={!allowed?.open_readonly}
         disabledReason={allowed && !allowed.open_readonly ? "Not allowed for this Table's current state" : undefined}
         onClick={() =>
           tableId &&
@@ -215,7 +212,7 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
       >
         Open Read-Only
       </Button>
-      <Button testId="table.open_dictionary" disabled={noSelection} onClick={() => tableId && run(() => "Data Dictionary is not yet available for this Table.", () => openTableDictionary(tableId))}>
+      <Button testId="table.open_dictionary" onClick={() => tableId && run(() => "Data Dictionary is not yet available for this Table.", () => openTableDictionary(tableId))}>
         Open Data Dictionary
       </Button>
       <select className={fieldControlClass} aria-label="Target project" data-testid="table.load_into_project.target" value={selectedProjectId} onChange={(e) => setSelectedProjectId(e.target.value)}>
@@ -228,7 +225,7 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
       </select>
       <Button
         testId="table.load_into_project"
-        disabled={noSelection || !allowed?.load_into_project || !selectedProjectId}
+        disabled={!allowed?.load_into_project || !selectedProjectId}
         disabledReason={allowed && !allowed.load_into_project ? "Not allowed for this Table's current state" : undefined}
         onClick={async () => {
           if (!tableId || !selectedProjectId) return;
@@ -245,7 +242,7 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
       </Button>
       <Button
         testId="table.create_project_from_table"
-        disabled={noSelection || !allowed?.load_into_project}
+        disabled={!allowed?.load_into_project}
         disabledReason={allowed && !allowed.load_into_project ? "Not allowed for this Table's current state" : undefined}
         onClick={async () => {
           if (!tableId) return;
@@ -272,7 +269,7 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
       </Button>
       <Button
         testId="table.route_validation"
-        disabled={noSelection || !allowed?.route_validation}
+        disabled={!allowed?.route_validation}
         disabledReason={allowed && !allowed.route_validation ? "Not allowed for this Table's current state" : undefined}
         onClick={() => tableId && run(() => "Opened the Validation Ruleset Manager.", () => routeTableValidation(tableId, null))}
       >
@@ -280,7 +277,7 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
       </Button>
       <Button
         testId="table.route_analysis"
-        disabled={noSelection || !allowed?.route_analysis}
+        disabled={!allowed?.route_analysis}
         disabledReason={allowed && !allowed.route_analysis ? "Not allowed for this Table's current state" : undefined}
         onClick={() => tableId && run(() => "Opened the Analysis Ruleset Manager.", () => routeTableAnalysis(tableId, null))}
       >
@@ -288,7 +285,7 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
       </Button>
       <Button
         testId="table.archive"
-        disabled={noSelection || !allowed?.archive}
+        disabled={!allowed?.archive}
         disabledReason={allowed && !allowed.archive ? "Not allowed for this Table's current state" : undefined}
         onClick={() => tableId && run((result) => `Archived "${tableName(result) ?? "Table"}".`, () => archiveTable(tableId))}
       >
@@ -296,16 +293,16 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
       </Button>
       <Button
         testId="table.restore"
-        disabled={noSelection || !allowed?.restore}
+        disabled={!allowed?.restore}
         disabledReason={allowed && !allowed.restore ? "Not allowed for this Table's current state" : undefined}
         onClick={() => tableId && run((result) => `Restored "${tableName(result) ?? "Table"}".`, () => restoreTable(tableId))}
       >
         Restore
       </Button>
-      <Button testId="table.retry_availability_check" disabled={noSelection} onClick={() => tableId && run(() => "Availability check complete.", () => retryTableAvailabilityCheck(tableId))}>
+      <Button testId="table.retry_availability_check" onClick={() => tableId && run(() => "Availability check complete.", () => retryTableAvailabilityCheck(tableId))}>
         Retry Availability Check
       </Button>
-      <Button testId="table.copy_id" disabled={noSelection} onClick={() => tableId && run(() => "Table ID copied.", () => copyTableId(tableId))}>
+      <Button testId="table.copy_id" onClick={() => tableId && run(() => "Table ID copied.", () => copyTableId(tableId))}>
         Copy Table ID
       </Button>
         </>
