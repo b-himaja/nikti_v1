@@ -259,6 +259,38 @@ mod tests {
         assert_eq!(persisted.report_refs().len(), 0, "the persisted Dataset agrees — no stray ref written on the failure path either");
     }
 
+    /// QA Round 2, R2: the failure is no longer `eprintln!`-only — the
+    /// real outcome is carried on the returned `TransformationResult`,
+    /// and one further, separate Project Operation Log entry (never a
+    /// mutation of an already-appended one, INV-004/005) records the
+    /// factual reason, resolvable by a UI that wants to show a notice.
+    #[tokio::test]
+    async fn run_transformation_carries_audit_report_failure_on_the_result_and_logs_it() {
+        let h = Harness::new();
+        let (project, _table, dataset) = setup(&h).await;
+        h.report_repo.set_fail_audit_report_registration(true);
+        let log_len_before = h.project_repo.get(project.id()).await.unwrap().unwrap().operation_log().entries().len();
+
+        let result = project_workspace::run_transformation(&h.dataset_repo, &h.project_repo, &h.report_repo, &h.content_store, dataset.id(), vec![TransformationOperation::DropColumns { columns: vec!["amount".to_string()] }], 4_000, "tester".to_string())
+            .await
+            .unwrap();
+
+        match &result.audit_report {
+            crate::types::AuditReportOutcome::NotGenerated { reason } => assert!(!reason.is_empty(), "a real cause, never an empty/invented one"),
+            other => panic!("expected NotGenerated, got {other:?}"),
+        }
+
+        let project_after = h.project_repo.get(project.id()).await.unwrap().unwrap();
+        let entries = project_after.operation_log().entries();
+        // One entry for the transformation step itself, plus one further,
+        // separate entry for the audit-report failure — never a mutation
+        // of the step entry already appended above.
+        assert_eq!(entries.len(), log_len_before + 2, "the transformation step's own entry, plus one further append for the audit failure");
+        let failure_entry = entries.last().expect("at least one entry");
+        assert!(failure_entry.operation().starts_with("audit_report_not_generated:"), "a factual label, no evaluative wording");
+        assert_eq!(failure_entry.dataset_id(), result.dataset.id(), "tagged with the real output Dataset");
+    }
+
     #[tokio::test]
     async fn pending_plan_save_load_and_run_happy_path() {
         let h = Harness::new();

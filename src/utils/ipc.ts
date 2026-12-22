@@ -182,12 +182,11 @@ export function analysePython(
   return invoke("analyse_python", { tableId, rulesetId, backend });
 }
 
-// `transform_dataset`/`apply_recipe` return types corrected to `Dataset`
-// — `commands::transform_dataset`/`commands::apply_recipe` both really
-// return `Result<Dataset, CommandError>` (project_workspace.rs), this
-// was `unknown` only because this file predates the Project Workspace
-// backend task; `Dataset` is now defined below, so this can be accurate.
-export function transformDataset(datasetId: string, operation: TransformationOperation): Promise<Dataset> {
+// QA Round 2, R2: return type widened from a bare `Dataset` to
+// `TransformationResult` — the command now also carries the real
+// outcome of the automatic Audit Report attempt (see `AuditReportOutcome`
+// above) instead of only ever logging a failure to stderr.
+export function transformDataset(datasetId: string, operation: TransformationOperation): Promise<TransformationResult> {
   return invoke("transform_dataset", { datasetId, operation });
 }
 
@@ -206,7 +205,7 @@ export function transformDatasetMany(
 
 // ADR 0011 / Stage 4A ch.10-11: `recipe_version_id` is now required —
 // only an Active, released version may execute (enforced server-side).
-export function applyRecipe(datasetId: string, recipeId: string, recipeVersionId: string): Promise<Dataset> {
+export function applyRecipe(datasetId: string, recipeId: string, recipeVersionId: string): Promise<TransformationResult> {
   return invoke("apply_recipe", { datasetId, recipeId, recipeVersionId });
 }
 
@@ -557,6 +556,38 @@ export type RegistrationOutcome =
   | { RegisteredButUnavailable: { report_id: string; reason: string } }
   | { Idempotent: { report_id: string } };
 
+// `nikti_core::types::AuditReportOutcome`
+// (crates/nikti-core/src/types/report_audit.rs) — QA Round 2, R2: the
+// real outcome of the automatic Audit Report attempt that always
+// follows a successful transform/apply-recipe/run-plan, carried
+// alongside the output Dataset instead of only ever reaching stderr.
+// Mixed unit/struct-variant enum, same serde convention as
+// `DictionaryNavigation` above: the unit variant is a bare string, the
+// struct variants are wrapped under their own name.
+export type AuditReportOutcome =
+  | "NotApplicable"
+  | { Generated: { report_id: string } }
+  | { NotGenerated: { reason: string } };
+
+// `nikti_core::types::TransformationResult` — the real return shape of
+// `transform_dataset`/`apply_recipe`/`run_pending_plan` as of QA Round
+// 2, R2 (was a bare `Dataset`).
+export interface TransformationResult {
+  dataset: Dataset;
+  audit_report: AuditReportOutcome;
+}
+
+// QA Round 2, R2: the real reason a transformation's own, always-attempted
+// Audit Report was not generated — `null` for every other outcome
+// (`Generated`, or `NotApplicable` when zero operations ran), so a
+// successful attempt never shows a stale notice. Shared by every UI
+// entry point that can produce a `TransformationResult` (direct
+// transforms, Apply Recipe, Run Plan) so the notice logic lives once.
+export function auditFailureReason(outcome: AuditReportOutcome): string | null {
+  if (typeof outcome === "string") return null;
+  return "NotGenerated" in outcome ? outcome.NotGenerated.reason : null;
+}
+
 // `nikti_core::commands::table_workspace::DictionaryNavigation` — mixed
 // unit/struct-variant enum: serde serializes the unit variant as a bare
 // string and the struct variant wrapped under its name.
@@ -722,7 +753,7 @@ export function loadPendingPlan(planId: string): Promise<PendingTransformationPl
   return invoke("load_pending_plan", { planId });
 }
 
-export function runPendingPlan(planId: string): Promise<Dataset> {
+export function runPendingPlan(planId: string): Promise<TransformationResult> {
   return invoke("run_pending_plan", { planId });
 }
 

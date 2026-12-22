@@ -1,14 +1,26 @@
 import { useEffect, useState } from "react";
 
 import { duplicateDataset, generateLineageReport, listAnalysisRulesetVersions, listAnalysisRulesets, listValidationRulesetVersions, listValidationRulesets, runAnalysisOnDataset, runValidationOnDataset, transformDataset } from "../../utils/ipc";
-import type { AnalysisRulesetSummary, AnalysisRulesetVersionSummary, ColumnDef, Dataset, RegistrationOutcome, ValidationRulesetSummary, ValidationRulesetVersionSummary } from "../../utils/ipc";
+import type { AnalysisRulesetSummary, AnalysisRulesetVersionSummary, ColumnDef, Dataset, RegistrationOutcome, TransformationResult, ValidationRulesetSummary, ValidationRulesetVersionSummary } from "../../utils/ipc";
 import { useUiStore } from "../../store/uiStore";
-import { Button, DataTable, EmptyState, fieldControlClass, IdChip, Panel, Toolbar, useToast, usePendingGuard } from "../ui";
+import { Button, DataTable, EmptyState, fieldControlClass, IdChip, Notice, Panel, Toolbar, useToast, usePendingGuard } from "../ui";
 import type { DataTableColumn } from "../ui";
 
 interface Props {
   dataset: Dataset | null;
   onDatasetChange: (dataset: Dataset) => void;
+  // QA Round 2, R2: the one shared handler (lifted to ProjectWorkspace,
+  // the same place `activeDataset` itself lives) for every action that
+  // can return a `TransformationResult` — sets the new active Dataset
+  // and, when the Audit Report wasn't generated, the notice naming why.
+  // Shared with ProjectBottomPanel's Apply Recipe and PendingPlanPanel's
+  // Run Plan so the same notice appears regardless of which panel ran
+  // the transformation.
+  onTransformationResult: (result: TransformationResult) => void;
+  // `datasetId` of the Dataset the notice (if any) belongs to, and the
+  // notice text itself — `null`/absent whenever there is nothing to show
+  // for the currently displayed Dataset.
+  auditNotice: { datasetId: string; reason: string } | null;
   onOpenExportDialog: () => void;
   onReportRegistered: (reportId: string) => void;
   // QA Round 1, F10/F11/F12: every button below that mutates the Project
@@ -52,7 +64,7 @@ const SCHEMA_COLUMNS: DataTableColumn<ColumnDef>[] = [
 // Stage 5 item 3: plain-language button labels (the command name
 // survives only as `data-testid`), real success/error Toasts instead of
 // a raw-JSON debug line.
-export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog, onReportRegistered, onProjectRefresh }: Props) {
+export function DatasetWorkspace({ dataset, onDatasetChange, onTransformationResult, auditNotice, onOpenExportDialog, onReportRegistered, onProjectRefresh }: Props) {
   const [duplicateName, setDuplicateName] = useState("");
   const [dropColumn, setDropColumn] = useState("");
   const [validationRulesets, setValidationRulesets] = useState<ValidationRulesetSummary[]>([]);
@@ -141,6 +153,12 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
     <section aria-label="Dataset Workspace">
       <h2>{dataset.name}</h2>
 
+      {auditNotice && auditNotice.datasetId === dataset.id && (
+        <Notice kind="warning" ariaLabel="Audit Report not generated">
+          Audit report not generated: {auditNotice.reason}
+        </Notice>
+      )}
+
       <Panel ariaLabel="Dataset Metadata">
         <dl>
           <dt>Identifier</dt>
@@ -193,7 +211,7 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
           onClick={async () => {
             const column = dropColumn;
             const result = await run(`Dropped column "${column}".`, () => transformDataset(dataset.id, { DropColumns: { columns: [column] } }));
-            if (result) onDatasetChange(result as Dataset);
+            if (result) onTransformationResult(result as TransformationResult);
           }}
         >
           Drop Column
@@ -204,7 +222,7 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
           disabled={busy}
           onClick={async () => {
             const result = await run("Row numbers generated.", () => transformDataset(dataset.id, { GenerateRowNumber: { output_col: null, start: 1 } }));
-            if (result) onDatasetChange(result as Dataset);
+            if (result) onTransformationResult(result as TransformationResult);
           }}
         >
           Generate Row Numbers
@@ -217,7 +235,7 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
           disabled={busy}
           onClick={async () => {
             const result = await run("Duplicate rows removed.", () => transformDataset(dataset.id, { DropDuplicates: { subset: null } }));
-            if (result) onDatasetChange(result as Dataset);
+            if (result) onTransformationResult(result as TransformationResult);
           }}
         >
           Remove Duplicate Rows

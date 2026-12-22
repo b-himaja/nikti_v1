@@ -49,7 +49,7 @@ pub use purged_ref::PurgedRef;
 pub use recipe::{DatasetBinding, Recipe, RecipeDefinitionStatus, RecipeError, RecipeState, RecipeStep, RecipeVersion, RecipeVersionState};
 pub use report::{Report, ReportKind};
 pub use report_analysis::AnalysisReport;
-pub use report_audit::{AuditContent, AuditReport, AuditStep};
+pub use report_audit::{AuditContent, AuditReport, AuditReportOutcome, AuditStep, TransformationResult};
 pub use report_inspection::InspectionReport;
 pub use report_comparison::{structural_diff, ComparisonContent, ComparisonOutcome, ComparisonReport, DiffEntry};
 pub use report_lineage::{LineageContent, LineageEdge, LineageNode, LineageReport, ProvenanceInconsistency};

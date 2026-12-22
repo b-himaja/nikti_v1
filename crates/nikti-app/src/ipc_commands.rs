@@ -33,7 +33,8 @@ use nikti_core::types::common::{
 };
 use nikti_core::types::{
     AnalysisReport, Dataset, InspectionReport, PendingTransformationPlan, Project, Recipe,
-    RegistrationOutcome, ReportKind, Table, TableEventLog, TransformationOperation, ValidationReport,
+    RegistrationOutcome, ReportKind, Table, TableEventLog, TransformationOperation,
+    TransformationResult, ValidationReport,
 };
 
 /// Part H: "Only if policy allows" for opening an Archived Table
@@ -147,7 +148,7 @@ pub async fn transform_dataset(
     content_store: tauri::State<'_, ParquetContentStore>,
     dataset_id: DatasetId,
     operation: TransformationOperation,
-) -> Result<Dataset, String> {
+) -> Result<TransformationResult, String> {
     commands::transform_dataset(dataset_repo.inner(), project_repo.inner(), report_repo.inner(), content_store.inner(), dataset_id, operation, now_ms(), CURRENT_USER.to_string())
         .await
         .map_err(|e| e.to_string())
@@ -171,7 +172,7 @@ pub async fn apply_recipe(
     dataset_id: DatasetId,
     recipe_id: RecipeId,
     recipe_version_id: Uuid,
-) -> Result<Dataset, String> {
+) -> Result<TransformationResult, String> {
     commands::apply_recipe(dataset_repo.inner(), project_repo.inner(), knowledge_repo.inner(), report_repo.inner(), content_store.inner(), dataset_id, recipe_id, recipe_version_id, now_ms(), CURRENT_USER.to_string())
         .await
         .map_err(|e| e.to_string())
@@ -546,7 +547,7 @@ pub async fn run_pending_plan(
     report_repo: tauri::State<'_, InMemoryReportRepository>,
     content_store: tauri::State<'_, ParquetContentStore>,
     plan_id: LogEntryId,
-) -> Result<Dataset, String> {
+) -> Result<TransformationResult, String> {
     commands::run_pending_plan(plan_repo.inner(), dataset_repo.inner(), project_repo.inner(), report_repo.inner(), content_store.inner(), plan_id, now_ms(), CURRENT_USER.to_string())
         .await
         .map_err(|e| e.to_string())

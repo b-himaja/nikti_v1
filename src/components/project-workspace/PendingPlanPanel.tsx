@@ -1,14 +1,17 @@
 import { useEffect, useState } from "react";
 
 import { listPendingPlans, loadPendingPlan, runPendingPlan, savePendingPlan } from "../../utils/ipc";
-import type { Dataset, PendingTransformationPlan } from "../../utils/ipc";
+import type { Dataset, PendingTransformationPlan, TransformationResult } from "../../utils/ipc";
 import { formatTimestamp } from "../../utils/format";
 import { Button, fieldControlClass, IdChip, Panel, useToast, usePendingGuard } from "../ui";
 
 interface Props {
   projectId: string | null;
   dataset: Dataset | null;
-  onDatasetChange: (dataset: Dataset) => void;
+  // QA Round 2, R2: Run Plan now returns a `TransformationResult`, same
+  // shared handler DatasetWorkspace/ProjectBottomPanel use, so the
+  // Audit Report notice appears regardless of which panel ran it.
+  onTransformationResult: (result: TransformationResult) => void;
   // QA Round 1, F10/F11/F12: only `handleRun` below actually mutates the
   // Project (a new Dataset, a new Operation Log entry) — `handleSave`/
   // `handleLoad` touch the separate PendingPlanRepository, not the
@@ -22,7 +25,7 @@ interface Props {
 // description of this panel. Only the fields the real Rust struct
 // actually has are rendered below; nothing is fabricated to match the
 // spec's wording.
-export function PendingPlanPanel({ projectId, dataset, onDatasetChange, onProjectRefresh }: Props) {
+export function PendingPlanPanel({ projectId, dataset, onTransformationResult, onProjectRefresh }: Props) {
   const [planName, setPlanName] = useState("");
   const [dropColumn, setDropColumn] = useState("");
   const [plans, setPlans] = useState<PendingTransformationPlan[]>([]);
@@ -83,10 +86,10 @@ export function PendingPlanPanel({ projectId, dataset, onDatasetChange, onProjec
     if (!plan) return;
     await guard(async () => {
       try {
-        const updated = await runPendingPlan(plan.id);
-        onDatasetChange(updated);
+        const result = await runPendingPlan(plan.id);
+        onTransformationResult(result);
         onProjectRefresh();
-        show(`Plan applied — new Dataset "${updated.name}" created.`);
+        show(`Plan applied — new Dataset "${result.dataset.name}" created.`);
       } catch (err) {
         show(String(err), "error");
       }

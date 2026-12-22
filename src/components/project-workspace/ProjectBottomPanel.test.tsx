@@ -20,10 +20,13 @@ function mockInvoke(responses: Record<string, unknown>) {
 }
 
 // Stage 5 item 3: ProjectBottomPanel now calls `useToast()`.
-function renderPanel(props: ComponentProps<typeof ProjectBottomPanel>) {
+// QA Round 2, R2: `onTransformationResult` defaults to a no-op here so
+// every pre-existing call site below that doesn't exercise Apply Recipe
+// doesn't need its own copy of this prop.
+function renderPanel(props: Omit<ComponentProps<typeof ProjectBottomPanel>, "onTransformationResult"> & Partial<Pick<ComponentProps<typeof ProjectBottomPanel>, "onTransformationResult">>) {
   return render(
     <ToastProvider>
-      <ProjectBottomPanel {...props} />
+      <ProjectBottomPanel onTransformationResult={() => {}} {...props} />
     </ToastProvider>,
   );
 }
@@ -39,7 +42,7 @@ afterEach(() => {
 describe("ProjectBottomPanel", () => {
   it("Operation Log tab renders every real entry strictly read-only — no edit/reorder control anywhere", () => {
     const project = makeProject({ operation_log: { entries: [makeProjectOperationLogEntry({ id: "e1", operation: "load" }), makeProjectOperationLogEntry({ id: "e2", operation: "some_future_action" })] } });
-    renderPanel({ project, activeDataset: null, sessionReportIds: [], onDatasetChange: () => {}, onProjectRefresh: () => {} });
+    renderPanel({ project, activeDataset: null, sessionReportIds: [], onProjectRefresh: () => {} });
 
     // Stage 5c item 2: readable action labels, not the raw `operation`
     // string concatenated with the full Dataset id.
@@ -59,7 +62,7 @@ describe("ProjectBottomPanel", () => {
     const project = makeProject({
       operation_log: { entries: [makeProjectOperationLogEntry({ id: "e1", operation: "DropDuplicates { subset: None }", transformation_operation: { DropDuplicates: { subset: null } } })] },
     });
-    renderPanel({ project, activeDataset: null, sessionReportIds: [], onDatasetChange: () => {}, onProjectRefresh: () => {} });
+    renderPanel({ project, activeDataset: null, sessionReportIds: [], onProjectRefresh: () => {} });
 
     expect(screen.getByText("Remove Duplicate Rows (all columns)")).toBeInTheDocument();
     expect(screen.queryByText(/DropDuplicates/)).not.toBeInTheDocument();
@@ -69,7 +72,7 @@ describe("ProjectBottomPanel", () => {
     mockInvoke({ open_table_information: makeTable({ id: "t1", descriptive_metadata: { table_name: "orders_messy", data_dictionary_id: null } }) });
     const dataset = makeDataset({ id: "d1", source_table_id: "t1" });
     const project = makeProject({ operation_log: { entries: [makeProjectOperationLogEntry({ id: "e1", operation: "create_project_from_table", dataset_id: "d1" })] } });
-    renderPanel({ project, activeDataset: dataset, sessionReportIds: [], onDatasetChange: () => {}, onProjectRefresh: () => {} });
+    renderPanel({ project, activeDataset: dataset, sessionReportIds: [], onProjectRefresh: () => {} });
 
     expect(screen.getByText("Project created from table")).toBeInTheDocument();
     expect(await screen.findByText("Imported Table — orders_messy")).toBeInTheDocument();
@@ -77,7 +80,7 @@ describe("ProjectBottomPanel", () => {
 
   it("falls back to the Dataset reference for create_project_from_table when that entry isn't the Dataset actually open", () => {
     const project = makeProject({ operation_log: { entries: [makeProjectOperationLogEntry({ id: "e1", operation: "create_project_from_table", dataset_id: "some-other-dataset" })] } });
-    renderPanel({ project, activeDataset: makeDataset({ id: "d1" }), sessionReportIds: [], onDatasetChange: () => {}, onProjectRefresh: () => {} });
+    renderPanel({ project, activeDataset: makeDataset({ id: "d1" }), sessionReportIds: [], onProjectRefresh: () => {} });
 
     expect(screen.getByText("Project created from table")).toBeInTheDocument();
     expect(screen.getByText("Dataset")).toBeInTheDocument();
@@ -85,13 +88,13 @@ describe("ProjectBottomPanel", () => {
 
   it("Promote to Recipe is disabled with no active Dataset, and dispatches promote_recipe_from_dataset_lineage once one exists", async () => {
     const dataset = makeDataset({ id: "d1" });
-    renderPanel({ project: makeProject(), activeDataset: null, sessionReportIds: [], onDatasetChange: () => {}, onProjectRefresh: () => {} });
+    renderPanel({ project: makeProject(), activeDataset: null, sessionReportIds: [], onProjectRefresh: () => {} });
     expect(screen.getByTestId("project_operation_log.promote_to_recipe")).toHaveProperty("disabled", true);
 
     const snapshot = makeProjectRecipeSnapshot();
     mockInvoke({ promote_recipe_from_dataset_lineage: snapshot });
     const onProjectRefresh = vi.fn();
-    renderPanel({ project: makeProject(), activeDataset: dataset, sessionReportIds: [], onDatasetChange: () => {}, onProjectRefresh });
+    renderPanel({ project: makeProject(), activeDataset: dataset, sessionReportIds: [], onProjectRefresh });
 
     const button = screen.getAllByTestId("project_operation_log.promote_to_recipe")[1];
     expect(button).toHaveProperty("disabled", false);
@@ -108,7 +111,7 @@ describe("ProjectBottomPanel", () => {
       if (command === "list_recipes" || command === "list_recipe_versions") return Promise.resolve([]);
       return Promise.resolve(undefined);
     });
-    renderPanel({ project, activeDataset: null, sessionReportIds: [], onDatasetChange: () => {}, onProjectRefresh: () => {} });
+    renderPanel({ project, activeDataset: null, sessionReportIds: [], onProjectRefresh: () => {} });
 
     expect(await screen.findByText(/Drop amount \(1 step\(s\)/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("New recipe name for snapshot snap-1"), { target: { value: "New Recipe" } });
@@ -125,7 +128,7 @@ describe("ProjectBottomPanel", () => {
   it("shows the Project Recipe Snapshot's output Dataset through the same short-id + Copy reference as everywhere else", async () => {
     const dataset = makeDataset({ id: "66666666-6666-4666-8666-666666666666", name: "Deduped Orders" });
     const project = makeProject({ snapshots: [makeProjectRecipeSnapshot({ project_recipe_snapshot_id: "snap-1" })] });
-    renderPanel({ project, activeDataset: dataset, sessionReportIds: [], onDatasetChange: () => {}, onProjectRefresh: () => {} });
+    renderPanel({ project, activeDataset: dataset, sessionReportIds: [], onProjectRefresh: () => {} });
 
     // The active Dataset's resolved name is legitimately shown more
     // than once on this screen (this snapshot's output reference plus
@@ -142,7 +145,7 @@ describe("ProjectBottomPanel", () => {
       list_recipe_versions: [makeRecipeVersionSummary({ recipe_version_id: "v1", state: "Active" })],
     });
     const dataset = makeDataset({ id: "d1" });
-    renderPanel({ project: makeProject(), activeDataset: dataset, sessionReportIds: [], onDatasetChange: () => {}, onProjectRefresh: () => {} });
+    renderPanel({ project: makeProject(), activeDataset: dataset, sessionReportIds: [], onProjectRefresh: () => {} });
 
     fireEvent.click(screen.getByRole("tab", { name: "Recipes" }));
     fireEvent.change(await screen.findByLabelText("Select recipe to apply"), { target: { value: "r1" } });
@@ -151,16 +154,17 @@ describe("ProjectBottomPanel", () => {
     await waitFor(() => expect(applyButton).toHaveProperty("disabled", false));
   });
 
-  it("recipe.apply dispatches apply_recipe with the exact recipe_version_id and produces a new Dataset", async () => {
+  it("recipe.apply dispatches apply_recipe with the exact recipe_version_id and produces a new TransformationResult", async () => {
+    const result = { dataset: makeDataset({ id: "d2", name: "after-recipe" }), audit_report: "NotApplicable" as const };
     mockInvoke({
       list_recipes: [makeRecipeSummary({ recipe_id: "r1", state: "Active" })],
       list_recipe_versions: [makeRecipeVersionSummary({ recipe_version_id: "v1", state: "Active" })],
-      apply_recipe: makeDataset({ id: "d2", name: "after-recipe" }),
+      apply_recipe: result,
     });
     const dataset = makeDataset({ id: "d1" });
-    const onDatasetChange = vi.fn();
+    const onTransformationResult = vi.fn();
     const onProjectRefresh = vi.fn();
-    renderPanel({ project: makeProject(), activeDataset: dataset, sessionReportIds: [], onDatasetChange, onProjectRefresh });
+    renderPanel({ project: makeProject(), activeDataset: dataset, sessionReportIds: [], onTransformationResult, onProjectRefresh });
 
     fireEvent.click(screen.getByRole("tab", { name: "Recipes" }));
     fireEvent.change(await screen.findByLabelText("Select recipe to apply"), { target: { value: "r1" } });
@@ -169,7 +173,7 @@ describe("ProjectBottomPanel", () => {
     fireEvent.click(applyButton);
 
     expect(invokeMock).toHaveBeenCalledWith("apply_recipe", { datasetId: "d1", recipeId: "r1", recipeVersionId: "v1" });
-    await waitFor(() => expect(onDatasetChange).toHaveBeenCalledWith(expect.objectContaining({ id: "d2" })));
+    await waitFor(() => expect(onTransformationResult).toHaveBeenCalledWith(result));
     // QA Round 1, F10/F11/F12: applying a Recipe creates a new Dataset
     // and a new Operation Log entry, same as any other transformation —
     // this was the one handler in this file missing the refresh call.
@@ -182,7 +186,7 @@ describe("ProjectBottomPanel", () => {
       list_recipe_versions: [makeRecipeVersionSummary({ recipe_version_id: "v1", state: "Draft" })],
     });
     const dataset = makeDataset({ id: "d1" });
-    renderPanel({ project: makeProject(), activeDataset: dataset, sessionReportIds: [], onDatasetChange: () => {}, onProjectRefresh: () => {} });
+    renderPanel({ project: makeProject(), activeDataset: dataset, sessionReportIds: [], onProjectRefresh: () => {} });
 
     fireEvent.click(screen.getByRole("tab", { name: "Recipes" }));
     fireEvent.change(await screen.findByLabelText("Select recipe to apply"), { target: { value: "r1" } });
@@ -194,7 +198,7 @@ describe("ProjectBottomPanel", () => {
 
   it("Dataset Reports tab lists the Dataset's real report_refs union this session's registered report ids — falling back to the bare id when its kind can't be fetched", () => {
     const dataset = makeDataset({ report_refs: ["r-from-dataset"] });
-    renderPanel({ project: makeProject(), activeDataset: dataset, sessionReportIds: ["r-from-session"], onDatasetChange: () => {}, onProjectRefresh: () => {} });
+    renderPanel({ project: makeProject(), activeDataset: dataset, sessionReportIds: ["r-from-session"], onProjectRefresh: () => {} });
 
     fireEvent.click(screen.getByRole("tab", { name: "Dataset Reports" }));
     expect(screen.getByText("r-from-dataset")).toBeInTheDocument();
@@ -215,7 +219,7 @@ describe("ProjectBottomPanel", () => {
       return Promise.resolve(undefined);
     });
 
-    renderPanel({ project: makeProject(), activeDataset: dataset, sessionReportIds: [], onDatasetChange: () => {}, onProjectRefresh: () => {} });
+    renderPanel({ project: makeProject(), activeDataset: dataset, sessionReportIds: [], onProjectRefresh: () => {} });
     fireEvent.click(screen.getByRole("tab", { name: "Dataset Reports" }));
 
     await screen.findByText("Analysis: Analysis Report analysis-1 (Available)");

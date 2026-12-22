@@ -8,8 +8,8 @@ import { ProjectNavigator } from "../components/project-workspace/ProjectNavigat
 import { ProjectProperties } from "../components/project-workspace/ProjectProperties";
 import { Button } from "../components/ui";
 import { useUiStore } from "../store/uiStore";
-import { openProject } from "../utils/ipc";
-import type { Dataset, Project } from "../utils/ipc";
+import { auditFailureReason, openProject } from "../utils/ipc";
+import type { Dataset, Project, TransformationResult } from "../utils/ipc";
 
 // Part B: the real Table Repository → Project Workspace hand-off. On
 // mount, this reads whatever Dataset the store's one-shot
@@ -37,6 +37,12 @@ export function ProjectWorkspace() {
   const [project, setProject] = useState<Project | null>(null);
   const [sessionReportIds, setSessionReportIds] = useState<string[]>([]);
   const [exportDialogOpen, setExportDialogOpen] = useState(false);
+  // QA Round 2, R2: lifted here (not local to DatasetWorkspace) because
+  // every one of the three actions that can produce this notice — a
+  // direct transform (DatasetWorkspace), Apply Recipe (ProjectBottomPanel),
+  // Run Plan (PendingPlanPanel) — sets the same `activeDataset`, which
+  // already lives at this level, not inside any one of those panels.
+  const [auditNotice, setAuditNotice] = useState<{ datasetId: string; reason: string } | null>(null);
 
   useEffect(() => {
     const handoff = consumeHandoffDataset();
@@ -84,6 +90,17 @@ export function ProjectWorkspace() {
     setActiveDataset(dataset);
   }
 
+  // QA Round 2, R2: the one shared handler for every action that returns
+  // a `TransformationResult` — sets the new active Dataset and, when the
+  // Audit Report wasn't generated, the notice naming why, tagged with
+  // the Dataset it belongs to so switching to an unrelated Dataset later
+  // never shows a stale notice.
+  function handleTransformationResult(result: TransformationResult) {
+    setActiveDataset(result.dataset);
+    const reason = auditFailureReason(result.audit_report);
+    setAuditNotice(reason ? { datasetId: result.dataset.id, reason } : null);
+  }
+
   function handleReportRegistered(reportId: string) {
     setSessionReportIds((prev) => (prev.includes(reportId) ? prev : [...prev, reportId]));
   }
@@ -111,10 +128,18 @@ export function ProjectWorkspace() {
           activeDatasetName={activeDataset?.name ?? null}
           onSelectProject={handleSelectProject}
         />
-        <DatasetWorkspace dataset={activeDataset} onDatasetChange={handleDatasetChange} onOpenExportDialog={() => setExportDialogOpen(true)} onReportRegistered={handleReportRegistered} onProjectRefresh={refreshProject} />
+        <DatasetWorkspace
+          dataset={activeDataset}
+          onDatasetChange={handleDatasetChange}
+          onTransformationResult={handleTransformationResult}
+          auditNotice={auditNotice}
+          onOpenExportDialog={() => setExportDialogOpen(true)}
+          onReportRegistered={handleReportRegistered}
+          onProjectRefresh={refreshProject}
+        />
         <div>
           <ProjectProperties project={project} />
-          <PendingPlanPanel projectId={activeProjectId} dataset={activeDataset} onDatasetChange={handleDatasetChange} onProjectRefresh={refreshProject} />
+          <PendingPlanPanel projectId={activeProjectId} dataset={activeDataset} onTransformationResult={handleTransformationResult} onProjectRefresh={refreshProject} />
         </div>
       </div>
 
@@ -122,7 +147,7 @@ export function ProjectWorkspace() {
         project={project}
         activeDataset={activeDataset}
         sessionReportIds={sessionReportIds}
-        onDatasetChange={handleDatasetChange}
+        onTransformationResult={handleTransformationResult}
         onProjectRefresh={refreshProject}
       />
 

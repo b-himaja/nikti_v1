@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { ObjectRef } from "../shared/ObjectRef";
 import { ReportViewer } from "../shared/ReportViewer";
 import { applyRecipe, duplicateProjectRecipeSnapshot, generateComparison, listRecipeVersions, listRecipes, openReport, promoteRecipeFromDatasetLineage, releaseRecipeVersion, validateRecipeDefinition } from "../../utils/ipc";
-import type { Dataset, Project, RecipeSummary, RecipeVersionSummary } from "../../utils/ipc";
+import type { Dataset, Project, RecipeSummary, RecipeVersionSummary, TransformationResult } from "../../utils/ipc";
 import { formatTimestamp } from "../../utils/format";
 import { operationLogActionLabel } from "../../utils/activityLabels";
 import { Button, fieldControlClass, Panel, StatusPill, Tabs, useToast, usePendingGuard } from "../ui";
@@ -28,7 +28,11 @@ interface Props {
   project: Project | null;
   activeDataset: Dataset | null;
   sessionReportIds: string[];
-  onDatasetChange: (dataset: Dataset) => void;
+  // QA Round 2, R2: Apply Recipe now returns a `TransformationResult`
+  // (dataset + Audit Report outcome), same shared handler DatasetWorkspace
+  // and PendingPlanPanel use, so the notice appears regardless of which
+  // panel ran the transformation.
+  onTransformationResult: (result: TransformationResult) => void;
   // ADR 0011 / Stage 4A: Promote mutates the Project itself (a new
   // Snapshot + a new Operation Log entry) — this is the only way the
   // Operation Log/Recipes tabs can see that change, since `project` is
@@ -43,7 +47,7 @@ interface Props {
 // Stage 5 item 3: plain-language button labels (command names survive
 // only as `data-testid`); every result is a Toast, never a persisted
 // debug `<p>`.
-export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, onDatasetChange, onProjectRefresh }: Props) {
+export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, onTransformationResult, onProjectRefresh }: Props) {
   const [tab, setTab] = useState<Tab>("operation-log");
   const [snapshotName, setSnapshotName] = useState("");
   const [recipes, setRecipes] = useState<RecipeSummary[]>([]);
@@ -142,14 +146,14 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
     if (!activeDataset || !selectedRecipeId || !selectedVersionId) return;
     await guard(async () => {
       try {
-        const dataset = await applyRecipe(activeDataset.id, selectedRecipeId, selectedVersionId);
-        onDatasetChange(dataset);
+        const result = await applyRecipe(activeDataset.id, selectedRecipeId, selectedVersionId);
+        onTransformationResult(result);
         // QA Round 1, F10/F11/F12: this creates a new Dataset and a new
         // Operation Log entry on the real backend, same as every other
         // transformation — `handlePromote` above already calls this; this
         // was the one mutating handler in this file that didn't.
         onProjectRefresh();
-        show(`Recipe applied — new Dataset "${dataset.name}" created.`);
+        show(`Recipe applied — new Dataset "${result.dataset.name}" created.`);
       } catch (err) {
         show(String(err), "error");
       }

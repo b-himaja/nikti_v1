@@ -31,10 +31,15 @@ function mockInvoke(responses: Record<string, unknown>) {
 }
 
 // Stage 5 item 3: DatasetWorkspace now calls `useToast()`.
-function renderDataset(props: ComponentProps<typeof DatasetWorkspace>) {
+// QA Round 2, R2: `onTransformationResult`/`auditNotice` default to a
+// no-op/`null` here so every pre-existing call site below (most of
+// which exercise unrelated actions — duplicate, validation, analysis,
+// lineage — and never touch the Audit Report notice) doesn't need its
+// own copy of these two props.
+function renderDataset(props: Omit<ComponentProps<typeof DatasetWorkspace>, "onTransformationResult" | "auditNotice"> & Partial<Pick<ComponentProps<typeof DatasetWorkspace>, "onTransformationResult" | "auditNotice">>) {
   return render(
     <ToastProvider>
-      <DatasetWorkspace {...props} />
+      <DatasetWorkspace onTransformationResult={() => {}} auditNotice={null} {...props} />
     </ToastProvider>,
   );
 }
@@ -66,25 +71,51 @@ describe("DatasetWorkspace", () => {
     expect(screen.queryByText("order_id: Int64")).not.toBeInTheDocument();
   });
 
+  // QA Round 2, R2: the visible notice itself — shown next to the
+  // Dataset it belongs to, suppressed for any other Dataset (a stale
+  // notice from a previous transform must never follow a later,
+  // unrelated Dataset selection), and absent entirely with no notice.
+  it("shows the Audit Report notice only when auditNotice.datasetId matches the displayed Dataset, never for a different one or when there is none", () => {
+    const dataset = makeDataset({ id: "d1" });
+
+    const { rerender } = renderDataset({ dataset, onOpenExportDialog: () => {}, onReportRegistered: () => {}, onProjectRefresh: () => {}, auditNotice: null });
+    expect(screen.queryByLabelText("Audit Report not generated")).not.toBeInTheDocument();
+
+    rerender(
+      <ToastProvider>
+        <DatasetWorkspace dataset={dataset} onDatasetChange={() => {}} onTransformationResult={() => {}} onOpenExportDialog={() => {}} onReportRegistered={() => {}} onProjectRefresh={() => {}} auditNotice={{ datasetId: "d1", reason: "sidecar unavailable" }} />
+      </ToastProvider>,
+    );
+    expect(screen.getByLabelText("Audit Report not generated")).toHaveTextContent("Audit report not generated: sidecar unavailable");
+
+    rerender(
+      <ToastProvider>
+        <DatasetWorkspace dataset={dataset} onDatasetChange={() => {}} onTransformationResult={() => {}} onOpenExportDialog={() => {}} onReportRegistered={() => {}} onProjectRefresh={() => {}} auditNotice={{ datasetId: "some-other-dataset", reason: "sidecar unavailable" }} />
+      </ToastProvider>,
+    );
+    expect(screen.queryByLabelText("Audit Report not generated")).not.toBeInTheDocument();
+  });
+
   it("shows an honest empty state, never a fabricated grid, when no Dataset is selected", () => {
     renderDataset({ dataset: null, onDatasetChange: () => {}, onOpenExportDialog: () => {}, onReportRegistered: () => {}, onProjectRefresh: () => {} });
     expect(screen.getByText(/No Dataset selected/)).toBeInTheDocument();
   });
 
-  it("dataset.transform.drop_column dispatches transform_dataset with the real command name/args, shows a plain-language success Toast, and calls onDatasetChange with the real returned Dataset", async () => {
+  it("dataset.transform.drop_column dispatches transform_dataset with the real command name/args, shows a plain-language success Toast, and calls onTransformationResult with the real returned TransformationResult", async () => {
     const dataset = makeDataset({ schema: { columns: [{ name: "id", data_type: "Int64" }, { name: "amount", data_type: "Float64" }] } });
     const updated = makeDataset({ id: dataset.id, schema: { columns: [{ name: "id", data_type: "Int64" }] } });
-    mockInvoke({ transform_dataset: updated });
-    const onDatasetChange = vi.fn();
+    const result = { dataset: updated, audit_report: "NotApplicable" as const };
+    mockInvoke({ transform_dataset: result });
+    const onTransformationResult = vi.fn();
     const onProjectRefresh = vi.fn();
 
-    renderDataset({ dataset, onDatasetChange, onOpenExportDialog: () => {}, onReportRegistered: () => {}, onProjectRefresh });
+    renderDataset({ dataset, onTransformationResult, onOpenExportDialog: () => {}, onReportRegistered: () => {}, onProjectRefresh });
     fireEvent.change(screen.getByLabelText("Column for dataset.transform.drop_column"), { target: { value: "amount" } });
     fireEvent.click(screen.getByTestId("dataset.transform.drop_column"));
 
     expect(invokeMock).toHaveBeenCalledWith("transform_dataset", { datasetId: dataset.id, operation: { DropColumns: { columns: ["amount"] } } });
     await screen.findByText('Dropped column "amount".');
-    expect(onDatasetChange).toHaveBeenCalledWith(updated);
+    expect(onTransformationResult).toHaveBeenCalledWith(result);
     // QA Round 1, F10/F11/F12: a transform mutates the Project (a new
     // Operation Log entry) — the parent must be told to refresh it so
     // the Datasets sidebar/Operation Log reflect this without the user
@@ -161,18 +192,19 @@ describe("DatasetWorkspace", () => {
     expect(onDatasetChange).not.toHaveBeenCalled();
   });
 
-  it("Stage 2B item 2: dataset.transform.drop_duplicates dispatches transform_dataset with DropDuplicates and the real command name/args, and calls onDatasetChange with the real returned Dataset", async () => {
+  it("Stage 2B item 2: dataset.transform.drop_duplicates dispatches transform_dataset with DropDuplicates and the real command name/args, and calls onTransformationResult with the real returned TransformationResult", async () => {
     const dataset = makeDataset();
     const updated = makeDataset({ id: dataset.id, row_count: dataset.row_count - 2 });
-    mockInvoke({ transform_dataset: updated });
-    const onDatasetChange = vi.fn();
+    const result = { dataset: updated, audit_report: "NotApplicable" as const };
+    mockInvoke({ transform_dataset: result });
+    const onTransformationResult = vi.fn();
 
-    renderDataset({ dataset, onDatasetChange, onOpenExportDialog: () => {}, onReportRegistered: () => {}, onProjectRefresh: () => {} });
+    renderDataset({ dataset, onTransformationResult, onOpenExportDialog: () => {}, onReportRegistered: () => {}, onProjectRefresh: () => {} });
     fireEvent.click(screen.getByTestId("dataset.transform.drop_duplicates"));
 
     expect(invokeMock).toHaveBeenCalledWith("transform_dataset", { datasetId: dataset.id, operation: { DropDuplicates: { subset: null } } });
     await screen.findByText("Duplicate rows removed.");
-    expect(onDatasetChange).toHaveBeenCalledWith(updated);
+    expect(onTransformationResult).toHaveBeenCalledWith(result);
   });
 
   it("Stage 2A item 5: dataset.generate_lineage_report dispatches generate_lineage_report with the real Dataset id (never a Table id) and opens the real returned report via onReportRegistered", async () => {

@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::common::{DatasetId, LogEntryId, RecipeId, ReportId, ReportKind, Timestamp};
+use super::dataset::Dataset;
 use super::report_registration::{ReportState, SourceContext, SourceEventRef};
 use super::transformation_operation::TransformationOperation;
 
@@ -227,5 +228,51 @@ impl AuditReport {
     /// See `InspectionReport::with_restored`.
     pub fn with_restored(&self) -> Self {
         Self { report_state: ReportState::Available, ..self.clone() }
+    }
+}
+
+/// QA Round 2, R2: what actually happened to the automatic Audit Report
+/// attempt that always follows a successful Transformation/Recipe/Plan
+/// run (`run_transformation_steps`). Not a judgment-carrying field
+/// (Rule 11) — it never evaluates the output Dataset itself; it reports
+/// the real, closed outcome of one already-attempted automatic sub-step,
+/// the same category of fact `RegistrationOutcome` already reports for
+/// Validation/Analysis. `reason` is this process's own `CommandError`
+/// message — a real cause, never an invented or generic one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum AuditReportOutcome {
+    /// Zero operations ran (nothing to transform) — no output Dataset
+    /// was produced, so there is nothing to audit either.
+    NotApplicable,
+    Generated { report_id: ReportId },
+    NotGenerated { reason: String },
+}
+
+/// `run_transformation`/`apply_recipe_to_dataset`/`run_pending_plan`'s
+/// real return shape. Round 1's F15 fix made a successful Audit Report
+/// reachable via `dataset.report_refs()` with no frontend change; this
+/// closes the other half — a FAILED attempt is no longer invisible
+/// (previously `eprintln!`-only, per Round 1's own doc comment on
+/// `run_transformation_steps`) by carrying the real outcome alongside
+/// the Dataset the transformation itself always still returns,
+/// regardless of what happened to the Audit Report.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TransformationResult {
+    pub dataset: Dataset,
+    pub audit_report: AuditReportOutcome,
+}
+
+/// Every pre-existing call site (commands and tests alike) only ever
+/// read the output Dataset's own accessors from this function's old,
+/// bare-`Dataset` return value — none of them are testing or consuming
+/// `audit_report`. `Deref` lets that large set of call sites keep
+/// calling straight through (`result.id()`, `result.schema()`, ...)
+/// unchanged, so this type's introduction stays the one concern it is:
+/// the audit outcome is additive, not a reason to rewrite every
+/// pre-existing Dataset-only assertion across the codebase.
+impl std::ops::Deref for TransformationResult {
+    type Target = Dataset;
+    fn deref(&self) -> &Dataset {
+        &self.dataset
     }
 }

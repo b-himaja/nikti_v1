@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { makeDataset, makeProject } from "../test/fixtures";
@@ -110,5 +110,44 @@ describe("ProjectWorkspace — Part B hand-off", () => {
 
     expect(await screen.findByRole("heading", { name: "orders-survived-remount", level: 2 })).toBeInTheDocument();
     expect(screen.queryByText(/No Dataset selected/)).not.toBeInTheDocument();
+  });
+});
+
+// QA Round 2, R2 item 4: proves the SUCCESS half of the Audit Report
+// fix end-to-end — a real transform's `Generated` outcome reaches the
+// Dataset's Reports tab (ProjectBottomPanel's "Dataset Reports") with no
+// navigation at all: this mounts the real ProjectWorkspace exactly once,
+// clicks the transform button, then switches tabs on the same still-
+// mounted tree — never a remount, never a `rerender` standing in for a
+// screen change.
+describe("ProjectWorkspace — QA Round 2, R2: Audit Report success is visible with no navigation", () => {
+  it("a successful transform's Generated Audit Report appears in the Dataset Reports tab without leaving this screen", async () => {
+    const dataset = makeDataset({ id: "d1", project_id: "p1", name: "orders", schema: { columns: [{ name: "id", data_type: "Int64" }, { name: "amount", data_type: "Float64" }] }, report_refs: [] });
+    const project = makeProject({ id: "p1", name: "Orders Project", dataset_ids: ["d1"] });
+    const updatedDataset = makeDataset({ id: "d2", project_id: "p1", name: "orders", schema: { columns: [{ name: "id", data_type: "Int64" }] }, report_refs: ["audit-1"] });
+    useUiStore.setState({ activeWorkspace: "project", activeProjectId: "p1", handoffDataset: null, activeDataset: dataset });
+
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "open_project") return Promise.resolve(project);
+      if (command === "transform_dataset") return Promise.resolve({ dataset: updatedDataset, audit_report: { Generated: { report_id: "audit-1" } } });
+      if (command === "list_projects" || command === "list_pending_plans" || command === "list_recipes" || command === "list_recipe_versions") return Promise.resolve([]);
+      if (command === "list_validation_rulesets" || command === "list_analysis_rulesets") return Promise.resolve([]);
+      // `open_report` (the Dataset Reports tab's metadata lookup for a
+      // title/kind) deliberately left unmocked — the tab's own documented
+      // fallback for an id it can't resolve is to show the bare id, which
+      // is exactly what this test asserts on.
+      return Promise.resolve(undefined);
+    });
+
+    renderProjectWorkspace();
+    expect(await screen.findByRole("heading", { name: "orders", level: 2 })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Column for dataset.transform.drop_column"), { target: { value: "amount" } });
+    fireEvent.click(screen.getByTestId("dataset.transform.drop_column"));
+    await screen.findByText('Dropped column "amount".');
+
+    // Same mounted tree throughout — a tab click, never a route change.
+    fireEvent.click(screen.getByRole("tab", { name: "Dataset Reports" }));
+    expect(await screen.findByText("audit-1")).toBeInTheDocument();
   });
 });

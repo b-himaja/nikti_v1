@@ -28,9 +28,9 @@ use crate::repositories::{DatasetRepository, KnowledgeRepository, PendingPlanRep
 use crate::types::common::{AnalysisRulesetId, DatasetId, LogEntryId, ProjectId, ReportId, Timestamp, ValidationRulesetId};
 use crate::types::report_registration::SourceContext;
 use crate::types::{
-    CreationSource, CreationSourceType, Dataset, DatasetBinding, DatasetCreationProvenance, DefinitionStatus, PendingTransformationPlan, Project, ProjectOperationLogEntry,
-    ProjectRecipeSnapshot, Recipe, RecipeDefinitionStatus, RecipeStep, RecipeVersion, RecipeVersionState, RegistrationOutcome, ReportRegistrationRequest, SnapshotStep,
-    SourceProvenance, SourceType, TransformationOperation, VersionState,
+    AuditReportOutcome, CreationSource, CreationSourceType, Dataset, DatasetBinding, DatasetCreationProvenance, DefinitionStatus, PendingTransformationPlan, Project,
+    ProjectOperationLogEntry, ProjectRecipeSnapshot, Recipe, RecipeDefinitionStatus, RecipeStep, RecipeVersion, RecipeVersionState, RegistrationOutcome, ReportRegistrationRequest,
+    SnapshotStep, SourceProvenance, SourceType, TransformationOperation, TransformationResult, VersionState,
 };
 use crate::types::AnalysisVersionState;
 
@@ -233,14 +233,18 @@ pub async fn export_dataset_as_table(
 /// transformation's own commit — `dataset_repo.save`/`project_repo.save`,
 /// which is what makes every step's Project Operation Log entry durable
 /// — happens BEFORE `generate_and_register_audit_report` is even called.
-/// This function's `Ok(dataset)` return does not depend on that call's
-/// outcome: an Audit Report failure can never turn an already-committed,
-/// already-logged transformation into an error return, a rollback, or a
-/// retry of the transformation itself — degraded-but-recoverable, same
-/// discipline as Inspection's import-time auto-trigger. QA Round 1,
-/// F15: that call's `Result` is no longer silently discarded (it was,
-/// via `let _ =`, until this fix) — see this function's own body for
-/// what a success/failure each now do.
+/// This function's `Ok(TransformationResult { dataset, .. })` return does
+/// not depend on that call's outcome: an Audit Report failure can never
+/// turn an already-committed, already-logged transformation into an
+/// error return, a rollback, or a retry of the transformation itself —
+/// degraded-but-recoverable, same discipline as Inspection's import-time
+/// auto-trigger. QA Round 1 (F15) stopped silently discarding that
+/// call's `Result` (it was, via `let _ =`, until that fix). QA Round 2
+/// (R2) went further: a failure is no longer `eprintln!`-only — the real
+/// `AuditReportOutcome` (`Generated`/`NotGenerated { reason }`/
+/// `NotApplicable`) is always part of this function's return value, and
+/// a failure is additionally appended to the Project Operation Log — see
+/// this function's own body for exactly where each happens.
 /// SPEC DIVERGENCE FIXED (was SPEC_DIVERGENCES.md#P-1; per the owner's
 /// "the frozen specs win" ruling this is now conformed, not just
 /// tracked): PROJECT_WORKSPACE_DESIGN_SPEC.md §1.7 ("Dataset mutability
@@ -276,7 +280,7 @@ async fn run_transformation_steps(
     recipe_ref: Option<(Uuid, String)>,
     created_at: Timestamp,
     created_by: String,
-) -> Result<Dataset, CommandError> {
+) -> Result<TransformationResult, CommandError> {
     let input_dataset = dataset_repo.get(dataset_id).await?.ok_or(CommandError::NotFound)?;
     let mut project = project_repo.get(input_dataset.project_id()).await?.ok_or(CommandError::NotFound)?;
     let engine = NativeTransformationEngine;
@@ -349,7 +353,7 @@ async fn run_transformation_steps(
     // nothing to audit — return the input Dataset unchanged, exactly as
     // it was (never touched above).
     if audit_steps.is_empty() {
-        return Ok(input_dataset);
+        return Ok(TransformationResult { dataset: input_dataset, audit_report: AuditReportOutcome::NotApplicable });
     }
 
     // Exactly one new output Dataset, per call — never per internal
@@ -383,28 +387,28 @@ async fn run_transformation_steps(
     // Report generation, whose failure must never affect what already
     // happened here. The input Dataset is never saved — it was never
     // mutated in the first place.
-    project_repo.save(project).await?;
+    //
+    // QA Round 2, R2: `project.clone()`, not a move — on an Audit Report
+    // failure below, one further log entry is appended and this same
+    // already-committed Project is saved a second time. The ordering
+    // above (per-step entries durable before the Audit Report is even
+    // attempted) is unchanged; this only keeps a usable copy around for
+    // afterward instead of giving it up entirely.
+    project_repo.save(project.clone()).await?;
 
     // Automatic, never manually triggered — matches Inspection's
-    // import-time auto-trigger exactly. QA Round 1, F15: this call's
-    // `Result` is no longer silently discarded (this doc comment and
-    // this function's own, above, are both corrected — see their
-    // history for the superseded "deliberately discarded" wording). A
-    // failure here still never rolls back or fails the already-
-    // committed transformation above — but it no longer vanishes
-    // without a trace, either: it's printed, and on success the new
-    // report is actually reachable. Before this fix, even a
-    // *successful* call here was structurally invisible to the
-    // frontend: this report's id postdates `output_dataset`'s own
-    // construction, so it could never be in the Dataset object already
-    // returned above, and this command returns only a `Dataset`, never
-    // a `RegistrationOutcome` the way `run_validation_on_dataset`/
-    // `run_analysis_on_dataset` do. Fixed the same way those two
-    // already solve the identical problem: attach the new report's id
-    // via `Dataset::add_report_ref` and persist it, before returning —
-    // the Dataset Reports tab already reads `report_refs()`, so no
-    // frontend change was needed for this to show up.
-    match generate_and_register_audit_report(
+    // import-time auto-trigger exactly. A failure here still never rolls
+    // back or fails the already-committed transformation above. Round 1
+    // (F15) stopped silently discarding this call's `Result` and made a
+    // *successful* Audit Report reachable via `output_dataset`'s own
+    // `report_refs()` (the same `RegistrationOutcome`-handling pattern
+    // `run_validation_on_dataset`/`run_analysis_on_dataset` already use),
+    // but left a *failed* attempt as `eprintln!`-only — invisible in a
+    // desktop app with no visible stderr. Round 2 (R2) closes that: the
+    // real outcome, success or failure, is now always carried forward on
+    // the returned `TransformationResult`, and a failure is additionally
+    // appended to the Project Operation Log below.
+    let audit_report_outcome = match generate_and_register_audit_report(
         report_repo,
         input_dataset.project_id(),
         input_dataset.id(),
@@ -433,13 +437,38 @@ async fn run_transformation_steps(
             if let Err(err) = dataset_repo.save(output_dataset.clone()).await {
                 eprintln!("failed to attach Audit Report reference to Dataset {}: {err}", output_dataset.id());
             }
+            AuditReportOutcome::Generated { report_id }
         }
         Err(err) => {
+            // QA Round 2, R2: the real cause is carried forward on the
+            // returned `TransformationResult` (and, below, appended to
+            // the Project Operation Log) instead of only ever reaching
+            // stderr — a desktop app has no visible stderr, so that
+            // alone was never actually visible to a user, only to
+            // whoever happened to be watching a terminal.
             eprintln!("audit report generation failed for Dataset {}: {err}", output_dataset.id());
+            let reason = err.to_string();
+            // Reuses the existing generic entry shape every other
+            // untyped Project action already appends through (see
+            // `ProjectOperationLogEntry::new`'s own callers) — not a new
+            // log entry type, and not a mutation of any of this run's
+            // already-appended per-step entries above (INV-004/005):
+            // this is one further, separate `append()`.
+            project.operation_log_mut().append(ProjectOperationLogEntry::new(
+                Uuid::new_v4(),
+                input_dataset.project_id(),
+                output_dataset.id(),
+                created_at,
+                format!("audit_report_not_generated: {reason}"),
+            ));
+            if let Err(err) = project_repo.save(project).await {
+                eprintln!("failed to append audit_report_not_generated log entry for Dataset {}: {err}", output_dataset.id());
+            }
+            AuditReportOutcome::NotGenerated { reason }
         }
-    }
+    };
 
-    Ok(output_dataset)
+    Ok(TransformationResult { dataset: output_dataset, audit_report: audit_report_outcome })
 }
 
 /// The automatic trigger itself — deliberately NOT `pub`: per the Audit
@@ -544,7 +573,7 @@ pub async fn run_transformation(
     operations: Vec<TransformationOperation>,
     created_at: Timestamp,
     created_by: String,
-) -> Result<Dataset, CommandError> {
+) -> Result<TransformationResult, CommandError> {
     run_transformation_steps(dataset_repo, project_repo, report_repo, content_store, dataset_id, operations, None, created_at, created_by).await
 }
 
@@ -588,7 +617,7 @@ pub async fn run_pending_plan(
     plan_id: Uuid,
     created_at: Timestamp,
     created_by: String,
-) -> Result<Dataset, CommandError> {
+) -> Result<TransformationResult, CommandError> {
     let plan = plan_repo.get(plan_id).await?.ok_or(CommandError::NotFound)?;
     run_transformation(dataset_repo, project_repo, report_repo, content_store, plan.dataset_id(), plan.operations().to_vec(), created_at, created_by).await
 }
@@ -814,7 +843,7 @@ pub async fn apply_recipe_to_dataset(
     recipe_version_id: Uuid,
     created_at: Timestamp,
     created_by: String,
-) -> Result<Dataset, CommandError> {
+) -> Result<TransformationResult, CommandError> {
     let recipe = knowledge_repo.get_recipe(recipe_id).await?.ok_or(CommandError::NotFound)?;
     let version = recipe.version(recipe_version_id).ok_or(CommandError::NotFound)?;
     if version.version_state() != RecipeVersionState::Active {

@@ -15,7 +15,7 @@ use crate::types::common::{
 use crate::types::{
     AnalysisReport, CreationSource, CreationSourceType, Dataset, InspectionReport, LineageContent, LineageEdge, LineageNode,
     PendingTransformationPlan, Project, ProjectOperationLogEntry, ProvenanceInconsistency, Recipe, RegistrationOutcome, ReportKind, ReportRegistrationRequest, ReportState, SourceContext, SourceContextKind, SourceProvenance, SourceType, Table,
-    TableEventLog, TableState, TransformationOperation, ValidationReport,
+    TableEventLog, TableState, TransformationOperation, TransformationResult, ValidationReport,
 };
 
 use super::errors::CommandError;
@@ -637,7 +637,7 @@ pub async fn transform_dataset(
     operation: TransformationOperation,
     created_at: Timestamp,
     created_by: String,
-) -> Result<Dataset, CommandError> {
+) -> Result<TransformationResult, CommandError> {
     project_workspace::run_transformation(dataset_repo, project_repo, report_repo, content_store, dataset_id, vec![operation], created_at, created_by).await
 }
 
@@ -676,7 +676,7 @@ pub async fn apply_recipe(
     recipe_version_id: Uuid,
     created_at: Timestamp,
     created_by: String,
-) -> Result<Dataset, CommandError> {
+) -> Result<TransformationResult, CommandError> {
     project_workspace::apply_recipe_to_dataset(dataset_repo, project_repo, knowledge_repo, report_repo, content_store, dataset_id, recipe_id, recipe_version_id, created_at, created_by).await
 }
 
@@ -1232,7 +1232,7 @@ pub async fn run_pending_plan(
     plan_id: Uuid,
     created_at: Timestamp,
     created_by: String,
-) -> Result<Dataset, CommandError> {
+) -> Result<TransformationResult, CommandError> {
     project_workspace::run_pending_plan(plan_repo, dataset_repo, project_repo, report_repo, content_store, plan_id, created_at, created_by).await
 }
 
