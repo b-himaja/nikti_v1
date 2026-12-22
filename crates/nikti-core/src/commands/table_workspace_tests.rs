@@ -3,7 +3,7 @@ mod tests {
     use uuid::Uuid;
 
     use crate::commands::table_workspace::{
-        allowed_actions, create_project_from_table, dictionary_action_allowed, load_into_project, reimport_as_new,
+        allowed_actions, create_project_from_table, dictionary_action_allowed, load_into_project, open_table_readonly, reimport_as_new,
         rename_table, route_to_ruleset_manager, table_action_allowed, RulesetManagerTarget, TableWorkspaceAction,
     };
     use crate::repositories::table_repository::testing::InMemoryTableRepository;
@@ -164,6 +164,28 @@ mod tests {
         // Still exactly the one pre-existing (import) entry — routing
         // added nothing.
         assert_eq!(table_repo.event_log(table.id()).await.unwrap().entries().len(), 1);
+    }
+
+    /// QA Round 2, R4(a): F4 ("Open Read-Only shows a toast but no view
+    /// appears") was a frontend view-wiring bug, fixed in Round 1 — this
+    /// is the evidence gap Round 1 never closed: nothing proved
+    /// `open_table_readonly` itself never writes (INV-018/019, "opening
+    /// never changes state"). `open_table_readonly` takes a `&impl
+    /// TableRepository` (unlike `route_to_ruleset_manager`, which takes
+    /// none at all) specifically to re-fetch the Table for the gating
+    /// check, so this needs an actual before/after log-count assertion,
+    /// not a structural "it has no repo handle" argument.
+    #[tokio::test]
+    async fn open_readonly_never_writes_a_table_event_log_entry() {
+        let table_repo = InMemoryTableRepository::new();
+        let table = available_table(&table_repo, None).await;
+        assert_eq!(table_repo.event_log(table.id()).await.unwrap().entries().len(), 1, "only the import's own entry exists so far");
+
+        let opened = open_table_readonly(&table_repo, table.id(), true).await.unwrap();
+        assert_eq!(opened.row_count(), table.row_count(), "the real Table, not a placeholder");
+
+        assert_eq!(table_repo.event_log(table.id()).await.unwrap().entries().len(), 1, "opening read-only added nothing to the Table Event Log");
+        assert_eq!(table_repo.get(table.id()).await.unwrap().unwrap().row_count(), table.row_count(), "the Table itself is unchanged");
     }
 
     /// Part D: a missing `data_dictionary_id` disables only the

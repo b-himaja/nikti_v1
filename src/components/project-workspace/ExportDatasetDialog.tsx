@@ -41,24 +41,33 @@ export function ExportDatasetDialog({ dataset, onClose }: Props) {
   useEffect(() => {
     triggerElement.current = document.activeElement as HTMLElement | null;
     dialogRef.current?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR)?.focus();
-    return () => {
-      // Deferred, not called synchronously here: this cleanup runs
-      // before React actually removes the dialog's DOM nodes, and once
-      // it does, the browser's own "the focused element was just
-      // removed" behavior resets focus to <body> — which would
-      // silently undo a synchronous `.focus()` call made right here.
-      // Deferring past that lets this restoration win instead (found
-      // via a real failing test, not assumed).
-      const toFocus = triggerElement.current;
-      setTimeout(() => toFocus?.focus(), 0);
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // QA Round 2, R4(c): replaces a `setTimeout(fn, 0)` restore that used
+  // to run from this effect's cleanup. That had to be deferred because
+  // the cleanup itself runs BEFORE React removes the dialog's DOM nodes
+  // — a synchronous `.focus()` call there lost to the browser's own
+  // "the focused element was just removed" reset to `<body>`, which
+  // happens moments later as part of that removal. Refocusing the
+  // trigger HERE instead — synchronously, before `onClose` ever lets
+  // the parent unmount this component — sidesteps the race entirely:
+  // focus has already left the dialog's subtree by the time any DOM
+  // node is removed, so the browser's reset-to-body behavior never
+  // triggers in the first place. This is exhaustive for this component:
+  // the real call site (ProjectWorkspace.tsx) only ever unmounts this
+  // dialog via `onClose`, and both of this component's own
+  // close paths (Escape below, the Close button) already route through
+  // this function, never `onClose` directly.
+  function closeAndRestoreFocus() {
+    triggerElement.current?.focus();
+    onClose();
+  }
 
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key === "Escape") {
       event.stopPropagation();
-      onClose();
+      closeAndRestoreFocus();
       return;
     }
     if (event.key !== "Tab") return;
@@ -98,7 +107,7 @@ export function ExportDatasetDialog({ dataset, onClose }: Props) {
         <Button testId="dataset.export_as_table" variant="primary" disabled={!tableName || busy} onClick={handleExport}>
           Export
         </Button>
-        <Button variant="quiet" onClick={onClose}>
+        <Button variant="quiet" onClick={closeAndRestoreFocus}>
           Close
         </Button>
 

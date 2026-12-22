@@ -110,9 +110,13 @@ describe("ExportDatasetDialog", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
-    // Deferred past a `setTimeout(0)` in the real component (see its
-    // own comment) — the browser's "focused element just got removed"
-    // reset to <body> otherwise wins over a synchronous refocus call.
+    // QA Round 2, R4(c): the real component now refocuses the trigger
+    // synchronously, inside its own close handler, before `onClose` lets
+    // the parent unmount it — no longer a deferred `setTimeout(0)` racing
+    // the browser's "focused element just got removed" reset to <body>.
+    // Still wrapped in `waitFor` only because this Harness's `onClose`
+    // triggers React's own unmount commit afterward, not because the
+    // refocus itself is asynchronous.
     await waitFor(() => expect(trigger).toHaveFocus());
   });
 });
