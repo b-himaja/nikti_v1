@@ -122,11 +122,19 @@ function layoutGraph(nodeRefs: (NodeRef | null)[], edgeRows: LineageEdgeRow[]): 
   // isn't built to draw.
   if (processed < allKeys.length) return null;
 
-  // A node with no structural edges at all (only ever a
+  // QA Round 1, C3: stated precisely, not just "a node with no
+  // structural edges" (this comment's own earlier, broader wording) —
+  // the code below only relocates a node that is BOTH structurally
+  // isolated AND carries an annotation (today, always a
   // TransformationRun annotation target, per this file's own doc
-  // comment) starts at rank 0 alongside true roots, which misreads as
-  // "this is also an origin" — moved to its own trailing column
-  // instead, still visible, never overlapping a real root's column.
+  // comment elsewhere). A node with zero structural edges and zero
+  // annotations would stay at rank 0 alongside true roots instead,
+  // misreading as "this is also an origin." The real Rust lineage
+  // traversal never actually produces that combination today (every
+  // Dataset/Table/Report node it emits is paired with a real edge or a
+  // TransformationRun self-loop annotation) — confirmed unreachable,
+  // not just assumed — so this is flagged, not changed; see
+  // LineageGraph.test.tsx's own pinning test for this exact case.
   const maxConnectedRank = Math.max(0, ...[...rank.values()]);
   for (const key of allKeys) {
     const isIsolated = (originalInDegree.get(key) ?? 0) === 0 && (adjacency.get(key)?.length ?? 0) === 0;

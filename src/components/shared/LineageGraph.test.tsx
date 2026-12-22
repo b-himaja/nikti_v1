@@ -73,6 +73,29 @@ describe("LineageGraph", () => {
     expect(screen.getByText("Remove Duplicate Rows (all columns)")).toBeInTheDocument();
   });
 
+  // QA Round 1, C3: pins the current, narrower-than-documented
+  // behavior for a node with BOTH zero structural edges AND zero
+  // annotations (unreachable from the real Rust lineage traversal
+  // today, per this file's own comment on the isolated-node rule —
+  // flagged there, not changed here) — it stays at rank 0 alongside
+  // real roots, rather than moving to its own trailing column the way
+  // an isolated-but-annotated node does (see the test above).
+  it("a node with zero structural edges and zero annotations stays at rank 0 (current, documented behavior — not changed by this task)", () => {
+    const table = { type: "ImportedTable" as const, id: "t1" };
+    const dataset = { type: "Dataset" as const, id: "d1" };
+    const trulyIsolated = { type: "Dataset" as const, id: "d-no-edges-no-annotations" };
+    const edgeRows: LineageEdgeRow[] = [{ type: "Loaded into Project", from: table, to: dataset }];
+    render(<LineageGraph nodeRefs={[trulyIsolated]} edgeRows={edgeRows} />);
+
+    // Both t1 and the truly-isolated node render at the same x
+    // position (same rank/column) — rather than the isolated one
+    // being pushed to its own trailing column the way an
+    // isolated-but-annotated node is.
+    const tableForeignObject = screen.getByTitle("t1").closest("foreignObject")!;
+    const isolatedForeignObject = screen.getByTitle("d-no-edges-no-annotations").closest("foreignObject")!;
+    expect(isolatedForeignObject.getAttribute("x")).toBe(tableForeignObject.getAttribute("x"));
+  });
+
   it("shows an unnamed Dataset node with the neutral label and short id, never a fabricated name", () => {
     const edgeRows: LineageEdgeRow[] = [{ type: "Dataset duplicated", from: { type: "Dataset", id: "11111111-1111-4111-8111-111111111111" }, to: { type: "Dataset", id: "22222222-2222-4222-8222-222222222222" } }];
     render(<LineageGraph nodeRefs={[]} edgeRows={edgeRows} />);
