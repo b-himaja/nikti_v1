@@ -12,7 +12,9 @@ All paths below are relative to the repo root.
 The frontend is its own npm project under `src/`; there is no root
 `package.json`. The system-default `node` on this machine is too old
 for `@tauri-apps/cli`/`vite` — activate Node ≥20 via `nvm` first, the
-same way `dev.sh` and `e2e-build.sh` already do.
+same way `dev.sh` and `e2e-build.sh` already do. (`src/package.json`'s
+own `engines.node` field states this same `>=20` requirement — on the
+default Node 12, `npx vitest run` fails outright, not just slowly.)
 
 ```bash
 export NVM_DIR="$HOME/.nvm"
