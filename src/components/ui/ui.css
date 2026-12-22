@@ -442,3 +442,11 @@ textarea.ui-field__control {
   overflow: auto;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
 }
+
+/* QA Round 1, F6: IdChip's `truncate={false}` variant — the full value
+   is already the rendered text (see IdChip.tsx), this just lets it
+   wrap at any character instead of overflowing its container, since a
+   64-character hash has no natural word-break point. */
+.ui-id-chip--full {
+  overflow-wrap: anywhere;
+}

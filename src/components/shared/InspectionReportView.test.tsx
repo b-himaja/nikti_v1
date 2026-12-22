@@ -52,6 +52,29 @@ function fullContent(overrides: Partial<InspectionResultsShape> = {}): Inspectio
 }
 
 describe("InspectionReportView", () => {
+  // QA Round 1, F6: IdChip's default `truncate={true}` elided these two
+  // values to 8 characters + "…" — the full value was only ever in the
+  // hover title, so a reader had to copy-paste just to read it. This
+  // proves the report-specific fix: the full, untruncated value is now
+  // the rendered text, not a slice, for both fields — using real
+  // UUID-length ids (36 and 64 chars) where the old 8-char truncation
+  // would otherwise be unambiguous and this test would catch it.
+  it("shows the full Table ID and full Content Fingerprint, never truncated, in Dataset Identity and Evidence Trail", () => {
+    const tableId = "11111111-2222-4333-8444-555555555555";
+    const fingerprint = "a".repeat(64);
+    render(<InspectionReportView content={fullContent({ dataset_identity: { table_id: tableId, row_count: 3, column_count: 2, content_fingerprint: fingerprint }, evidence_trail: { table_id: tableId, content_fingerprint: fingerprint, inspected_at: 1_700_000_000_000, engine_version: "0.1.0" } })} />);
+
+    const identitySection = screen.getByLabelText("Dataset Identity");
+    expect(identitySection).toHaveTextContent(tableId);
+    expect(identitySection).toHaveTextContent(fingerprint);
+    const evidenceSection = screen.getByLabelText("Evidence Trail");
+    expect(evidenceSection).toHaveTextContent(tableId);
+    expect(evidenceSection).toHaveTextContent(fingerprint);
+    // Never just the old 8-char-elided prefix form anywhere in the report.
+    expect(screen.queryByText(`${tableId.slice(0, 8)}…`)).not.toBeInTheDocument();
+    expect(screen.queryByText(`${fingerprint.slice(0, 8)}…`)).not.toBeInTheDocument();
+  });
+
   it("renders the Snapshot tiles from real measured fields, never a raw JSON dump of any section", () => {
     render(<InspectionReportView content={fullContent()} />);
 

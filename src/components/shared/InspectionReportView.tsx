@@ -275,7 +275,7 @@ function SnapshotTiles({ content }: { content: InspectionResultsShape }) {
       {identity && (
         <div className="rpt-tile">
           <span className="rpt-tile__value">
-            <IdChip value={identity.content_fingerprint} label="" />
+            <IdChip value={identity.content_fingerprint} label="" truncate={false} />
           </span>
           <span className="rpt-tile__label">Dataset Fingerprint</span>
         </div>
@@ -382,13 +382,13 @@ export function InspectionReportView({ content }: { content: InspectionResultsSh
       <Section index={1} title="Dataset Identity" subtitle="What this Inspection Report is about." trustLabel="Metadata">
         <dl>
           <dt>Table ID</dt>
-          <dd>{content.dataset_identity ? <IdChip value={content.dataset_identity.table_id} /> : "—"}</dd>
+          <dd>{content.dataset_identity ? <IdChip value={content.dataset_identity.table_id} truncate={false} /> : "—"}</dd>
           <dt>Row Count</dt>
           <dd className="mono">{int(content.dataset_identity?.row_count)}</dd>
           <dt>Column Count</dt>
           <dd className="mono">{int(content.dataset_identity?.column_count)}</dd>
           <dt>Content Fingerprint</dt>
-          <dd>{content.dataset_identity ? <IdChip value={content.dataset_identity.content_fingerprint} /> : "—"}</dd>
+          <dd>{content.dataset_identity ? <IdChip value={content.dataset_identity.content_fingerprint} truncate={false} /> : "—"}</dd>
         </dl>
       </Section>
 
@@ -575,9 +575,9 @@ export function InspectionReportView({ content }: { content: InspectionResultsSh
       <Section index={20} title="Evidence Trail" subtitle="Exactly what was inspected, when, and by which engine version." trustLabel="Metadata">
         <dl>
           <dt>Table ID</dt>
-          <dd>{content.evidence_trail ? <IdChip value={content.evidence_trail.table_id} /> : "—"}</dd>
+          <dd>{content.evidence_trail ? <IdChip value={content.evidence_trail.table_id} truncate={false} /> : "—"}</dd>
           <dt>Content Fingerprint</dt>
-          <dd>{content.evidence_trail ? <IdChip value={content.evidence_trail.content_fingerprint} /> : "—"}</dd>
+          <dd>{content.evidence_trail ? <IdChip value={content.evidence_trail.content_fingerprint} truncate={false} /> : "—"}</dd>
           <dt>Engine Version</dt>
           <dd className="mono">{content.evidence_trail?.engine_version ?? "—"}</dd>
         </dl>
