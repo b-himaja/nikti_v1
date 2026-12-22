@@ -49,6 +49,23 @@ afterEach(() => {
 });
 
 describe("DatasetWorkspace", () => {
+  // QA Round 1, F8: a real table (Column | Data Type) replaces the
+  // "name: datatype" bullet list, same real schema order.
+  it("renders the Dataset's real schema columns as table rows (Column | Data Type), same order as the schema", () => {
+    const dataset = makeDataset({ schema: { columns: [{ name: "order_id", data_type: "Int64" }, { name: "amount", data_type: "Float64" }] } });
+    renderDataset({ dataset, onDatasetChange: () => {}, onOpenExportDialog: () => {}, onReportRegistered: () => {}, onProjectRefresh: () => {} });
+
+    const table = screen.getByLabelText("Dataset Columns");
+    const rows = table.querySelectorAll("tbody tr");
+    expect(rows).toHaveLength(2);
+    expect(rows[0].querySelectorAll("td")).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("order_id");
+    expect(rows[0]).toHaveTextContent("Int64");
+    expect(rows[1]).toHaveTextContent("amount");
+    expect(rows[1]).toHaveTextContent("Float64");
+    expect(screen.queryByText("order_id: Int64")).not.toBeInTheDocument();
+  });
+
   it("shows an honest empty state, never a fabricated grid, when no Dataset is selected", () => {
     renderDataset({ dataset: null, onDatasetChange: () => {}, onOpenExportDialog: () => {}, onReportRegistered: () => {}, onProjectRefresh: () => {} });
     expect(screen.getByText(/No Dataset selected/)).toBeInTheDocument();

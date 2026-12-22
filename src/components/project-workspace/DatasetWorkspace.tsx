@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 
 import { duplicateDataset, generateLineageReport, listAnalysisRulesetVersions, listAnalysisRulesets, listValidationRulesetVersions, listValidationRulesets, runAnalysisOnDataset, runValidationOnDataset, transformDataset } from "../../utils/ipc";
-import type { AnalysisRulesetSummary, AnalysisRulesetVersionSummary, Dataset, RegistrationOutcome, ValidationRulesetSummary, ValidationRulesetVersionSummary } from "../../utils/ipc";
+import type { AnalysisRulesetSummary, AnalysisRulesetVersionSummary, ColumnDef, Dataset, RegistrationOutcome, ValidationRulesetSummary, ValidationRulesetVersionSummary } from "../../utils/ipc";
 import { useUiStore } from "../../store/uiStore";
-import { Button, EmptyState, fieldControlClass, IdChip, Panel, Toolbar, useToast } from "../ui";
+import { Button, DataTable, EmptyState, fieldControlClass, IdChip, Panel, Toolbar, useToast } from "../ui";
+import type { DataTableColumn } from "../ui";
 
 interface Props {
   dataset: Dataset | null;
@@ -20,6 +21,15 @@ interface Props {
 function reportIdFromOutcome(outcome: RegistrationOutcome): string {
   return Object.values(outcome)[0].report_id;
 }
+
+// QA Round 1, F8: a real table (Column | Data Type) replaces the
+// "name: datatype" bullet list — same real schema order, long names
+// wrap via the shared DataTable's own CSS rather than a fabricated
+// sort or truncation.
+const SCHEMA_COLUMNS: DataTableColumn<ColumnDef>[] = [
+  { key: "name", header: "Column", render: (c) => c.name },
+  { key: "data_type", header: "Data Type", render: (c) => c.data_type },
+];
 
 // Center panel — the active Dataset plus a Transformation Toolbar.
 //
@@ -140,13 +150,7 @@ export function DatasetWorkspace({ dataset, onDatasetChange, onOpenExportDialog,
           </dd>
           <dt>Columns</dt>
           <dd>
-            <ul>
-              {dataset.schema.columns.map((c) => (
-                <li key={c.name}>
-                  {c.name}: {c.data_type}
-                </li>
-              ))}
-            </ul>
+            <DataTable ariaLabel="Dataset Columns" columns={SCHEMA_COLUMNS} rows={dataset.schema.columns} rowKey={(c) => c.name} compact />
           </dd>
         </dl>
       </Panel>
