@@ -270,6 +270,15 @@ textarea.ui-field__control {
   border-bottom-color: var(--color-accent);
   font-weight: 600;
 }
+/* QA Round 1, F2: hover and keyboard-focus affordance — before this,
+   nothing distinguished a tab from plain text until it was clicked. */
+.ui-tab:hover {
+  color: var(--color-text-primary);
+}
+.ui-tab:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
 
 /* ---- Toast ---- */
 /* Stage 5b item 3: top-right, not bottom-right — a bottom-anchored

@@ -21,6 +21,26 @@ async function main() {
     console.log("Step 1 (table.import) OK.");
     passed++;
 
+    // QA Round 1, F2: the Table Navigator's own width must stay
+    // constant across every view/tab — before the fix, an empty view
+    // ("No Tables in this view.") was visibly narrower than one showing
+    // a real row, resizing the whole column on every tab switch.
+    const tableNav = await within(browser, "Table Navigator");
+    const viewTabs = ["All Available Tables", "Recent Tables", "Archived Tables", "Registered/Unavailable Tables", "Search Results"];
+    const widths = [];
+    for (const viewName of viewTabs) {
+      await clickText(tableNav, "button", viewName);
+      // Reconstructed as a plain object: DOMRect's own properties are
+      // prototype getters, which don't survive the WebDriver round-trip's
+      // JSON serialization as-is.
+      const { width } = await browser.execute((node) => ({ width: node.getBoundingClientRect().width }), tableNav);
+      widths.push(width);
+    }
+    assert(new Set(widths).size === 1, `expected the Table Navigator's width to stay constant across every view, got: ${JSON.stringify(widths)}`);
+    await clickText(tableNav, "button", "All Available Tables");
+    console.log(`Step 1b (F2: Table Navigator width constant across all ${viewTabs.length} views, ${widths[0]}px) OK.`);
+    passed++;
+
     // Step 2: select the Table, open its Reports tab, see the real
     // automatic Inspection Report.
     await clickText(browser, "button", "orders_messy");

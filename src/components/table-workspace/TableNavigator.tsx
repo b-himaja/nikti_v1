@@ -91,7 +91,7 @@ export function TableNavigator({ tables, selectedTableId, onSelect, onTablesChan
   ];
 
   return (
-    <nav aria-label="Table Navigator">
+    <nav aria-label="Table Navigator" className="table-navigator">
       <Panel title="Table Navigator">
         <form onSubmit={handleSearch}>
           <label htmlFor="table-search-input">Search tables</label>

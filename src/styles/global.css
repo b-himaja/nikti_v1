@@ -158,6 +158,19 @@ textarea {
   align-items: flex-start;
 }
 
+/* QA Round 1, F2: a fixed width for the Table Navigator — without
+   this, a flex item's default content-sized basis let its width
+   change with whichever view/tab was active (a "Registered/
+   Unavailable Tables" row is wider than "Recent Tables", for example),
+   visibly resizing whatever row it's in on every tab switch. The
+   DataTable's own .ui-table-wrap already provides horizontal scroll for
+   anything that doesn't fit, so nothing is lost, only no longer
+   resizes its container. */
+.table-navigator {
+  width: 560px;
+  flex-shrink: 0;
+}
+
 /* Stage 5 item 9: a bare "Loading…" string rendered in default text color
  * reads as a forgotten debug placeholder — this is the one shared
  * treatment for every transient loading state app-wide (never a
