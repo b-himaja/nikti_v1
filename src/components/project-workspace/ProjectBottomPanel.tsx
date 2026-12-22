@@ -136,6 +136,15 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
         await releaseRecipeVersion(selectedRecipeId, selectedVersionId);
         show("Recipe version released.");
         listRecipeVersions(selectedRecipeId).then(setRecipeVersions);
+        // QA Round 2, R3: `release_recipe_version` -> `Recipe::activate_version`
+        // also sets the Recipe's own top-level `state` to Active (not just
+        // this version's `version_state`) — the "Select recipe to apply"
+        // dropdown renders that top-level state from the separate `recipes`
+        // list above, which this handler never refreshed, so it kept
+        // showing the stale state (e.g. still "(Draft)") until the user
+        // navigated away and back. Same single-refresh pattern `handleDuplicate`
+        // already uses, not a forced reload of anything else.
+        refreshRecipes();
       } catch (err) {
         show(String(err), "error");
       }

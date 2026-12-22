@@ -196,6 +196,42 @@ describe("ProjectBottomPanel", () => {
     expect(screen.getByTestId("recipe.apply")).toHaveProperty("disabled", true);
   });
 
+  // QA Round 2, R3: a real gap the mutation audit found — `release_recipe_version`
+  // -> `Recipe::activate_version` sets the Recipe's own top-level `state`
+  // to Active (not just the released version's `version_state`), but
+  // `handleValidateAndRelease` only ever refetched `list_recipe_versions`,
+  // never `list_recipes` — the "Select recipe to apply" dropdown (which
+  // renders the top-level `recipes` list's own state) kept showing the
+  // stale state until the user navigated away and back.
+  it("recipe.validate_and_release refreshes the Recipe list too, so the Select dropdown reflects the Recipe's real new state with no navigation", async () => {
+    mockInvoke({
+      list_recipes: [makeRecipeSummary({ recipe_id: "r1", name: "Drop amount", state: "Draft" })],
+      list_recipe_versions: [makeRecipeVersionSummary({ recipe_version_id: "v1", state: "Draft" })],
+      validate_recipe_definition: "Valid",
+    });
+    renderPanel({ project: makeProject(), activeDataset: makeDataset({ id: "d1" }), sessionReportIds: [], onProjectRefresh: () => {} });
+
+    fireEvent.click(screen.getByRole("tab", { name: "Recipes" }));
+    fireEvent.change(await screen.findByLabelText("Select recipe to apply"), { target: { value: "r1" } });
+    fireEvent.change(await screen.findByLabelText("Recipe version"), { target: { value: "v1" } });
+    expect(await screen.findByRole("option", { name: "Drop amount (Draft)" })).toBeInTheDocument();
+
+    // Simulates the real backend effect `release_recipe_version` has on
+    // the Recipe itself, so the post-release refetch has something real
+    // to pick up.
+    mockInvoke({
+      list_recipes: [makeRecipeSummary({ recipe_id: "r1", name: "Drop amount", state: "Active" })],
+      list_recipe_versions: [makeRecipeVersionSummary({ recipe_version_id: "v1", state: "Active" })],
+      validate_recipe_definition: "Valid",
+    });
+    fireEvent.click(screen.getByTestId("recipe.validate_and_release"));
+    await screen.findByText("Recipe version released.");
+
+    // Same mounted tree throughout — no navigation anywhere in this test.
+    expect(await screen.findByRole("option", { name: "Drop amount (Active)" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "Drop amount (Draft)" })).not.toBeInTheDocument();
+  });
+
   it("Dataset Reports tab lists the Dataset's real report_refs union this session's registered report ids — falling back to the bare id when its kind can't be fetched", () => {
     const dataset = makeDataset({ report_refs: ["r-from-dataset"] });
     renderPanel({ project: makeProject(), activeDataset: dataset, sessionReportIds: ["r-from-session"], onProjectRefresh: () => {} });
