@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeDataset, makeProject, makeProjectOperationLogEntry, makeProjectRecipeSnapshot, makeRecipeSummary, makeRecipeVersionSummary, makeTable } from "../../test/fixtures";
@@ -230,6 +230,72 @@ describe("ProjectBottomPanel", () => {
     // Same mounted tree throughout — no navigation anywhere in this test.
     expect(await screen.findByRole("option", { name: "Drop amount (Active)" })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "Drop amount (Draft)" })).not.toBeInTheDocument();
+  });
+
+  // QA Round 3, N3: the Recipes tab used to be two bare <select>s with
+  // no visible list at all — a first-time user had no way to discover
+  // recipe.validate_and_release. This proves the real visible list: one
+  // row per Recipe, its real state, and (only on a Draft row) a release
+  // action that needs no prior dropdown interaction at all.
+  describe("QA Round 3, N3: the Recipes list is visible and discoverable", () => {
+    it("shows one row per Recipe with its real state, and the explanatory 'how recipes move' line, using only visible text and role", async () => {
+      mockInvoke({
+        list_recipes: [makeRecipeSummary({ recipe_id: "r1", name: "Drop amount", state: "Draft" }), makeRecipeSummary({ recipe_id: "r2", name: "Dedupe", state: "Active" })],
+      });
+      renderPanel({ project: makeProject(), activeDataset: null, sessionReportIds: [], onProjectRefresh: () => {} });
+
+      fireEvent.click(screen.getByRole("tab", { name: "Recipes" }));
+
+      expect(await screen.findByText(/How recipes move:/)).toBeInTheDocument();
+      const list = await screen.findByRole("table", { name: "Recipes list" });
+      expect(within(list).getByText("Drop amount")).toBeInTheDocument();
+      expect(within(list).getByText("Dedupe")).toBeInTheDocument();
+      // Only the Draft row offers the action; the Active row's matching
+      // button is disabled with a reason instead of simply absent.
+      const buttons = within(list).getAllByRole("button", { name: "Validate & Release" });
+      expect(buttons).toHaveLength(2);
+      expect(buttons.find((b) => !b.hasAttribute("disabled"))).toBeDefined();
+      expect(buttons.find((b) => b.hasAttribute("disabled"))).toHaveAttribute("title", expect.stringContaining("Active"));
+    });
+
+    it("a row's Validate & Release needs no prior dropdown selection — it finds the Recipe's own Draft version itself", async () => {
+      mockInvoke({
+        list_recipes: [makeRecipeSummary({ recipe_id: "r1", name: "Drop amount", state: "Draft" })],
+        list_recipe_versions: [makeRecipeVersionSummary({ recipe_version_id: "v1", state: "Draft" })],
+        validate_recipe_definition: "Valid",
+      });
+      renderPanel({ project: makeProject(), activeDataset: null, sessionReportIds: [], onProjectRefresh: () => {} });
+
+      fireEvent.click(screen.getByRole("tab", { name: "Recipes" }));
+      const list = await screen.findByRole("table", { name: "Recipes list" });
+      // Never touched the recipe/version <select>s at all.
+      fireEvent.click(within(list).getByRole("button", { name: "Validate & Release" }));
+
+      await screen.findByText("Recipe version released.");
+      expect(invokeMock).toHaveBeenCalledWith("validate_recipe_definition", { recipeId: "r1", recipeVersionId: "v1" });
+      expect(invokeMock).toHaveBeenCalledWith("release_recipe_version", { recipeId: "r1", recipeVersionId: "v1" });
+    });
+  });
+
+  // QA Round 3, N3 item 4: the Draft a user just created via Duplicate
+  // used to sit unselected in the dropdown until picked manually.
+  it("duplicate_project_recipe_snapshot's new Draft is selected immediately, no navigation needed to find it in the dropdown", async () => {
+    const project = makeProject({ snapshots: [makeProjectRecipeSnapshot({ project_recipe_snapshot_id: "snap-1", snapshot_name: "Drop amount" })] });
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "duplicate_project_recipe_snapshot") return Promise.resolve({ recipe_id: "r1", recipe_name: "New Recipe" });
+      if (command === "list_recipes") return Promise.resolve([makeRecipeSummary({ recipe_id: "r1", name: "New Recipe", state: "Draft" })]);
+      if (command === "list_recipe_versions") return Promise.resolve([makeRecipeVersionSummary({ recipe_version_id: "v1", state: "Draft" })]);
+      return Promise.resolve(undefined);
+    });
+    renderPanel({ project, activeDataset: null, sessionReportIds: [], onProjectRefresh: () => {} });
+
+    fireEvent.change(await screen.findByLabelText("New recipe name for snapshot snap-1"), { target: { value: "New Recipe" } });
+    fireEvent.click(screen.getByTestId("recipe.duplicate"));
+    await screen.findByText('Created Recipe "New Recipe".');
+
+    fireEvent.click(screen.getByRole("tab", { name: "Recipes" }));
+    expect(await screen.findByLabelText("Select recipe to apply")).toHaveValue("r1");
+    expect(await screen.findByLabelText("Recipe version")).toHaveValue("v1");
   });
 
   it("Dataset Reports tab lists the Dataset's real report_refs union this session's registered report ids — falling back to the bare id when its kind can't be fetched", () => {

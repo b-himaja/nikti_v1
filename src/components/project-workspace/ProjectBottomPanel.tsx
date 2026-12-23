@@ -6,7 +6,7 @@ import { applyRecipe, duplicateProjectRecipeSnapshot, generateComparison, listRe
 import type { Dataset, Project, RecipeSummary, RecipeVersionSummary, TransformationResult } from "../../utils/ipc";
 import { formatTimestamp } from "../../utils/format";
 import { operationLogActionLabel } from "../../utils/activityLabels";
-import { Button, fieldControlClass, Panel, StatusPill, Tabs, useToast, usePendingGuard } from "../ui";
+import { Button, DataTable, fieldControlClass, Panel, StatusPill, Tabs, useToast, usePendingGuard } from "../ui";
 import type { TabDef } from "../ui";
 
 // Mirrors `reportEntry` in ReportViewer.tsx/EventLogReportsPanel.tsx —
@@ -81,8 +81,16 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
     }
     listRecipeVersions(selectedRecipeId).then((versions) => {
       setRecipeVersions(versions);
+      // QA Round 3, N3 item 4: a freshly-Duplicated Recipe has exactly
+      // one version (its new Draft 0.1.0) — no "create a new Draft from
+      // an existing version" action exists for Recipes at all, so a
+      // Recipe with exactly one version is never ambiguous about which
+      // one to show selected. Falls back to the original Active-only
+      // auto-select whenever there's more than one (e.g. an Active
+      // version plus older Superseded ones).
       const active = versions.find((v) => v.state === "Active");
-      setSelectedVersionId(active ? active.recipe_version_id : "");
+      const toSelect = active ?? (versions.length === 1 ? versions[0] : undefined);
+      setSelectedVersionId(toSelect ? toSelect.recipe_version_id : "");
     });
   }, [selectedRecipeId]);
 
@@ -116,6 +124,12 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
         show(`Created Recipe "${recipe.recipe_name}".`);
         setNewRecipeNameBySnapshot((prev) => ({ ...prev, [snapshotId]: "" }));
         refreshRecipes();
+        // QA Round 3, N3 item 4: the Draft this just created used to sit
+        // unselected in the "Select recipe to apply" dropdown until the
+        // user picked it themselves — same single-refresh-without-
+        // navigation rule as everywhere else, just never applied to the
+        // selection itself here.
+        setSelectedRecipeId(recipe.recipe_id);
       } catch (err) {
         show(String(err), "error");
       }
@@ -124,18 +138,22 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
 
   const selectedVersion = recipeVersions.find((v) => v.recipe_version_id === selectedVersionId);
 
-  async function handleValidateAndRelease() {
-    if (!selectedRecipeId || !selectedVersionId) return;
+  // QA Round 3, N3: parameterized so the same real validate+release
+  // sequence backs both the existing recipe/version dropdown flow below
+  // and the new, discoverable per-row "Validate & Release" action in the
+  // Recipes list — one canonical path, not two near-duplicate handlers
+  // (CLAUDE.md INV-023).
+  async function validateAndRelease(recipeId: string, versionId: string, { refreshSelectedVersions }: { refreshSelectedVersions: boolean }) {
     await guard(async () => {
       try {
-        const status = await validateRecipeDefinition(selectedRecipeId, selectedVersionId);
+        const status = await validateRecipeDefinition(recipeId, versionId);
         if (status !== "Valid") {
           show(`Definition status is ${status} — cannot release until it is Valid.`, "error");
           return;
         }
-        await releaseRecipeVersion(selectedRecipeId, selectedVersionId);
+        await releaseRecipeVersion(recipeId, versionId);
         show("Recipe version released.");
-        listRecipeVersions(selectedRecipeId).then(setRecipeVersions);
+        if (refreshSelectedVersions) listRecipeVersions(recipeId).then(setRecipeVersions);
         // QA Round 2, R3: `release_recipe_version` -> `Recipe::activate_version`
         // also sets the Recipe's own top-level `state` to Active (not just
         // this version's `version_state`) — the "Select recipe to apply"
@@ -149,6 +167,27 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
         show(String(err), "error");
       }
     });
+  }
+
+  function handleValidateAndRelease() {
+    if (!selectedRecipeId || !selectedVersionId) return;
+    return validateAndRelease(selectedRecipeId, selectedVersionId, { refreshSelectedVersions: true });
+  }
+
+  // QA Round 3, N3: the row-level shortcut — a Recipe only ever has one
+  // version while it's Draft (Recipes have no "new Draft from an
+  // existing version" action at all, unlike Rulesets), so the row never
+  // needs the version dropdown's own disambiguation step; it just looks
+  // up that one Draft version itself.
+  async function handleValidateAndReleaseRow(recipeId: string) {
+    const versions = await listRecipeVersions(recipeId);
+    const draft = versions.find((v) => v.state === "Draft");
+    if (!draft) {
+      show("This Recipe has no Draft version to release.", "error");
+      return;
+    }
+    const isSelected = recipeId === selectedRecipeId;
+    await validateAndRelease(recipeId, draft.recipe_version_id, { refreshSelectedVersions: isSelected });
   }
 
   async function handleApplyRecipe() {
@@ -311,6 +350,39 @@ export function ProjectBottomPanel({ project, activeDataset, sessionReportIds, o
 
       {tab === "recipes" && (
         <section aria-label="Recipes">
+          {/* QA Round 3, N3: a first-time user had no way to discover
+             recipe.validate_and_release at all — the whole Recipes tab
+             used to be two bare <select>s with no visible list and no
+             indication a Draft even needs releasing before it can be
+             applied. This is a real, visible list (name + state + the
+             release action right on a Draft row), plus this one-line
+             explainer, using only this repo's own real terms. */}
+          <p>How recipes move: Snapshot, then Promote to Recipe (Draft), then Validate and release (Active), then Apply.</p>
+          <DataTable
+            ariaLabel="Recipes list"
+            columns={[
+              { key: "name", header: "Name", render: (r: RecipeSummary) => r.name },
+              { key: "state", header: "State", render: (r: RecipeSummary) => <StatusPill state={r.state} /> },
+              {
+                key: "release",
+                header: "",
+                render: (r: RecipeSummary) =>
+                  r.state === "Draft" ? (
+                    <Button testId="recipe.validate_and_release_row" disabled={busy} onClick={() => handleValidateAndReleaseRow(r.recipe_id)}>
+                      Validate &amp; Release
+                    </Button>
+                  ) : (
+                    <Button disabled disabledReason={r.state === "Active" ? "Already released — Active versions are immutable" : "This Recipe is Archived"}>
+                      Validate &amp; Release
+                    </Button>
+                  ),
+              },
+            ]}
+            rows={recipes}
+            rowKey={(r) => r.recipe_id}
+            emptyMessage="No Recipes yet — promote a Snapshot, then Duplicate it into a Recipe, to create one."
+          />
+
           <label>
             Recipe
             <select className={fieldControlClass} aria-label="Select recipe to apply" value={selectedRecipeId} onChange={(e) => setSelectedRecipeId(e.target.value)}>

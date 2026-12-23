@@ -30,6 +30,21 @@ async function waitForOptionContaining(browser, container, selectorInContainer, 
   );
 }
 
+// QA Round 3, N3 item 4: same re-resolve-every-poll reasoning as
+// waitForOptionContaining above, for the concrete condition behind
+// golden-path.mjs's identically-named helper — a <select>'s real value
+// is no longer the placeholder empty string.
+async function waitForSelectValue(browser, container, selectorInContainer, { timeout = 5000 } = {}) {
+  await browser.waitUntil(
+    async () => {
+      const sel = await container.$(selectorInContainer);
+      if (!(await sel.isExisting())) return false;
+      return (await sel.getValue()) !== "";
+    },
+    { timeout, timeoutMsg: "expected the <select> to auto-populate a non-empty value" },
+  );
+}
+
 setScreenshotScript("recipe-path");
 
 async function main() {
@@ -124,16 +139,32 @@ async function main() {
     // Draft version, then Validate + Release it (ch.6/§2.6).
     const bottomPanel2 = await within(browser, "Project Bottom Panel");
     await clickText(bottomPanel2, "button", "Recipes");
+
+    // QA Round 3, N3 item 5: the real discoverability fix — the Recipes
+    // tab used to be two bare <select>s with no visible list at all, so
+    // a first-time user had no way to find recipe.validate_and_release.
+    // This asserts the real fix is visible using only visible text and
+    // role (no test-ids), proving a user — not just this harness — can
+    // find it: the Recipe row shows its own state and a plainly labeled
+    // release action right on the row.
+    const recipesList = await bottomPanel2.$(`.//table[@aria-label="Recipes list"]`);
+    await recipesList.waitForExist({ timeout: 10000 });
+    await waitText(recipesList, "td", "Dedupe Recipe");
+    const draftRow = await recipesList.$(`.//tr[.//td[contains(., "Dedupe Recipe")]]`);
+    await waitText(draftRow, "td", "Draft");
+    await waitText(draftRow, "button", "Validate & Release");
+    await recipesList.scrollIntoView();
+    await screenshot(browser, "recipes-list-row-discoverable");
+
     const recipeSelect = await bottomPanel2.$('select[aria-label="Select recipe to apply"]');
     await selectOptionContaining(recipeSelect, "Dedupe Recipe");
-    // Not a non-empty-value wait (C1's usual replacement): no version
-    // is auto-selected yet at this point — the Recipe is still Draft
-    // only, so there's genuinely no Active version for the real
-    // auto-select effect to pick. The real condition is the option
-    // itself existing once the async version-list fetch resolves.
-    await waitForOptionContaining(browser, bottomPanel2, 'select[aria-label="Recipe version"]', "0.1.0");
-    const versionSelect = await bottomPanel2.$('select[aria-label="Recipe version"]');
-    await selectOptionContaining(versionSelect, "0.1.0");
+    // QA Round 3, N3 item 4: now genuinely auto-selected — a freshly
+    // selected Recipe with exactly one version (its own Draft, here)
+    // has its lone version auto-selected the same way an Active one
+    // already was, so this is a real non-empty-value wait again (C1's
+    // usual replacement), not the "no auto-select happens yet" case a
+    // prior version of this comment described.
+    await waitForSelectValue(browser, bottomPanel2, 'select[aria-label="Recipe version"]');
     await bottomPanel2.scrollIntoView();
     await screenshot(browser, "recipe-draft-version-selected");
     await clickTestId(bottomPanel2, "recipe.validate_and_release");
