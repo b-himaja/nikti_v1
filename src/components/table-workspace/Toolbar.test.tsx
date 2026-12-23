@@ -38,10 +38,10 @@ function mockInvoke(responses: Record<string, unknown>) {
 // a real `<ToastProvider>` ancestor — the same requirement any real
 // caller (TableRepositoryWorkspace, wrapped by the app-wide provider in
 // main.tsx) already satisfies.
-function renderToolbar(props: ComponentProps<typeof Toolbar>) {
+function renderToolbar(props: Omit<ComponentProps<typeof Toolbar>, "selectedTableName"> & Partial<Pick<ComponentProps<typeof Toolbar>, "selectedTableName">>) {
   return render(
     <ToastProvider>
-      <Toolbar {...props} />
+      <Toolbar selectedTableName={null} {...props} />
     </ToastProvider>,
   );
 }
@@ -195,6 +195,64 @@ describe("Toolbar", () => {
     const button = screen.getByTestId("table.route_inspection");
     expect(button).toHaveProperty("disabled", true);
     expect(button).toHaveAttribute("title", expect.stringContaining("Inspection is automatic and non-configurable"));
+  });
+
+  // QA Round 3, N1/N2 item 3's named known suspect: table.open_dictionary
+  // used to be clickable and show a fixed "not yet available" message
+  // only after the click — open_table_dictionary never succeeds for any
+  // Table in any state (the Data Dictionary Service doesn't exist yet),
+  // so this is the same always-disabled-with-a-reason class as
+  // table.route_inspection, not a state-gated feature.
+  it("table.open_dictionary is always disabled with an honest reason, regardless of AllowedActions — the Data Dictionary Service does not exist yet", () => {
+    renderToolbar({ tableId: "t1", allowed: makeAllowedActions(), onAfterAction: () => {}, onOpenReadonly: () => {} });
+    const button = screen.getByTestId("table.open_dictionary");
+    expect(button).toHaveProperty("disabled", true);
+    expect(button).toHaveAttribute("title", expect.stringContaining("Data Dictionary Service"));
+    expect(invokeMock).not.toHaveBeenCalledWith("open_table_dictionary", expect.anything());
+  });
+
+  // QA Round 3, N1/N2: table.route_validation/route_analysis used to
+  // show "Opened the ... Manager." while discarding the backend's
+  // RulesetManagerNavigation and never navigating anywhere — the same
+  // false-claim-toast defect class F4 (Open Read-Only) was fixed for,
+  // just never fixed here. This proves the real navigation now happens,
+  // carrying the selected Table's name as visible context, and that the
+  // success toast only appears for a real navigation.
+  describe("table.route_validation/table.route_analysis actually navigate (QA Round 3, N1/N2)", () => {
+    it("table.route_validation navigates to the Validation Ruleset Manager with this Table carried as context, before showing its success toast", async () => {
+      mockInvoke({ route_table_validation: { table_id: "t1", target: "Validation", ruleset_version_id: null, requires_ruleset_selection: true } });
+      renderToolbar({ tableId: "t1", selectedTableName: "orders_messy", allowed: makeAllowedActions({ route_validation: true }), onAfterAction: () => {}, onOpenReadonly: () => {} });
+
+      fireEvent.click(screen.getByTestId("table.route_validation"));
+
+      await screen.findByText(/Opened the Validation Ruleset Manager/);
+      expect(invokeMock).toHaveBeenCalledWith("route_table_validation", { tableId: "t1", rulesetVersionId: null });
+      expect(useUiStore.getState().activeWorkspace).toBe("validation-ruleset-manager");
+      expect(useUiStore.getState().pendingManagerTableContext).toEqual({ tableId: "t1", tableName: "orders_messy" });
+    });
+
+    it("table.route_analysis navigates to the Analysis Ruleset Manager with this Table carried as context, before showing its success toast", async () => {
+      mockInvoke({ route_table_analysis: { table_id: "t1", target: "Analysis", ruleset_version_id: null, requires_ruleset_selection: true } });
+      renderToolbar({ tableId: "t1", selectedTableName: "orders_messy", allowed: makeAllowedActions({ route_analysis: true }), onAfterAction: () => {}, onOpenReadonly: () => {} });
+
+      fireEvent.click(screen.getByTestId("table.route_analysis"));
+
+      await screen.findByText(/Opened the Analysis Ruleset Manager/);
+      expect(invokeMock).toHaveBeenCalledWith("route_table_analysis", { tableId: "t1", rulesetVersionId: null });
+      expect(useUiStore.getState().activeWorkspace).toBe("analysis-ruleset-manager");
+      expect(useUiStore.getState().pendingManagerTableContext).toEqual({ tableId: "t1", tableName: "orders_messy" });
+    });
+
+    it("shows an error, never the success toast or any navigation, when the backend call fails", async () => {
+      invokeMock.mockImplementation((command: string) => (command === "route_table_validation" ? Promise.reject(new Error("not allowed")) : Promise.resolve([])));
+      renderToolbar({ tableId: "t1", selectedTableName: "orders_messy", allowed: makeAllowedActions({ route_validation: true }), onAfterAction: () => {}, onOpenReadonly: () => {} });
+
+      fireEvent.click(screen.getByTestId("table.route_validation"));
+
+      await screen.findByText(/not allowed/);
+      expect(screen.queryByText(/Opened the Validation Ruleset Manager/)).not.toBeInTheDocument();
+      expect(useUiStore.getState().activeWorkspace).toBe("table-repository");
+    });
   });
 
   describe("Stage 2A item 1: real file picker for table.import/reimport_as_new", () => {

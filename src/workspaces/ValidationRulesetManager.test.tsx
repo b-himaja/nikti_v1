@@ -51,10 +51,28 @@ afterEach(() => {
   saveDialogMock.mockReset();
   readTextFileMock.mockReset();
   writeTextFileMock.mockReset();
-  useUiStore.setState({ activeWorkspace: "table-repository", previousWorkspace: "table-repository" });
+  useUiStore.setState({ activeWorkspace: "table-repository", previousWorkspace: "table-repository", pendingManagerTableContext: null });
 });
 
 describe("ValidationRulesetManager", () => {
+  // QA Round 3, N1/N2: the Table Repository Toolbar's "Validate" button
+  // now actually routes here, carrying which Table it was opened for —
+  // this is the one-shot hand-off's consumer side, mirroring
+  // consumePendingManagerRulesetId's existing contract (read once on
+  // mount, cleared immediately, never re-read later).
+  it("shows which Table it was opened for when routed in with table context, consumed once, and the no-context message otherwise", () => {
+    useUiStore.setState({ pendingManagerTableContext: { tableId: "t1", tableName: "orders_messy" } });
+    renderManager();
+
+    expect(screen.getByText('Opened for Table "orders_messy".')).toBeInTheDocument();
+    expect(useUiStore.getState().pendingManagerTableContext).toBeNull();
+  });
+
+  it("shows no target context selected when opened with no pending Table context", () => {
+    renderManager();
+    expect(screen.getByText("No target context selected.")).toBeInTheDocument();
+  });
+
   it("Back dispatches the real navigateBack action, returning to whichever screen opened it", () => {
     useUiStore.setState({ activeWorkspace: "validation-ruleset-manager", previousWorkspace: "project" });
     renderManager();

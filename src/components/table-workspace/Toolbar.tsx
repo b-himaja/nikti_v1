@@ -9,7 +9,6 @@ import {
   e2eTestOnlyImportPath,
   listProjects,
   loadTableIntoProject,
-  openTableDictionary,
   openTableReadonly,
   reimportTableAsNew,
   restoreTable,
@@ -24,6 +23,10 @@ import { Button, Toolbar as UiToolbar, fieldControlClass, useToast, usePendingGu
 
 interface Props {
   tableId: string | null;
+  // QA Round 3, N1/N2: only needed so the Validation/Analysis Ruleset
+  // Manager can show which Table it was routed in from — no command
+  // here reads or decides anything from it.
+  selectedTableName: string | null;
   allowed: AllowedActions | null;
   onAfterAction: () => void;
   // QA Round 1, F4: `table.open_readonly` used to only ever show a
@@ -57,10 +60,12 @@ function tableName(result: unknown): string | null {
 // while the text itself is free to read like a real product. Command
 // results surface as Toasts (never a raw-JSON debug line) and name only
 // the Table's real file name, never a local filesystem path.
-export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Props) {
+export function Toolbar({ tableId, selectedTableName, allowed, onAfterAction, onOpenReadonly }: Props) {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>("");
   const navigateToProject = useUiStore((s) => s.navigateToProject);
+  const routeTableToValidationManager = useUiStore((s) => s.routeTableToValidationManager);
+  const routeTableToAnalysisManager = useUiStore((s) => s.routeTableToAnalysisManager);
   const { show } = useToast();
   // QA Round 2, R1: one guard for the whole toolbar — every button here
   // already funnels through this one `run()`, so a single busy flag
@@ -222,7 +227,16 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
       >
         Open Read-Only
       </Button>
-      <Button testId="table.open_dictionary" disabled={busy} onClick={() => tableId && run(() => "Data Dictionary is not yet available for this Table.", () => openTableDictionary(tableId))}>
+      {/* QA Round 3, N1/N2 item 3's named known suspect: this used to be
+         enabled, then show a fixed "not yet available" message only
+         after a click — `open_table_dictionary`
+         (table_workspace.rs's `open_table_dictionary`) returns either
+         `NoDictionaryReferenced` or `ServiceNotYetAvailable` for every
+         Table in every state; the Data Dictionary Service itself does
+         not exist yet, so no click on this button was ever going to
+         open anything. Disabled up front, same pattern as
+         table.route_inspection just below. */}
+      <Button testId="table.open_dictionary" disabled disabledReason="Data Dictionary is not yet available — the Data Dictionary Service is a separate, future component">
         Open Data Dictionary
       </Button>
       <select className={fieldControlClass} aria-label="Target project" data-testid="table.load_into_project.target" value={selectedProjectId} onChange={(e) => setSelectedProjectId(e.target.value)}>
@@ -277,11 +291,33 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
       <Button testId="table.route_inspection" disabled disabledReason="Manual re-inspection is not available — Inspection is automatic and non-configurable; every Table already received its Inspection Report at import time">
         Re-run Inspection
       </Button>
+      {/* QA Round 3, N1/N2: these used to show "Opened the ... Manager."
+         while discarding the backend's RulesetManagerNavigation and
+         never navigating anywhere — the same false-claim-toast defect
+         class as F4 (Open Read-Only), just never fixed for these two.
+         VALIDATION_DESIGN_SPEC.md §2.3 and ANALYSIS_DESIGN_SPEC.md §3.4
+         both name the Table Repository Toolbar as a real entry point to
+         the (authoring) Manager, carrying Table context — not the
+         Runtime "Run Validation/Analysis" screen, which this frontend
+         never built as a standalone screen for a bare Table target in
+         the first place. The navigation call happens inside `fn`, before
+         `run` shows its success message, so the message is never shown
+         ahead of the screen it describes. */}
       <Button
         testId="table.route_validation"
         disabled={!allowed?.route_validation || busy}
         disabledReason={allowed && !allowed.route_validation ? "Not allowed for this Table's current state" : undefined}
-        onClick={() => tableId && run(() => "Opened the Validation Ruleset Manager.", () => routeTableValidation(tableId, null))}
+        onClick={() =>
+          tableId &&
+          run(
+            () => "Opened the Validation Ruleset Manager.",
+            async () => {
+              const nav = await routeTableValidation(tableId, null);
+              routeTableToValidationManager(tableId, selectedTableName ?? "");
+              return nav;
+            },
+          )
+        }
       >
         Validate
       </Button>
@@ -289,7 +325,17 @@ export function Toolbar({ tableId, allowed, onAfterAction, onOpenReadonly }: Pro
         testId="table.route_analysis"
         disabled={!allowed?.route_analysis || busy}
         disabledReason={allowed && !allowed.route_analysis ? "Not allowed for this Table's current state" : undefined}
-        onClick={() => tableId && run(() => "Opened the Analysis Ruleset Manager.", () => routeTableAnalysis(tableId, null))}
+        onClick={() =>
+          tableId &&
+          run(
+            () => "Opened the Analysis Ruleset Manager.",
+            async () => {
+              const nav = await routeTableAnalysis(tableId, null);
+              routeTableToAnalysisManager(tableId, selectedTableName ?? "");
+              return nav;
+            },
+          )
+        }
       >
         Analyze
       </Button>

@@ -63,7 +63,14 @@ function fileNameOf(path: string): string {
 export function ValidationRulesetManager() {
   const navigateBack = useUiStore((s) => s.navigateBack);
   const consumePendingManagerRulesetId = useUiStore((s) => s.consumePendingManagerRulesetId);
+  const consumePendingManagerTableContext = useUiStore((s) => s.consumePendingManagerTableContext);
   const { show } = useToast();
+
+  // QA Round 3, N1/N2: §2.5's header field ("current target context:
+  // none / Dataset / Table") — the one-shot hand-off from the Table
+  // Repository Toolbar's "Validate" button, consumed once on mount same
+  // as the pending ruleset id just below.
+  const [tableContext, setTableContext] = useState<{ tableId: string; tableName: string } | null>(null);
 
   const [catalogue, setCatalogue] = useState<FunctionCatalogueEntrySummary[]>([]);
   const [rulesets, setRulesets] = useState<ValidationRulesetSummary[]>([]);
@@ -95,6 +102,7 @@ export function ValidationRulesetManager() {
     // same contract as ProjectWorkspace's consumeHandoffDataset.
     const pendingRulesetId = consumePendingManagerRulesetId();
     if (pendingRulesetId) setSelectedRulesetId(pendingRulesetId);
+    setTableContext(consumePendingManagerTableContext());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -192,6 +200,12 @@ export function ValidationRulesetManager() {
       <Button variant="quiet" onClick={navigateBack}>
         Back
       </Button>
+
+      {/* QA Round 3, N1/N2: §2.5's "current target context" header
+         field, made real for the one case that actually carries
+         context today (routed in from the Table Repository Toolbar) —
+         display only, never a filter or a gate on what's editable. */}
+      <p aria-label="Current target context">{tableContext ? `Opened for Table "${tableContext.tableName}".` : "No target context selected."}</p>
 
       <label>
         Open existing ruleset

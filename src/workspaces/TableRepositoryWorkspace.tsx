@@ -78,7 +78,7 @@ export function TableRepositoryWorkspace() {
         <EmptyState
           title="No Tables yet"
           description="Nikti turns a raw CSV file into trusted, evidence-backed data — every import, validation, and transformation is tracked and reproducible."
-          action={<Toolbar tableId={null} allowed={null} onAfterAction={handleAfterAction} onOpenReadonly={setOpenReadonlyTable} />}
+          action={<Toolbar tableId={null} selectedTableName={null} allowed={null} onAfterAction={handleAfterAction} onOpenReadonly={setOpenReadonlyTable} />}
         />
       </div>
     );
@@ -99,7 +99,13 @@ export function TableRepositoryWorkspace() {
           Open Analysis Ruleset Manager
         </Button>
       </ActionsToolbar>
-      <Toolbar tableId={selectedTableId} allowed={allowed} onAfterAction={handleAfterAction} onOpenReadonly={setOpenReadonlyTable} />
+      <Toolbar
+        tableId={selectedTableId}
+        selectedTableName={tables.find((t) => t.id === selectedTableId)?.descriptive_metadata.table_name ?? null}
+        allowed={allowed}
+        onAfterAction={handleAfterAction}
+        onOpenReadonly={setOpenReadonlyTable}
+      />
       {/* QA Round 1, F4: rendered immediately after the Toolbar, above
          the Navigator/Summary/Inspector row — a view the user "lands
          in" has to actually be on screen without scrolling, not merely

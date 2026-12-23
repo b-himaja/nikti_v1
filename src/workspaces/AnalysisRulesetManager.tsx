@@ -51,7 +51,14 @@ function procedureOutputToInput(p: AnalysisProcedureOutput): AnalysisProcedureIn
 export function AnalysisRulesetManager() {
   const navigateBack = useUiStore((s) => s.navigateBack);
   const consumePendingManagerRulesetId = useUiStore((s) => s.consumePendingManagerRulesetId);
+  const consumePendingManagerTableContext = useUiStore((s) => s.consumePendingManagerTableContext);
   const { show } = useToast();
+
+  // QA Round 3, N1/N2: same one-shot hand-off as ValidationRulesetManager
+  // — the Table Repository Toolbar's "Analyze" button now actually
+  // navigates here (ANALYSIS_DESIGN_SPEC.md §3.4 names it as a real
+  // entry point), carrying which Table routed in.
+  const [tableContext, setTableContext] = useState<{ tableId: string; tableName: string } | null>(null);
 
   const [catalogue, setCatalogue] = useState<AnalysisProcedureCatalogueEntrySummary[]>([]);
   const [rulesets, setRulesets] = useState<AnalysisRulesetSummary[]>([]);
@@ -78,6 +85,7 @@ export function AnalysisRulesetManager() {
     // but nothing currently sends an Analysis ruleset id through it.
     const pendingRulesetId = consumePendingManagerRulesetId();
     if (pendingRulesetId) setSelectedRulesetId(pendingRulesetId);
+    setTableContext(consumePendingManagerTableContext());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -174,6 +182,8 @@ export function AnalysisRulesetManager() {
       <Button variant="quiet" onClick={navigateBack}>
         Back
       </Button>
+
+      <p aria-label="Current target context">{tableContext ? `Opened for Table "${tableContext.tableName}".` : "No target context selected."}</p>
 
       <label>
         Open existing ruleset

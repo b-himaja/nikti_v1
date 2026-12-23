@@ -84,6 +84,14 @@ interface UiState {
   // whichever picker the target screen already has.
   pendingManagerRulesetId: string | null;
   pendingRunRuleset: { kind: "validation" | "analysis"; rulesetId: string } | null;
+  // QA Round 3, N1/N2: same one-shot hand-off pattern as
+  // pendingManagerRulesetId, but carrying which Table routed here (per
+  // VALIDATION_DESIGN_SPEC.md §2.3 and ANALYSIS_DESIGN_SPEC.md §3.4,
+  // both of which name the Table Repository Toolbar as a real entry
+  // point to the Manager, carrying Table context) — displayed by the
+  // Manager as the visible "current target context" §2.5/§3.x already
+  // calls for, not a backend-write of any kind.
+  pendingManagerTableContext: { tableId: string; tableName: string } | null;
   pushToast: (message: string) => void;
   dismissToast: (id: string) => void;
   setCommandInFlight: (inFlight: boolean) => void;
@@ -108,9 +116,18 @@ interface UiState {
   navigateBack: () => void;
   loadRulesetIntoManager: (rulesetId: string) => void;
   loadRulesetIntoRun: (kind: "validation" | "analysis", rulesetId: string) => void;
+  // QA Round 3, N1/N2: the real navigation Table Repository's "Validate"/
+  // "Analyze" Toolbar buttons were missing entirely — they used to call
+  // the backend's route_table_validation/route_table_analysis (which
+  // only returns a RulesetManagerNavigation value; it does not navigate
+  // or write anything itself) and then just showed a success Toast,
+  // never switching screens at all.
+  routeTableToValidationManager: (tableId: string, tableName: string) => void;
+  routeTableToAnalysisManager: (tableId: string, tableName: string) => void;
   consumeHandoffDataset: () => Dataset | null;
   consumePendingManagerRulesetId: () => string | null;
   consumePendingRunRuleset: () => { kind: "validation" | "analysis"; rulesetId: string } | null;
+  consumePendingManagerTableContext: () => { tableId: string; tableName: string } | null;
 }
 
 export const useUiStore = create<UiState>((set, get) => ({
@@ -124,6 +141,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   activeDataset: null,
   pendingManagerRulesetId: null,
   pendingRunRuleset: null,
+  pendingManagerTableContext: null,
   pushToast: (message) =>
     set((state) => ({
       toasts: [...state.toasts, { id: crypto.randomUUID(), message }],
@@ -146,6 +164,8 @@ export const useUiStore = create<UiState>((set, get) => ({
   navigateBack: () => set((state) => ({ activeWorkspace: state.previousWorkspace })),
   loadRulesetIntoManager: (rulesetId) => set((state) => ({ previousWorkspace: state.activeWorkspace, activeWorkspace: "validation-ruleset-manager", pendingManagerRulesetId: rulesetId })),
   loadRulesetIntoRun: (kind, rulesetId) => set({ activeWorkspace: "project", pendingRunRuleset: { kind, rulesetId } }),
+  routeTableToValidationManager: (tableId, tableName) => set((state) => ({ previousWorkspace: state.activeWorkspace, activeWorkspace: "validation-ruleset-manager", pendingManagerTableContext: { tableId, tableName } })),
+  routeTableToAnalysisManager: (tableId, tableName) => set((state) => ({ previousWorkspace: state.activeWorkspace, activeWorkspace: "analysis-ruleset-manager", pendingManagerTableContext: { tableId, tableName } })),
   consumeHandoffDataset: () => {
     const dataset = get().handoffDataset;
     set({ handoffDataset: null });
@@ -160,5 +180,10 @@ export const useUiStore = create<UiState>((set, get) => ({
     const pending = get().pendingRunRuleset;
     set({ pendingRunRuleset: null });
     return pending;
+  },
+  consumePendingManagerTableContext: () => {
+    const context = get().pendingManagerTableContext;
+    set({ pendingManagerTableContext: null });
+    return context;
   },
 }));
