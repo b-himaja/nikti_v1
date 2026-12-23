@@ -254,6 +254,13 @@ textarea.ui-field__control {
   display: flex;
   gap: var(--space-1);
   border-bottom: 1px solid var(--color-border);
+  /* QA Round 3, N4: several tab labels (e.g. "Registered/Unavailable
+     Tables") are a single unbreakable token, so a flex row of them has
+     a large min-content width by default — this let the tab row itself
+     force its ancestor column wider on a narrow window instead of
+     scrolling in place. overflow-x: auto contains that here, same as
+     DataTable's own .ui-table-wrap does for wide tables. */
+  overflow-x: auto;
 }
 .ui-tab {
   background: transparent;
@@ -264,6 +271,8 @@ textarea.ui-field__control {
   color: var(--color-text-secondary);
   cursor: pointer;
   margin-bottom: -1px;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .ui-tab[aria-selected="true"] {
   color: var(--color-text-primary);
@@ -436,6 +445,12 @@ textarea.ui-field__control {
      together reads as a visual clash, not a deliberate typographic
      choice. Mono text is always its own normal weight. */
   font-weight: 400;
+  /* QA Round 3, N4: this class also renders raw content-addressed
+     references verbatim (e.g. TableInformationInspector.tsx's
+     `content_ref`) — a single long unbroken token with no natural break
+     opportunity, which forced its whole column wider on a narrow
+     window. Same remedy as IdChip's full variant. */
+  overflow-wrap: anywhere;
 }
 
 /* QA Round 1, F13: a real modal overlay — fixed to the viewport, not

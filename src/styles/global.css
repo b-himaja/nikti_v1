@@ -42,6 +42,13 @@ h6 {
   font-weight: 600;
   color: var(--color-text-primary);
   margin: 0 0 var(--space-3) 0;
+  /* QA Round 3, N4: headings often render a real Dataset/Project/Table
+     name verbatim (DatasetWorkspace.tsx's `<h2>{dataset.name}</h2>`,
+     for example) — a single long unbroken name otherwise has no break
+     opportunity and forces its column wider on a narrow window. Normal
+     word-boundary wrapping is unaffected; this only breaks mid-word as
+     a last resort, same remedy already used for full-length IdChips. */
+  overflow-wrap: anywhere;
 }
 
 h1 {
@@ -63,6 +70,18 @@ pre,
 kbd,
 samp {
   font-family: var(--font-mono);
+}
+
+/* QA Round 3, N4: `<pre>`'s default `white-space: pre` never wraps, so
+   a raw JSON report body (ReportViewer.tsx's GenericContentView —
+   genuinely variable-shape content, read generically rather than
+   redesigned here) could force its whole column wider on a narrow
+   window. Same remedy as DataTable's .ui-table-wrap: a scroll container
+   around the unwrapped content, formatting untouched, never page-level
+   scroll. */
+pre {
+  overflow-x: auto;
+  max-width: 100%;
 }
 
 /* §6.17 Accessibility: a visible 2px Oxide Red focus state, applied once,
@@ -156,6 +175,29 @@ textarea {
   display: flex;
   gap: var(--space-4);
   align-items: flex-start;
+  /* QA Round 3, N4: at a narrow window, this row's columns (Table
+     Navigator/Summary/Inspector; Project Navigator/Dataset Workspace/
+     Project Properties/Pending Plan; etc.) can together need more width
+     than is available. An earlier version of this fix forced every
+     column's own min-width to 0 so each would shrink to fit — but a
+     column with no internal scroll mechanism of its own (a plain
+     label/value `<dl>`, e.g. TableSummary) just got squeezed below its
+     readable minimum, collapsing its values to ~0 width instead of
+     clipping or scrolling them. Letting each column keep its natural
+     minimum width, and scrolling the row itself when their combined
+     width doesn't fit, keeps every column legible — content wider than
+     its container scrolls inside that container, same rule as
+     DataTable's own .ui-table-wrap, applied one level up. */
+  overflow-x: auto;
+}
+
+/* QA Round 3, N4: ProjectNavigator.tsx's Datasets list falls back to the
+   raw Dataset id (a long unbroken uuid) for every non-active Dataset —
+   with no space to break on, that forced its column wider on a narrow
+   window. Same remedy as the Inspection Report's full IdChip variant
+   (.ui-id-chip--full above): wrap the id itself, not the whole screen. */
+nav[aria-label="Project Navigator"] li {
+  overflow-wrap: anywhere;
 }
 
 /* QA Round 1, F2: a fixed width for the Table Navigator — without

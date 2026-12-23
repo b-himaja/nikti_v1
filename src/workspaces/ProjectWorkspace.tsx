@@ -120,7 +120,7 @@ export function ProjectWorkspace() {
         Open Validation Ruleset Manager
       </Button>
 
-      <div style={{ display: "flex", gap: "1rem" }}>
+      <div className="ui-columns">
         <ProjectNavigator
           activeProjectId={activeProjectId}
           project={project}
