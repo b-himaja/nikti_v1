@@ -74,6 +74,8 @@ async fn run_import_pipeline(
         created_by,
         outcome.malformed_row_count,
         outcome.excluded_row_numbers,
+        Some(outcome.schema_fingerprint),
+        Some(outcome.data_fingerprint),
     )
     .await
 }

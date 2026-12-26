@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 use polars::prelude::*;
 use sha2::{Digest, Sha256};
 
+use crate::diagnostics::StageTimer;
+
 #[derive(Debug, thiserror::Error)]
 pub enum ImportError {
     #[error("io error reading '{path}': {source}")]
@@ -67,6 +69,7 @@ pub fn schema_fingerprint(schema: &Schema) -> String {
 /// unchanged input; this is exactly what Amendment 10's idempotency-pair
 /// check depends on being genuine.
 pub fn data_fingerprint(df: &DataFrame) -> Result<String, ImportError> {
+    let _t = StageTimer::start("data_fingerprint");
     let mut hasher = Sha256::new();
     let columns = df.get_columns();
     for row in 0..df.height() {
@@ -120,43 +123,22 @@ fn strip_bom(bytes: &[u8]) -> &[u8] {
 /// real count (`malformed_row_count`) is never truncated, only this list.
 const MAX_REPORTED_EXCLUDED_ROWS: usize = 10;
 
-fn scan_and_filter_csv(path: &Path) -> Result<(PathBuf, u64, Vec<u64>), ImportError> {
-    let io_err = |e: std::io::Error| ImportError::Io { path: path.display().to_string(), source: e };
-    let raw = fs::read(path).map_err(io_err)?;
-    let content = strip_bom(&raw);
-
+/// 1-based ordinal position within the data section (header excluded, so
+/// the first data row is row 1) — a running counter rather than the `csv`
+/// crate's own byte/line position, since a row the crate itself cannot
+/// resolve (e.g. an unterminated quote) may carry no usable position on
+/// its `Err` variant. Never raw row content — counts and row numbers only
+/// (no-source-data-in-logs discipline).
+fn detect_malformed_rows(content: &[u8], expected_fields: usize) -> Result<(u64, Vec<u64>), csv::Error> {
     let mut reader = csv::ReaderBuilder::new().flexible(true).from_reader(content);
-    let headers = reader
-        .headers()
-        .map_err(|e| io_err(std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string())))?
-        .clone();
-    let expected_fields = headers.len();
-
-    // A sibling of the source file's own directory would be wrong here —
-    // that directory may not be writable at all (a read-only mount, a
-    // Downloads folder with odd permissions, ...); the OS temp directory
-    // is always writable and has nothing to do with where the source
-    // file happens to live.
-    let filtered_path = std::env::temp_dir().join(format!("nikti-import-filtered-{}.csv", uuid::Uuid::new_v4()));
-    let mut writer = csv::WriterBuilder::new().from_path(&filtered_path).map_err(|e| io_err(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
-    writer.write_record(&headers).map_err(|e| io_err(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
-
+    reader.headers()?;
     let mut malformed_row_count = 0u64;
-    // 1-based ordinal position within the data section (header excluded,
-    // so the first data row is row 1) — a running counter rather than the
-    // `csv` crate's own byte/line position, since a row the crate itself
-    // cannot resolve (e.g. an unterminated quote) may carry no usable
-    // position on its `Err` variant. Never raw row content — counts and
-    // row numbers only (no-source-data-in-logs discipline, same as this
-    // function's own count).
     let mut data_row_number = 0u64;
     let mut excluded_row_numbers: Vec<u64> = Vec::new();
     for result in reader.into_records() {
         data_row_number += 1;
         match result {
-            Ok(record) if record.len() == expected_fields => {
-                writer.write_record(&record).map_err(|e| io_err(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
-            }
+            Ok(record) if record.len() == expected_fields => {}
             // Either a genuine field-count mismatch, or a row the `csv`
             // crate itself could not resolve (unterminated quote, bad
             // UTF-8, ...) — both are "unreadable records" per §2.2, both
@@ -169,9 +151,59 @@ fn scan_and_filter_csv(path: &Path) -> Result<(PathBuf, u64, Vec<u64>), ImportEr
             }
         }
     }
+    Ok((malformed_row_count, excluded_row_numbers))
+}
+
+/// QA Round 3, N5: previously this always wrote every surviving row out to
+/// a brand-new temp file and had the caller re-parse that copy with Polars
+/// — a full second parse of the entire file even when nothing was
+/// malformed (the overwhelming common case). Now: the detection pass
+/// (`detect_malformed_rows`, above) runs once over the already-in-memory
+/// `content` bytes (no second `fs::read`); a filtered copy is only
+/// written, and only re-parsed, when there is actually something to
+/// filter. `Ok(None)` means "nothing was malformed — read `path` itself."
+/// This changes zero bytes of the rows a clean file produces, so the
+/// resulting `DataFrame` and `data_fingerprint` are unaffected (see the
+/// `n5_double_parse_fix_is_fingerprint_safe` test below).
+pub(crate) fn scan_and_filter_csv(path: &Path) -> Result<(Option<PathBuf>, u64, Vec<u64>), ImportError> {
+    let _t = StageTimer::start("read_parse.malformed_row_scan");
+    let io_err = |e: std::io::Error| ImportError::Io { path: path.display().to_string(), source: e };
+    let raw = fs::read(path).map_err(io_err)?;
+    let content = strip_bom(&raw);
+
+    let mut header_reader = csv::ReaderBuilder::new().flexible(true).from_reader(content);
+    let headers = header_reader
+        .headers()
+        .map_err(|e| io_err(std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string())))?
+        .clone();
+    let expected_fields = headers.len();
+
+    let (malformed_row_count, excluded_row_numbers) =
+        detect_malformed_rows(content, expected_fields).map_err(|e| io_err(std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string())))?;
+
+    if malformed_row_count == 0 {
+        return Ok((None, malformed_row_count, excluded_row_numbers));
+    }
+
+    // Only reached when there is genuinely something to filter — a second
+    // pass over the same in-memory `content` (never a second `fs::read`),
+    // writing only the valid rows out to a fresh temp file for Polars to
+    // read instead of the original.
+    let filtered_path = std::env::temp_dir().join(format!("nikti-import-filtered-{}.csv", uuid::Uuid::new_v4()));
+    let mut writer = csv::WriterBuilder::new().from_path(&filtered_path).map_err(|e| io_err(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+    writer.write_record(&headers).map_err(|e| io_err(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+    let mut reader = csv::ReaderBuilder::new().flexible(true).from_reader(content);
+    reader.headers().map_err(|e| io_err(std::io::Error::new(std::io::ErrorKind::InvalidData, e.to_string())))?;
+    for result in reader.into_records() {
+        if let Ok(record) = result {
+            if record.len() == expected_fields {
+                writer.write_record(&record).map_err(|e| io_err(std::io::Error::new(std::io::ErrorKind::Other, e.to_string())))?;
+            }
+        }
+    }
     writer.flush().map_err(io_err)?;
 
-    Ok((filtered_path, malformed_row_count, excluded_row_numbers))
+    Ok((Some(filtered_path), malformed_row_count, excluded_row_numbers))
 }
 
 pub struct CsvReadOutcome {
@@ -196,11 +228,16 @@ pub struct CsvReadOutcome {
 /// into a fabricated value, and never a reason to fail the whole import.
 pub fn read_csv(path: &Path) -> Result<CsvReadOutcome, ImportError> {
     let (filtered_path, malformed_row_count, excluded_row_numbers) = scan_and_filter_csv(path)?;
+    // Only a real temp file (the malformed-rows-found branch) needs
+    // cleanup; reading `path` directly creates nothing to remove.
     let cleanup = || {
-        let _ = fs::remove_file(&filtered_path);
+        if let Some(p) = &filtered_path {
+            let _ = fs::remove_file(p);
+        }
     };
+    let read_path: &Path = filtered_path.as_deref().unwrap_or(path);
 
-    let metadata = match fs::metadata(&filtered_path) {
+    let metadata = match fs::metadata(read_path) {
         Ok(m) => m,
         Err(e) => {
             cleanup();
@@ -208,19 +245,22 @@ pub fn read_csv(path: &Path) -> Result<CsvReadOutcome, ImportError> {
         }
     };
 
-    let lf = match LazyCsvReader::new(&filtered_path).with_ignore_errors(true).finish() {
-        Ok(lf) => lf,
-        Err(e) => {
-            cleanup();
-            return Err(e.into());
-        }
-    };
+    let df = {
+        let _t = StageTimer::start("read_parse.polars_parse");
+        let lf = match LazyCsvReader::new(read_path).with_ignore_errors(true).finish() {
+            Ok(lf) => lf,
+            Err(e) => {
+                cleanup();
+                return Err(e.into());
+            }
+        };
 
-    let df = match collect_frame(lf, metadata.len()) {
-        Ok(df) => df,
-        Err(e) => {
-            cleanup();
-            return Err(e);
+        match collect_frame(lf, metadata.len()) {
+            Ok(df) => df,
+            Err(e) => {
+                cleanup();
+                return Err(e);
+            }
         }
     };
     cleanup();
@@ -230,7 +270,10 @@ pub fn read_csv(path: &Path) -> Result<CsvReadOutcome, ImportError> {
     }
 
     let schema = df.schema();
-    let schema_fp = schema_fingerprint(&schema);
+    let schema_fp = {
+        let _t = StageTimer::start("schema_fingerprint");
+        schema_fingerprint(&schema)
+    };
     let data_fp = data_fingerprint(&df)?;
     let row_count = df.height() as u64;
     let column_count = schema.len() as u64;

@@ -81,6 +81,47 @@ mod tests {
         assert_eq!(table.table_state(), TableState::Available);
     }
 
+    /// QA Round 3, N5: structural proof that `register_content_as_table`
+    /// really reuses an already-computed fingerprint instead of silently
+    /// ignoring `known_schema_fingerprint`/`known_data_fingerprint` and
+    /// recomputing anyway. Passes deliberately WRONG fingerprints (not
+    /// derivable from the real content) and asserts the registered Table
+    /// carries exactly those wrong values — if the code recomputed instead
+    /// of reusing, the real (correct) fingerprints would appear here
+    /// instead, and this assertion would fail.
+    #[tokio::test]
+    async fn register_content_as_table_reuses_a_known_fingerprint_instead_of_recomputing_it() {
+        use crate::commands::table_workspace::register_content_as_table;
+        use crate::types::{CreationSource, CreationSourceType, SourceProvenance, SourceType};
+
+        let harness = Harness::new();
+        let df = polars::df!("id" => [1i64, 2, 3], "name" => ["a", "b", "c"]).unwrap();
+
+        let table = register_content_as_table(
+            &harness.table_repo,
+            &harness.report_repo,
+            &harness.content_store,
+            df,
+            CreationSource { creation_source_type: CreationSourceType::Import, source_project_id: None, source_dataset_id: None },
+            SourceProvenance { source_label: "reuse-test".to_string(), source_type: SourceType::Csv },
+            "reuse_test_table".to_string(),
+            "idem-key-1".to_string(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            1_000,
+            "tester".to_string(),
+            0,
+            vec![],
+            Some("not-a-real-schema-fingerprint".to_string()),
+            Some("not-a-real-data-fingerprint".to_string()),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(table.schema_ref().schema_fingerprint, "not-a-real-schema-fingerprint");
+        assert_eq!(table.table_data_ref().data_fingerprint, "not-a-real-data-fingerprint");
+    }
+
     /// Stage 3 item 2: INSPECTION_REPORT_DESIGN_SPEC.md §2.2 governs the
     /// Inspection Report's own Import Health counts, but a user browsing
     /// the Table Event Log (not the Report) must also be able to see that

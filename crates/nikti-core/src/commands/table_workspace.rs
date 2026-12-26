@@ -14,6 +14,7 @@ use polars::prelude::{DataFrame, IntoLazy};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::diagnostics::StageTimer;
 use crate::engines::content::TableContent;
 use crate::engines::inspection::{ImportSummary, InspectionEngine, NativeInspectionEngine};
 use crate::engines::report::{NativeReportEngine, ReportEngine};
@@ -372,17 +373,36 @@ pub async fn register_content_as_table(
     created_by: String,
     malformed_row_count: u64,
     excluded_row_numbers: Vec<u64>,
+    // QA Round 3, N5: the import path (`run_import_pipeline`) already
+    // computed both fingerprints once in `read_csv` — re-deriving them
+    // here was a second full pass over `frame`'s 1.8M+ cells for a
+    // 100k-row file (measured ~500ms on a release build, on top of the
+    // ~500ms `read_csv` already spent getting the same answer). `None`
+    // (the `export_dataset_as_table` path, which has no prior fingerprint
+    // to reuse) still computes fresh, exactly as before.
+    known_schema_fingerprint: Option<String>,
+    known_data_fingerprint: Option<String>,
 ) -> Result<Table, CommandError> {
-    // Part B: both fingerprints are genuinely content-derived.
-    let schema_fingerprint = crate::repositories::table_import::schema_fingerprint(&frame.schema());
-    let data_fingerprint =
-        crate::repositories::table_import::data_fingerprint(&frame).map_err(|e| CommandError::Repository(RepositoryError::Backend(e.to_string())))?;
+    // Part B: both fingerprints are genuinely content-derived — computed
+    // fresh only when the caller doesn't already have them; reusing an
+    // already-computed value never changes what that value is.
+    let schema_fingerprint = match known_schema_fingerprint {
+        Some(fp) => fp,
+        None => crate::repositories::table_import::schema_fingerprint(&frame.schema()),
+    };
+    let data_fingerprint = match known_data_fingerprint {
+        Some(fp) => fp,
+        None => crate::repositories::table_import::data_fingerprint(&frame).map_err(|e| CommandError::Repository(RepositoryError::Backend(e.to_string())))?,
+    };
     let row_count = frame.height() as u64;
     let columns = schema_to_column_defs(&frame.schema());
 
     // Part C: content-addressed Parquet — deduplicated by data_fingerprint;
     // never rewritten for content already stored.
-    let content_ref = content_store.write_if_absent(&data_fingerprint, &mut frame).map_err(|e| CommandError::Repository(RepositoryError::Backend(e.to_string())))?;
+    let content_ref = {
+        let _t = StageTimer::start("parquet_write");
+        content_store.write_if_absent(&data_fingerprint, &mut frame).map_err(|e| CommandError::Repository(RepositoryError::Backend(e.to_string())))?
+    };
 
     // Part D: the Amendment 7/10 registration sequence — this function
     // does not re-decide any of its rules, only feeds it real inputs.
@@ -445,17 +465,27 @@ pub async fn register_content_as_table(
     let content = TableContent { table_id: registered_table_id, content_fingerprint: table.table_data_ref().data_fingerprint.clone(), frame: frame.lazy() };
     let import_summary = ImportSummary { rows_read: row_count, rows_rejected: malformed_row_count, parse_error_count: malformed_row_count, encoding: Some("utf-8".to_string()), excluded_row_numbers: excluded_row_numbers.clone() };
     let inspection_engine = NativeInspectionEngine;
-    if let Ok(results) = inspection_engine.inspect(content, import_summary) {
+    let inspection_outcome = {
+        let _t = StageTimer::start("inspection");
+        inspection_engine.inspect(content, import_summary)
+    };
+    if let Ok(results) = inspection_outcome {
         let report_engine = NativeReportEngine;
-        let generated = report_engine.generate_inspection_report(
-            results,
-            registered_table_id,
-            Uuid::new_v4(),
-            EngineVersion { rust_core: "0.1.0".to_string(), python_env_hash: None },
-            created_by,
-            created_at,
-        );
-        let content_bytes = serde_json::to_vec(&generated.content).unwrap_or_default();
+        let generated = {
+            let _t = StageTimer::start("report_generate");
+            report_engine.generate_inspection_report(
+                results,
+                registered_table_id,
+                Uuid::new_v4(),
+                EngineVersion { rust_core: "0.1.0".to_string(), python_env_hash: None },
+                created_by,
+                created_at,
+            )
+        };
+        let content_bytes = {
+            let _t = StageTimer::start("report_serialize");
+            serde_json::to_vec(&generated.content).unwrap_or_default()
+        };
         let request = ReportRegistrationRequest {
             report_registration_request_id: Uuid::new_v4(),
             idempotency_key: format!("{registered_table_id}:inspection_report:{}", generated.report.content_hash()),

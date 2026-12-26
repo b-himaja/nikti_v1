@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ALLOWED_ACTIONS_BY_STATE, makeAllowedActions, makeDataset, makeTable } from "../../test/fixtures";
@@ -267,6 +267,29 @@ describe("Toolbar", () => {
       const toast = await screen.findByText(/Imported/);
       expect(invokeMock).toHaveBeenCalledWith("import_table", { uri: "/home/user/orders.csv" });
       expect(toast.textContent).not.toContain("/home/user");
+    });
+
+    it("QA Round 3, N5: table.import shows a visible 'Importing...' busy state while the import is in flight, and reverts once it resolves", async () => {
+      openDialogMock.mockResolvedValue("/home/user/orders.csv");
+      let resolveImport!: (table: ReturnType<typeof makeTable>) => void;
+      invokeMock.mockImplementation((command: string) => {
+        if (command === "import_table") return new Promise((resolve) => (resolveImport = resolve));
+        if (command === "list_projects") return Promise.resolve([]);
+        return Promise.resolve(undefined);
+      });
+      renderToolbar({ tableId: null, allowed: null, onAfterAction: () => {}, onOpenReadonly: () => {} });
+
+      const importButton = screen.getByTestId("table.import");
+      expect(importButton.textContent).toBe("Import CSV");
+
+      fireEvent.click(importButton);
+
+      await waitFor(() => expect(importButton.textContent).toBe("Importing..."));
+      expect(importButton).toBeDisabled();
+
+      resolveImport(makeTable());
+      await screen.findByText(/Imported/);
+      expect(importButton.textContent).toBe("Import CSV");
     });
 
     it("Stage 3 item 1: table.import uses the real e2e_test_only_import_path override when set, never opening the native dialog", async () => {

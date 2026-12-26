@@ -3,6 +3,10 @@ pub mod errors;
 pub mod knowledge_repository;
 #[cfg(test)]
 mod knowledge_repository_tests;
+#[cfg(test)]
+mod n5_import_benchmark;
+#[cfg(test)]
+mod n5_import_perf_tests;
 pub mod pending_plan_repository;
 pub mod project_repository;
 pub mod report_repository;

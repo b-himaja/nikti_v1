@@ -214,6 +214,8 @@ pub async fn export_dataset_as_table(
         created_by,
         0,
         vec![],
+        None,
+        None,
     )
     .await?;
 

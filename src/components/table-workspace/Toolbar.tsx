@@ -73,6 +73,10 @@ export function Toolbar({ tableId, selectedTableName, allowed, onAfterAction, on
   // flight, closing the rapid-double-click race at its one real cause
   // (no trigger ever disabled itself) rather than per-button.
   const { busy, guard } = usePendingGuard();
+  // QA Round 3, N5: scoped separately from `busy` (see the import
+  // button's own comment below) so the "Importing..." label is never
+  // shown while a different toolbar action is what's actually running.
+  const [importing, setImporting] = useState(false);
 
   // Real target-project list for table.load_into_project — previously
   // this action had no way to supply a real project id at all (it called
@@ -179,10 +183,22 @@ export function Toolbar({ tableId, selectedTableName, allowed, onAfterAction, on
             show(rejection, "error");
             return;
           }
-          await run((result) => `Imported "${tableName(result) ?? fileNameOf(path)}".`, () => importTableWorkspace(path));
+          // QA Round 3, N5: a real import can take long enough (large
+          // CSVs) that the toolbar's shared busy-disable alone isn't a
+          // visible-enough signal — this label change is scoped to this
+          // button's own call only, never shown while a different
+          // action (e.g. Re-import as New) happens to be in flight under
+          // the same shared guard, which would otherwise be a false
+          // claim about what's actually running.
+          setImporting(true);
+          try {
+            await run((result) => `Imported "${tableName(result) ?? fileNameOf(path)}".`, () => importTableWorkspace(path));
+          } finally {
+            setImporting(false);
+          }
         }}
       >
-        Import CSV
+        {importing ? "Importing..." : "Import CSV"}
       </Button>
       {/* Stage 6 item 1: a contextual action bar — every Table-scoped
          action below is only ever meaningful once a Table is selected,
